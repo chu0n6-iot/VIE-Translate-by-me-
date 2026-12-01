@@ -36,14 +36,14 @@
   },
   "action": {
     "default_title": "VIE-Translate (Translate Toad AI)",
-    "default_popup": "popup/popup.html",
+    "default_popup": "popup/enhanced.html",
     "default_icon": {
       "16": "assets/icon16.png",
       "48": "assets/icon48.png",
       "128": "assets/icon128.png"
     }
   },
-  "options_page": "popup/popup.html",
+  "options_page": "popup/enhanced.html",
   "web_accessible_resources": [
     {
       "resources": [
@@ -65,6 +65,7 @@
         "content/captions.js",
         "content/manga.js",
         "content/webpage.js",
+        "content/chat-translate.js",
         "content/content.js"
       ],
       "css": ["content/overlay.css"]
