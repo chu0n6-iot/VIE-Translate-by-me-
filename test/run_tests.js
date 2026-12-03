@@ -1732,8 +1732,10 @@ console.log("3️⃣0️⃣ Kiểm tra xuất SRT song ngữ & cấu trúc Popup
   assert.ok(manifest.content_scripts[0].js.includes("content/webpage.js"));
   assert.ok(popupHtml.includes("quickWebTranslateBtn") && popupHtml.includes("quickExportSrtBtn"));
   assert.ok(popupHtml.includes("subnavFlashcardBtn") && popupHtml.includes("exportAnkiBtn") && popupHtml.includes("exportBackupBtn"));
+  assert.ok(popupHtml.includes('id="learningLang"') && ["zh-CN", "zh-TW", "ja", "ko"].every((lang) => popupHtml.includes(`value="${lang}"`)));
   assert.ok(popupHtml.includes("openaiSection") && openaiJs.includes("openrouter.ai"));
-  assert.ok(popupJs.includes("renderFlashcard") && popupJs.includes("vocabSearchInput"));
+  assert.ok(popupJs.includes("renderFlashcard") && popupJs.includes("vocabSearchInput") && popupJs.includes("item.lang === learningLang"));
+  assert.ok(domJs.includes("allowedLearningLanguages") && domJs.includes("lang,"));
   assert.ok(domJs.includes("vie-drag-handle") && domJs.includes("vie-learn-srt-btn") && domJs.includes("vie-quick-dict-btn"));
   assert.ok(bgJs.includes("vie_translate_webpage") && bgJs.includes("TRANSLATE_PAGE_BATCH"));
 
@@ -2288,9 +2290,12 @@ console.log("3️⃣7️⃣ Kiểm tra Popup: XSS escaping, overlayWidth step=1,
 (() => {
   const popupHtml = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
   const popupJs = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
+  const languageOptions = fs.readFileSync(path.join(ROOT_DIR, "popup/language-options.js"), "utf8");
   const popupOllama = fs.readFileSync(path.join(ROOT_DIR, "popup/ollama.js"), "utf8");
   const popupOpenai = fs.readFileSync(path.join(ROOT_DIR, "popup/openai.js"), "utf8");
 
+  assert.ok(["zh-CN", "zh-TW", "ja", "ko"].every((lang) => languageOptions.includes(`code: "${lang}"`)), "Phải có mẫu preview cho Trung/Nhật/Hàn!");
+  assert.ok(["zh-CN", "zh-TW", "ja", "ko"].every((lang) => popupHtml.includes(`value="${lang}"`)), "Phải có bộ lọc học Trung/Nhật/Hàn!");
   assert.ok(popupOllama.includes("escapeHtml(rawUrl)") && popupOllama.includes("escapeHtml(res.sample"), "popup/ollama.js phải escape HTML!");
   assert.ok(popupOpenai.includes("escapeHtml(baseUrl)") && popupOpenai.includes("escapeHtml(res.sample"), "popup/openai.js phải escape HTML!");
   assert.ok(/id="overlayWidth"[^>]*step="1"/.test(popupHtml), "overlayWidth slider phải dùng step='1' để mặc định 72 không bị snap về 71!");

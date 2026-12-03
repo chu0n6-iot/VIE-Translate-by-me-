@@ -116,7 +116,8 @@
     hotkeysEnabled: true,
     webpageBilingualMode: true,
     autoCheckUpdates: true,
-    savedVocab: []
+    savedVocab: [],
+    learningLang: "all"
   };
 
   function formatMultiSpeakerDialogue(rawText, enableSplit = true) {

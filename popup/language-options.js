@@ -2,6 +2,10 @@
   "use strict";
 
   const LANGUAGES = [
+    { code: "ja", label: "🇯🇵 Tiếng Nhật (日本語)", sample: "ようこそ！今日は素晴らしいものをご紹介します。" },
+    { code: "ko", label: "🇰🇷 Tiếng Hàn (한국어)", sample: "다시 오신 것을 환영합니다! 오늘은 놀라운 것을 보여드릴게요." },
+    { code: "zh-CN", label: "🇨🇳 Tiếng Trung Giản thể (简体中文)", sample: "欢迎回来！今天我将向你们展示一些很棒的东西。" },
+    { code: "zh-TW", label: "🇹🇼 Tiếng Trung Phồn thể (繁體中文)", sample: "歡迎回來！今天我將向大家展示一些很棒的東西。" },
     { code: "it", label: "🇮🇹 Tiếng Ý (Italiano)", sample: "Benvenuti! Oggi vi mostrerò qualcosa di straordinario." },
     { code: "pt", label: "🇵🇹 Tiếng Bồ Đào Nha (Português)", sample: "Bem-vindos! Hoje vou mostrar algo incrível." },
     { code: "pt-BR", label: "🇧🇷 Tiếng Bồ Đào Nha Brazil", sample: "Sejam bem-vindos! Hoje vou mostrar algo incrível." },
@@ -23,6 +27,8 @@
   ];
 
   const LANGUAGE_NAMES = {
+    ja: "Tiếng Nhật (日本語)", ko: "Tiếng Hàn (한국어)",
+    "zh-CN": "Tiếng Trung Giản thể (简体中文)", "zh-TW": "Tiếng Trung Phồn thể (繁體中文)",
     it: "Tiếng Ý (Italiano)", pt: "Tiếng Bồ Đào Nha (Português)", "pt-BR": "Tiếng Bồ Đào Nha Brazil",
     nl: "Tiếng Hà Lan (Nederlands)", ar: "Tiếng Ả Rập (العربية)", hi: "Tiếng Hindi (हिन्दी)",
     id: "Tiếng Indonesia (Bahasa Indonesia)", tr: "Tiếng Thổ Nhĩ Kỳ (Türkçe)", pl: "Tiếng Ba Lan (Polski)",

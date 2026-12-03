@@ -71,6 +71,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const vocabListEl = document.getElementById("vocabList");
   const vocabCountBadge = document.getElementById("vocabCountBadge");
   const vocabSearchInput = document.getElementById("vocabSearchInput");
+  const learningLangSelect = document.getElementById("learningLang");
   const exportVocabBtn = document.getElementById("exportVocabBtn");
   const exportAnkiBtn = document.getElementById("exportAnkiBtn");
   const clearVocabBtn = document.getElementById("clearVocabBtn");
@@ -424,6 +425,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     hotkeysEnabled: true,
     autoCheckUpdates: true,
     savedVocab: [],
+    learningLang: "all",
     customGlossary: [],
     autoPersona: true,
     smartMergeCaptions: true,
@@ -472,6 +474,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   targetLangSelect.value = stored.targetLang || "vi";
   secondaryLangSelect.value = stored.secondaryLang || "orig";
+  if (learningLangSelect) learningLangSelect.value = stored.learningLang || "all";
   if (pronounStyleSelect) pronounStyleSelect.value = stored.pronounStyle || "auto";
   translationStyleSelect.value = stored.translationStyle || "natural";
 
@@ -1315,8 +1318,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   function renderVocabNotebook(vocabArr) {
     const list = Array.isArray(vocabArr) ? vocabArr : [];
     cachedVocabList = list;
+    const learningLang = learningLangSelect?.value || "all";
+    const languageEntries = list
+      .map((item, originalIdx) => ({ item, originalIdx }))
+      .filter(({ item }) => learningLang === "all" || item.lang === learningLang);
+    const languageList = languageEntries.map(({ item }) => item);
     if (vocabCountBadge) {
-      vocabCountBadge.textContent = list.length > 0 ? `(${list.length})` : "";
+      vocabCountBadge.textContent = languageList.length > 0 ? `(${languageList.length})` : "";
     }
 
     const countAllEl = document.getElementById("countAll");
@@ -1326,54 +1334,52 @@ document.addEventListener("DOMContentLoaded", async () => {
     const countIdiomEl = document.getElementById("countIdiom");
     const countOtherEl = document.getElementById("countOther");
 
-    if (countAllEl) countAllEl.textContent = list.length ? `(${list.length})` : "";
+    if (countAllEl) countAllEl.textContent = languageList.length ? `(${languageList.length})` : "";
     if (countVerbEl) {
-      const c = list.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "verb").length;
+      const c = languageList.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "verb").length;
       countVerbEl.textContent = c ? `(${c})` : "";
     }
     if (countNounEl) {
-      const c = list.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "noun").length;
+      const c = languageList.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "noun").length;
       countNounEl.textContent = c ? `(${c})` : "";
     }
     if (countAdjEl) {
-      const c = list.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "adj").length;
+      const c = languageList.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "adj").length;
       countAdjEl.textContent = c ? `(${c})` : "";
     }
     if (countIdiomEl) {
-      const c = list.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "idiom").length;
+      const c = languageList.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "idiom").length;
       countIdiomEl.textContent = c ? `(${c})` : "";
     }
     if (countOtherEl) {
-      const c = list.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "other").length;
+      const c = languageList.filter((x) => categorizeVocabPos(x.posCategory || x.pos) === "other").length;
       countOtherEl.textContent = c ? `(${c})` : "";
     }
 
     if (!vocabListEl) return;
 
-    if (list.length === 0) {
+    if (languageList.length === 0) {
       vocabListEl.innerHTML = `
         <div class="vocab-empty">
-          🐸 <b>Sổ từ vựng của bạn đang trống!</b><br>
-          Khi xem video có bật <b>Song ngữ 2 dòng</b>, hãy rê chuột vào khung phụ đề (video sẽ tự dừng) và <b>bấm vào bất kỳ từ nào</b> để nghe phát âm giọng bản xứ, xem từ loại, ví dụ thực tế &amp; lưu từ vào đây nhé!
+          🐸 <b>${learningLang === "all" ? "Sổ từ vựng của bạn đang trống!" : "Chưa có từ nào cho ngôn ngữ này."}</b><br>
+          Khi xem video có bật <b>Song ngữ 2 dòng</b>, chọn ngôn ngữ muốn học rồi bấm vào từ trên phụ đề và chọn <b>⭐ Lưu từ</b>.
         </div>
       `;
       return;
     }
 
     const q = currentSearchQuery.trim().toLowerCase();
-    const filteredList = list
-      .map((item, originalIdx) => ({ item, originalIdx }))
-      .filter(({ item }) => {
-        if (currentPosFilter !== "all" && categorizeVocabPos(item.posCategory || item.pos) !== currentPosFilter) {
-          return false;
-        }
-        if (!q) return true;
-        return (
-          (item.word || "").toLowerCase().includes(q) ||
-          (item.meaning || "").toLowerCase().includes(q) ||
-          (item.sentence || "").toLowerCase().includes(q)
-        );
-      });
+    const filteredList = languageEntries.filter(({ item }) => {
+      if (currentPosFilter !== "all" && categorizeVocabPos(item.posCategory || item.pos) !== currentPosFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (item.word || "").toLowerCase().includes(q) ||
+        (item.meaning || "").toLowerCase().includes(q) ||
+        (item.sentence || "").toLowerCase().includes(q)
+      );
+    });
 
     if (filteredList.length === 0) {
       vocabListEl.innerHTML = `
@@ -1499,7 +1505,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function renderFlashcard() {
     if (!flashcardStage) return;
-    const deck = cachedVocabList;
+    const learningLang = learningLangSelect?.value || "all";
+    const deck =
+      learningLang === "all"
+        ? cachedVocabList
+        : cachedVocabList.filter((item) => item.lang === learningLang);
     if (!deck.length) {
       flashcardStage.innerHTML = `
         <div class="vocab-empty">
@@ -1579,12 +1589,23 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   renderVocabNotebook(stored.savedVocab || []);
 
+  learningLangSelect?.addEventListener("change", async () => {
+    await chrome.storage.local.set({ learningLang: learningLangSelect.value });
+    renderVocabNotebook(cachedVocabList);
+    if (paneFlashcardSub && paneFlashcardSub.style.display !== "none") renderFlashcard();
+  });
+
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes.savedVocab) {
       renderVocabNotebook(changes.savedVocab.newValue || []);
       if (paneFlashcardSub && paneFlashcardSub.style.display !== "none") {
         renderFlashcard();
       }
+    }
+    if (area === "local" && changes.learningLang && learningLangSelect) {
+      learningLangSelect.value = changes.learningLang.newValue || "all";
+      renderVocabNotebook(cachedVocabList);
+      if (paneFlashcardSub && paneFlashcardSub.style.display !== "none") renderFlashcard();
     }
   });
 
@@ -1681,6 +1702,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           provider: all.provider,
           targetLang: all.targetLang,
           secondaryLang: all.secondaryLang,
+          learningLang: all.learningLang || "all",
           translationStyle: all.translationStyle,
           pronounStyle: all.pronounStyle,
           autoPersona: all.autoPersona,
@@ -1731,6 +1753,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       if ("multiSpeakerSplit" in s && multiSpeakerSplitInput) multiSpeakerSplitInput.checked = s.multiSpeakerSplit !== false;
       if ("targetLang" in s && targetLangSelect && s.targetLang) targetLangSelect.value = s.targetLang;
       if ("secondaryLang" in s && secondaryLangSelect && s.secondaryLang) secondaryLangSelect.value = s.secondaryLang;
+      if ("learningLang" in s && learningLangSelect && s.learningLang) learningLangSelect.value = s.learningLang;
       if ("pronounStyle" in s && pronounStyleSelect && s.pronounStyle) pronounStyleSelect.value = s.pronounStyle;
       if ("translationStyle" in s && translationStyleSelect && s.translationStyle) translationStyleSelect.value = s.translationStyle;
       if ("subBgStyle" in s && subBgStyleSelect && s.subBgStyle) subBgStyleSelect.value = s.subBgStyle;

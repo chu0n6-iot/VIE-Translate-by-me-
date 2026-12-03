@@ -181,12 +181,17 @@
 
   async function saveWordToVocab(item, saveBtnEl) {
     try {
-      const stored = await chrome.storage.local.get({ savedVocab: [] });
+      const stored = await chrome.storage.local.get({ savedVocab: [], learningLang: "all" });
       const list = Array.isArray(stored.savedVocab) ? stored.savedVocab : [];
       const wordKey = (item.word || "").toLowerCase();
-      const existsIdx = list.findIndex((x) => (x.word || "").toLowerCase() === wordKey);
+      const allowedLearningLanguages = ["zh-CN", "zh-TW", "ja", "ko"];
+      const lang = allowedLearningLanguages.includes(stored.learningLang) ? stored.learningLang : "";
+      const existsIdx = list.findIndex(
+        (x) => (x.word || "").toLowerCase() === wordKey && (x.lang || "") === lang
+      );
       const entry = {
         word: item.word,
+        lang,
         pron: item.pron || "",
         pos: item.pos || "Từ vựng",
         meaning: item.meaning || "",
