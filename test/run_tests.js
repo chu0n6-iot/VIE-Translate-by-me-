@@ -3024,95 +3024,60 @@ await (async () => {
   assert.strictEqual(ordered[0], "gemini-3.1-flash-lite-preview", "orderGeminiCandidates phải giữ preferredModel hợp lệ lên đầu!");
 
   // 47D: background.js prioritizes AIza ahead of AQ. and returns clean BILLING_REQUIRED message
-  const msgHandlers = [];
-  const bgCtx = createSandbox({
-    fetch: mockFetch,
-    importScripts: () => {},
-    chrome: {
-      storage: {
-        local: {
-          get: async () => ({
-            provider: "gemini",
-            apiKey: "AQ.AlwaysBilling",
-            backupKeys: "AIzaGoodBackupKeyForTest",
-            targetLang: "vi",
-            model: "auto"
-          }),
-          set: async () => {}
+  const makeBgHarness = (settingsObj) => {
+    let msgHandler = null;
+    const hCtx = createSandbox({
+      fetch: mockFetch,
+      importScripts: (...paths) => paths.forEach((p) => loadModule(hCtx, p.replace(/^\//, ""))),
+      chrome: {
+        storage: {
+          local: {
+            get: (keys, cb) => {
+              const res = keys && "translationCache" in keys ? { translationCache: [] } : { ...(keys || {}), ...settingsObj };
+              if (typeof cb === "function") cb(res);
+              return Promise.resolve(res);
+            },
+            set: (_u, cb) => {
+              if (typeof cb === "function") cb();
+              return Promise.resolve();
+            },
+            remove: () => {}
+          },
+          onChanged: { addListener: () => {} }
         },
-        onChanged: { addListener: () => {} }
-      },
-      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
-      runtime: {
-        onMessage: { addListener: (fn) => msgHandlers.push(fn) },
-        onInstalled: { addListener: () => {} },
-        onStartup: { addListener: () => {} },
-        getManifest: () => ({ version: "2.0.0" })
-      },
-      tabs: { query: () => {}, sendMessage: () => {} },
-      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } }
-    }
-  });
-  loadModule(bgCtx, "utils/storage.js");
-  loadModule(bgCtx, "api/gtx.js");
-  loadModule(bgCtx, "api/gemini.js");
-  loadModule(bgCtx, "api/groq.js");
-  loadModule(bgCtx, "api/openai.js");
-  loadModule(bgCtx, "api/ollama.js");
-  loadModule(bgCtx, "api/lyrics.js");
-  loadModule(bgCtx, "api/updater.js");
-  loadModule(bgCtx, "api/whisper.js");
-  loadModule(bgCtx, "background/background.js");
+        action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+        runtime: {
+          onMessage: { addListener: (fn) => { msgHandler = fn; } },
+          onInstalled: { addListener: () => {} },
+          onStartup: { addListener: () => {} },
+          getManifest: () => ({ version: "2.0.0" })
+        },
+        tabs: { query: () => {}, sendMessage: () => {} },
+        contextMenus: { create: () => {}, onClicked: { addListener: () => {} } }
+      }
+    });
+    loadModule(hCtx, "background/background.js");
+    return (m) => new Promise((resolve) => msgHandler(m, { tab: { id: 99 } }, resolve));
+  };
 
-  const handler = msgHandlers[msgHandlers.length - 1];
-  const scanWithBackup = await new Promise((resolve) => {
-    handler({ type: "SCAN_MANGA_PAGE", imageBase64: "AAAA", mimeType: "image/jpeg" }, {}, resolve);
+  const sendBgBackup = makeBgHarness({
+    provider: "gemini",
+    apiKey: "AQ.AlwaysBilling",
+    backupKeys: "AIzaGoodBackupKeyForTest",
+    targetLang: "vi",
+    model: "auto"
   });
+  const scanWithBackup = await sendBgBackup({ type: "SCAN_MANGA_PAGE", imageBase64: "AAAA", mimeType: "image/jpeg" });
   assert.strictEqual(scanWithBackup.ok, true, "Khi có backup AIza..., SCAN_MANGA_PAGE phải ưu tiên dùng AIza trước AQ. và dịch thành công!");
 
-  const billingOnlyCtx = createSandbox({
-    fetch: mockFetch,
-    importScripts: () => {},
-    chrome: {
-      storage: {
-        local: {
-          get: async () => ({
-            provider: "gemini",
-            apiKey: "AQ.AlwaysBilling",
-            backupKeys: "",
-            targetLang: "vi",
-            model: "auto"
-          }),
-          set: async () => {}
-        },
-        onChanged: { addListener: () => {} }
-      },
-      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
-      runtime: {
-        onMessage: { addListener: (fn) => msgHandlers.push(fn) },
-        onInstalled: { addListener: () => {} },
-        onStartup: { addListener: () => {} },
-        getManifest: () => ({ version: "2.0.0" })
-      },
-      tabs: { query: () => {}, sendMessage: () => {} },
-      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } }
-    }
+  const sendBgBilling = makeBgHarness({
+    provider: "gemini",
+    apiKey: "AQ.AlwaysBilling",
+    backupKeys: "",
+    targetLang: "vi",
+    model: "auto"
   });
-  loadModule(billingOnlyCtx, "utils/storage.js");
-  loadModule(billingOnlyCtx, "api/gtx.js");
-  loadModule(billingOnlyCtx, "api/gemini.js");
-  loadModule(billingOnlyCtx, "api/groq.js");
-  loadModule(billingOnlyCtx, "api/openai.js");
-  loadModule(billingOnlyCtx, "api/ollama.js");
-  loadModule(billingOnlyCtx, "api/lyrics.js");
-  loadModule(billingOnlyCtx, "api/updater.js");
-  loadModule(billingOnlyCtx, "api/whisper.js");
-  loadModule(billingOnlyCtx, "background/background.js");
-
-  const billingHandler = msgHandlers[msgHandlers.length - 1];
-  const billingResp = await new Promise((resolve) => {
-    billingHandler({ type: "SCAN_MANGA_PAGE", imageBase64: "AAAA", mimeType: "image/jpeg" }, {}, resolve);
-  });
+  const billingResp = await sendBgBilling({ type: "SCAN_MANGA_PAGE", imageBase64: "AAAA", mimeType: "image/jpeg" });
   assert.strictEqual(billingResp.ok, false);
   assert.strictEqual(billingResp.error, "BILLING_REQUIRED", "Lỗi thiếu billing phải trả mã BILLING_REQUIRED!");
   assert.ok(billingResp.message.includes("aistudio.google.com/apikey"), "Thông báo phải hướng dẫn lấy key AIza... miễn phí từ AI Studio!");
