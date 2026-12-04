@@ -1351,8 +1351,8 @@
 /* Studio Quick Action Bar & Engine Health */
 .quick-action-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
   margin-bottom: 6px;
 }
 .quick-act-btn {
@@ -1360,8 +1360,8 @@
   background: rgba(24, 37, 62, 0.9);
   color: #fef08a;
   border-radius: 8px;
-  padding: 6px 6px;
-  font-size: 11px;
+  padding: 6px 3px;
+  font-size: 10.5px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;

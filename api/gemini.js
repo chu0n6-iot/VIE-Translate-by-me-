@@ -511,53 +511,106 @@ Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
     throw new Error("Không thể phân tích ngữ cảnh lúc này.");
   }
 
+  function sanitizeMangaRegions(rawRegions) {
+    if (!Array.isArray(rawRegions)) return [];
+    return rawRegions
+      .map((r) => {
+        if (!r || typeof r !== "object") return null;
+        const text = String(r.text || "").trim();
+        if (!text) return null;
+        const x = Math.max(0, Math.min(99, Number(r.x) || 0));
+        const y = Math.max(0, Math.min(99, Number(r.y) || 0));
+        const w = Math.max(1.5, Math.min(100 - x, Number(r.w) || 10));
+        const h = Math.max(1.5, Math.min(100 - y, Number(r.h) || 6));
+        const type = /^(dialogue|thought|sfx|narration)$/i.test(String(r.type || ""))
+          ? String(r.type).toLowerCase()
+          : r.kind === "sfx"
+          ? "sfx"
+          : r.kind === "caption"
+          ? "narration"
+          : "dialogue";
+        const font = /^(normal|italic|bold|brush)$/i.test(String(r.font || ""))
+          ? String(r.font).toLowerCase()
+          : type === "thought"
+          ? "italic"
+          : type === "sfx"
+          ? "brush"
+          : "normal";
+        return {
+          x,
+          y,
+          w,
+          h,
+          text,
+          translation: String(r.translation || "").trim(),
+          confidence: Math.max(0.1, Math.min(1, Number(r.confidence) || 0.88)),
+          type,
+          font,
+          kind: r.kind || (type === "sfx" ? "sfx" : type === "narration" ? "caption" : "bubble"),
+          bgTone: /^(light|dark|transparent)$/i.test(String(r.bgTone || "")) ? String(r.bgTone).toLowerCase() : "",
+          shape: /^(oval|rect|cloud|spiky|open)$/i.test(String(r.shape || "")) ? String(r.shape).toLowerCase() : ""
+        };
+      })
+      .filter(Boolean);
+  }
+
+  function buildMangaGenerationConfig(modelId, temperature = 0.1, maxOutputTokens = 4096) {
+    const isGemma = String(modelId || "").toLowerCase().startsWith("gemma");
+    const cfg = { temperature, maxOutputTokens };
+    if (!isGemma) {
+      cfg.responseMimeType = "application/json";
+      if (/gemini-2\.5/i.test(modelId || "")) {
+        cfg.thinkingConfig = { thinkingBudget: 0 };
+      }
+    }
+    return cfg;
+  }
+
   async function translateMangaRegions({ imageBase64, mimeType = "image/jpeg", regions = [], previousLines = [], apiKey, targetLang = "vi", translationStyle = "natural", pronounStyle = "auto", glossary = [] }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const regionInput = regions.map((r, i) => ({
       index: i,
       type: r.type || r.kind || "dialogue",
-      text: r.text || ""
+      text: r.text || "",
+      draftTranslation: r.translation || ""
     }));
     const glossaryText = glossary
       .filter((g) => g && g.enabled !== false && g.src && g.target)
       .slice(0, 30)
       .map((g) => `"${g.src}" -> "${g.target}"`)
       .join("\n");
-    const prompt = `Bạn là biên tập truyện tranh chuyên nghiệp.
-Nhiệm vụ: dịch các thoại từ ảnh trang truyện sang "${targetLang}".
+    const prompt = `Bạn là biên tập viên truyện tranh (Manga/Manhwa/Comic) chuyên nghiệp.
+Nhiệm vụ: dịch và hiệu đính các lời thoại từ ảnh trang truyện sang ngôn ngữ "${targetLang}".
 
-QUAN TRỌNG:
-- Xem trực tiếp ảnh để nhận nhân vật, giới tính, biểu cảm, quan hệ, suy nghĩ và hướng nhìn.
-- Phục hồi text OCR bị sai, dính ký tự, thiếu nét, che mờ, furigana hoặc watermark.
-- Dịch tự nhiên, giàu cảm xúc, phù hợp văn phong truyện, không dịch từng chữ máy móc.
-- Suy đoán xưng hô theo quan hệ: tao-mày, tớ-cậu, anh-em, tôi-cô/cậu, lão phu-ngươi, ta-ngươi...
-- Giữ hậu tố văn hóa như senpai/sensei/san/kun/chan khi phù hợp.
-- Từ thoại ngắn gọn, vừa bong bóng.
-- SFX ngắn gợi thanh/gợi hình.
-- Giữ 3-5 thoại cuối trang trước để xưng hô xuyên chương:
+QUY TẮC CHẤT LƯỢNG CAO:
+- Quan sát trực tiếp nét mặt, giới tính, tuổi tác, tư thế và bối cảnh nhân vật trong từng khung tranh.
+- Phục hồi text OCR bị thiếu nét, dính ký tự, furigana hoặc đọc nhầm chữ dọc (tategaki).
+- Dịch tự nhiên, giàu cảm xúc, đúng văn phong truyện tranh Việt Nam, TUYỆT ĐỐI không dịch word-by-word cứng nhắc.
+- Xưng hô nhất quán theo quan hệ nhân vật (tao-mày, tớ-cậu, anh-em, tôi-cô/anh, ta-ngươi, huynh-đệ...); giữ hậu tố văn hóa (senpai, sensei, san, kun, chan, oppa, hyung) nếu hợp ngữ cảnh.
+- Lời thoại phải NGẮN GỌN, SÚC TÍCH để vừa khít trong bong bóng thoại.
+- Với SFX (hiệu ứng âm thanh): dịch thành từ tượng thanh/tượng hình tiếng Việt ngắn gọn giàu biểu cảm (VD: RẦM!, VÙ!, XOẸT!, THÌNH THỊCH..., CƯỜI KHÚC KHÍCH).
+- Ngữ cảnh 3-5 thoại liền trước để nối mạch truyện & giữ xưng hô:
 ${previousLines.length ? previousLines.slice(-5).map((x, i) => `${i + 1}. ${x}`).join("\n") : "(Chưa có)"}
-- Glossary:
+- Thuật ngữ bắt buộc (Glossary):
 ${glossaryText || "(Không có)"}
-- Style: ${translationStyle}
-- Pronoun: ${pronounStyle}
+- Phong cách dịch: ${translationStyle} | Kiểu xưng hô: ${pronounStyle}
 
 OCR/regions đầu vào:
 ${JSON.stringify(regionInput)}
 
-Trả về DUY NHẤT JSON hợp lệ:
-{"regions":[{"index":0,"text":"bản dịch tiếng Việt tự nhiên","type":"dialogue|thought|sfx|narration","font":"normal|italic|bold|brush"}]}
-`;
-    const body = {
-      contents: [{ role: "user", parts: [
-        { inlineData: { mimeType: mimeType || "image/jpeg", data: imageBase64 } },
-        { text: prompt }
-      ] }],
-      generationConfig: { temperature: 0.15, maxOutputTokens: 3000, responseMimeType: "application/json" }
-    };
+Trả về DUY NHẤT JSON hợp lệ (không markdown):
+{"regions":[{"index":0,"text":"bản dịch tự nhiên ngắn gọn","type":"dialogue|thought|sfx|narration","font":"normal|italic|bold|brush"}]}`;
     const candidates = await discoverGeminiModels(apiKey);
     for (const m of candidates) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
+        const body = {
+          contents: [{ role: "user", parts: [
+            { inlineData: { mimeType: mimeType || "image/jpeg", data: imageBase64 } },
+            { text: prompt }
+          ] }],
+          generationConfig: buildMangaGenerationConfig(m, 0.15, 4096)
+        };
         const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 25000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
@@ -565,38 +618,56 @@ Trả về DUY NHẤT JSON hợp lệ:
         if (!parsed || !Array.isArray(parsed.regions)) throw new Error("Manga translation JSON invalid.");
         return { ok: true, regions: parsed.regions, modelUsed: m };
       } catch (err) {
+        if (err?.status === 401 || err?.status === 403) break;
         markModelCooldown(apiKey, m, /quota|429/i.test(err.message || "") ? 3600000 : 120000);
       }
     }
     throw new Error("Không thể dịch manga bằng Gemini.");
   }
 
-  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, targetLang = "vi" }) {
+  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
-    const prompt = `Analyze this manga/comic page and detect every readable speech bubble or caption.
-Return ONLY valid JSON:
-{"language":"ja|ko|zh-CN|zh-TW|en|es|other","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural Vietnamese translation","confidence":0.95,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx"}]}
-Coordinates must be percentages of the whole image (0-100). Do not include prose outside JSON.
-Ignore decorative art. Preserve line breaks. Detect Japanese, Korean, Chinese, English, Spanish and other Latin scripts.
-The target language is ${targetLang}. Return the best direct 1-to-1 Vietnamese translation in each region as "translation"; it may be refined later with chapter context.`;
-    const body = {
-      contents: [{ role: "user", parts: [
-        { inlineData: { mimeType: mimeType || "image/jpeg", data: imageBase64 } },
-        { text: prompt }
-      ] }],
-      generationConfig: { temperature: 0.05, maxOutputTokens: 3000, responseMimeType: "application/json" }
-    };
+    const glossaryHint = Array.isArray(glossary) && glossary.length
+      ? `\nMandatory glossary:\n${glossary.filter((g) => g && g.enabled !== false && g.src && g.target).slice(0, 20).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
+      : "";
+    const prevHint = Array.isArray(previousLines) && previousLines.length
+      ? `\nPrevious bubbles for pronoun/context continuity:\n${previousLines.slice(-4).join(" | ")}`
+      : "";
+    const prompt = `Analyze this manga/comic/webtoon page carefully and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
+Return ONLY valid JSON (no markdown, no prose):
+{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"exact recovered original text","translation":"natural concise ${targetLang} translation","confidence":0.95,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
+
+CRITICAL DETECTION & TRANSLATION RULES:
+1. Bounding boxes (x, y, w, h) MUST be percentages (0-100) tightly enclosing the interior text area of each bubble/caption without overlapping neighboring panels or outer black panel borders.
+2. Sort "regions" in true comic reading order: "rtl" (right-to-left, top-to-bottom) for Japanese/Chinese manga, or "ltr" (left-to-right, top-to-bottom) for English comics & Korean/vertical webtoons.
+3. Read vertical Japanese/Chinese columns from right to left accurately; ignore tiny furigana, watermarks, page numbers, and pure decorative art.
+4. Set "bgTone" to "dark" for white-on-black/inverted bubbles, "light" for standard black-on-white bubbles, and "transparent" for floating SFX over artwork.
+5. For "translation", produce natural, expressive, concise ${targetLang} comic dialogue matching visual character expressions (style=${translationStyle}, pronoun=${pronounStyle}).${prevHint}${glossaryHint}`;
     const candidates = await discoverGeminiModels(apiKey);
     for (const m of candidates) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
-        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 20000 });
+        const body = {
+          contents: [{ role: "user", parts: [
+            { inlineData: { mimeType: mimeType || "image/jpeg", data: imageBase64 } },
+            { text: prompt }
+          ] }],
+          generationConfig: buildMangaGenerationConfig(m, 0.05, 4096)
+        };
+        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 24000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
         if (!parsed || !Array.isArray(parsed.regions)) throw new Error("OCR JSON không hợp lệ.");
-        return { ok: true, ...parsed, modelUsed: m };
+        return {
+          ok: true,
+          ...parsed,
+          readingOrder: parsed.readingOrder === "rtl" ? "rtl" : parsed.readingOrder === "ltr" ? "ltr" : (/^(ja|zh)/i.test(parsed.language || "") ? "rtl" : "ltr"),
+          regions: sanitizeMangaRegions(parsed.regions),
+          modelUsed: m
+        };
       } catch (err) {
+        if (err?.status === 401 || err?.status === 403) break;
         const isQuota = err.isQuotaExceeded || err.status === 429 || /quota|resource_exhausted|429/i.test(err.message || "");
         markModelCooldown(apiKey, m, isQuota ? 3600000 : 120000);
       }

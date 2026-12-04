@@ -357,6 +357,81 @@
     return await callOpenAIJson({ prompt, baseUrl, apiKey, preferredModel, maxTokens: 1200 });
   }
 
+  function isVisionModel(modelId) {
+    const m = String(modelId || "").toLowerCase();
+    return /vision|[-_.]vl\b|gemma-3|gpt-4o|gpt-4\.1|gpt-4\.5|gemini|claude-3|pixtral|llava|minicpm|llama-4|llama-3\.2-(11b|90b)/i.test(m);
+  }
+
+  async function scanMangaPageWithOpenAI({ imageBase64, mimeType = "image/jpeg", baseUrl, apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto" }) {
+    if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
+    const base = cleanBase(baseUrl);
+    const cacheId = `${base}:${(apiKey || "").trim()}`;
+    const discovered = await discoverModels(base, apiKey);
+    const visionCandidates = [];
+    if (preferredModel && preferredModel !== "auto" && isVisionModel(preferredModel)) {
+      visionCandidates.push(preferredModel);
+    }
+    for (const m of discovered) {
+      if (isVisionModel(m) && !visionCandidates.includes(m)) visionCandidates.push(m);
+    }
+    if (base.toLowerCase().includes("openrouter.ai")) {
+      for (const fallbackM of ["google/gemma-3-27b-it:free", "qwen/qwen2.5-vl-72b-instruct:free", "meta-llama/llama-3.2-11b-vision-instruct:free"]) {
+        if (!visionCandidates.includes(fallbackM)) visionCandidates.push(fallbackM);
+      }
+    }
+    if (!visionCandidates.length) {
+      throw new Error("Endpoint hiện tại chưa có Vision model cho OCR truyện.");
+    }
+
+    const glossaryHint = Array.isArray(glossary) && glossary.length
+      ? `\nGlossary: ${glossary.filter((g) => g && g.enabled !== false && g.src && g.target).slice(0, 15).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
+      : "";
+    const prevHint = Array.isArray(previousLines) && previousLines.length
+      ? `\nPrevious lines: ${previousLines.slice(-4).join(" | ")}`
+      : "";
+    const prompt = `Analyze this manga/comic/webtoon page and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
+Return ONLY valid JSON:
+{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
+Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. Style: ${translationStyle}, pronoun: ${pronounStyle}.${prevHint}${glossaryHint}`;
+
+    let lastErr = null;
+    for (const m of visionCandidates.slice(0, 3)) {
+      if (isModelInCooldown(cacheId, m)) continue;
+      try {
+        const finalPrompt = m.toLowerCase().includes("qwen3") ? `${prompt} /no_think` : prompt;
+        const raw = await callChat({
+          baseUrl: base,
+          model: m,
+          apiKey,
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: finalPrompt },
+                { type: "image_url", image_url: { url: `data:${mimeType};base64,${imageBase64}` } }
+              ]
+            }
+          ],
+          temperature: 0.1,
+          maxTokens: 2800,
+          timeoutMs: 25000
+        });
+        const parsed = root.VieStorage?.parseJsonSafe
+          ? root.VieStorage.parseJsonSafe(raw)
+          : JSON.parse(String(raw).replace(/```json|```/g, "").trim());
+        if (parsed && Array.isArray(parsed.regions)) {
+          return { ok: true, ...parsed, modelUsed: m };
+        }
+        throw new Error("Invalid Vision JSON from OpenAI-Compatible API");
+      } catch (err) {
+        lastErr = err;
+        if (err?.status === 401 || err?.status === 403) break;
+        markModelCooldown(cacheId, m, err?.status === 429 ? 600000 : 120000);
+      }
+    }
+    throw lastErr || new Error("OpenAI-Compatible Vision OCR failed.");
+  }
+
   async function explainSceneWithOpenAI({ sentence, vi, focusWord, baseUrl, apiKey, preferredModel = "auto", targetLang = "vi" }) {
     const prompt = root.VieStorage?.buildExplainScenePrompt
       ? root.VieStorage.buildExplainScenePrompt(sentence, vi, focusWord, targetLang)
@@ -367,10 +442,12 @@
   root.VieOpenAI = {
     PRESETS,
     cleanBase,
+    isVisionModel,
     discoverModels,
     callChat,
     translateWithOpenAIAuto,
     lookupWordWithOpenAI,
-    explainSceneWithOpenAI
+    explainSceneWithOpenAI,
+    scanMangaPageWithOpenAI
   };
 })(typeof self !== "undefined" ? self : typeof globalThis !== "undefined" ? globalThis : this);

@@ -44,17 +44,19 @@
     </div>
     <div id="updateBannerMeta" class="update-banner-meta"></div>
     <div class="update-banner-actions">
-      <button type="button" id="copyGitPullBtn" class="update-btn">📋 Copy git pull</button>
+      <a id="downloadZipUpdateLink" class="update-btn update-btn-primary" href="https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest" target="_blank" rel="noopener noreferrer" title="Không cần Git: Tải file .zip bản mới về giải nén đè lên thư mục cũ">📦 Tải bản ZIP</a>
+      <button type="button" id="copyGitPullBtn" class="update-btn" title="Dành cho người dùng Git">📋 Copy git pull</button>
       <a id="openGithubUpdateLink" class="update-btn" href="https://github.com/chu0n6-iot/VIE-Translate-by-me-" target="_blank" rel="noopener noreferrer">⬇️ Mở GitHub</a>
-      <button type="button" id="reloadExtBtn" class="update-btn update-btn-primary">🔄 Đã kéo code — Nạp lại</button>
+      <button type="button" id="reloadExtBtn" class="update-btn">🔄 Nạp lại</button>
     </div>
   </div>
 
   <!-- STUDIO QUICK ACTION BAR & ENGINE HEALTH -->
   <div class="quick-action-bar">
     <button type="button" id="quickWebTranslateBtn" class="quick-act-btn" title="Dịch song ngữ toàn bộ bài báo/trang web đang mở (Alt+T)">🌐 Dịch trang</button>
+    <button type="button" id="quickMangaTranslateBtn" class="quick-act-btn" title="Quét & dịch truyện tranh / Manga trên trang hiện tại (Alt+M)">📚 Dịch truyện</button>
     <button type="button" id="quickExportSrtBtn" class="quick-act-btn" title="Tải phụ đề song ngữ .SRT của video đang xem">📥 Xuất SRT</button>
-    <button type="button" id="quickOcrBtn" class="quick-act-btn" title="Quét & dịch chữ xuất hiện trên video (Alt+S)">🔍 OCR màn hình</button>
+    <button type="button" id="quickOcrBtn" class="quick-act-btn" title="Quét & dịch chữ xuất hiện trên video (Alt+S)">🔍 OCR hình</button>
   </div>
   <div id="engineHealthBar" class="engine-health-bar">
     <span id="engineHealthText">⚡ Sẵn sàng • Cache: 0</span>
@@ -321,6 +323,7 @@
         <span><code>Alt + V</code> Bật/Tắt phụ đề</span>
         <span><code>Alt + D</code> Đổi 1/2 dòng</span>
         <span><code>Alt + T</code> Dịch cả trang web</span>
+        <span><code>Alt + M</code> Quét &amp; dịch truyện tranh</span>
         <span><code>Alt + S</code> Quét chữ màn hình (OCR)</span>
         <span><code>Alt + L</code> AI Nghe &amp; Dịch</span>
         <span><code>Alt + , / .</code> Chỉnh lệch -0.5s / +0.5s</span>

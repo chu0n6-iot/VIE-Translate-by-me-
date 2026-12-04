@@ -1125,41 +1125,122 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "TRANSLATE_MANGA_BATCH") {
     (async () => {
       const s = await self.VieStorage.getSettings();
+      const targetLang = s.targetLang || "vi";
+      const glossary = Array.isArray(s.customGlossary) ? s.customGlossary : [];
+      const previousLines = Array.isArray(msg.previousLines) ? msg.previousLines : [];
+      const regions = Array.isArray(msg.regions) ? msg.regions : [];
+      if (!regions.length) return { ok: true, regions: [] };
+
       const geminiKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "").filter(
         (k) => self.VieStorage.detectProviderFromKey(k) === "gemini" && (keyCooldown.get(k) || 0) <= Date.now()
       );
-      const regions = Array.isArray(msg.regions) ? msg.regions : [];
-      if (!regions.length) return { ok: true, regions: [] };
       if (geminiKeys.length > 0 && msg.imageBase64) {
         for (const apiKey of geminiKeys) {
           try {
-            return await self.VieGemini.translateMangaRegions({
+            const res = await self.VieGemini.translateMangaRegions({
               imageBase64: msg.imageBase64,
               mimeType: msg.mimeType || "image/jpeg",
               regions,
-              previousLines: Array.isArray(msg.previousLines) ? msg.previousLines : [],
+              previousLines,
               apiKey,
-              targetLang: s.targetLang || "vi",
+              targetLang,
               translationStyle: s.translationStyle || "natural",
               pronounStyle: s.pronounStyle || "auto",
-              glossary: s.customGlossary || []
+              glossary
             });
+            engineStats.aiCalls++;
+            engineStats.lastProvider = "gemini";
+            if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+            engineStats.totalTranslated += regions.length;
+            return res;
           } catch (err) {
             if (isQuotaError(err)) keyCooldown.set(apiKey, Date.now() + KEY_COOLDOWN_MS);
             console.warn("[VIE Manga] Multimodal translation fallback:", err.message);
           }
         }
       }
+
       const texts = regions.map((r) => r.text).filter(Boolean);
-      const translations = await translateGtxBatch(texts, s.targetLang || "vi", s.customGlossary || []);
+      const { provider, rawKey } = resolveProviderConfig(s);
+      if (texts.length && provider !== "gtx" && (rawKey || provider === "ollama")) {
+        try {
+          const history = previousLines.slice(-4).map((line) => ({ src: line, vi: line }));
+          const common = {
+            texts,
+            videoTitle: msg.pageTitle || "Manga / Comic Page",
+            videoPersona: "Manga/Comic dialogue translation: keep lines concise to fit speech bubbles, expressive tone, consistent character pronouns.",
+            glossary,
+            history,
+            targetLang,
+            translationStyle: s.translationStyle || "natural",
+            pronounStyle: s.pronounStyle || "auto",
+            softenProfanity: s.softenProfanity !== false,
+            multiSpeakerSplit: false
+          };
+          let aiOut = null;
+          let usedProv = provider;
+          if (provider === "openai" && rawKey && self.VieOpenAI?.translateWithOpenAIAuto) {
+            aiOut = await self.VieOpenAI.translateWithOpenAIAuto({
+              ...common,
+              baseUrl: s.openaiBaseUrl,
+              apiKey: rawKey,
+              preferredModel: s.openaiModel || s.model || "auto"
+            });
+          } else if (provider === "ollama" && self.VieOllama?.translateWithOllama) {
+            aiOut = await self.VieOllama.translateWithOllama({
+              ...common,
+              baseUrl: s.ollamaBaseUrl,
+              preferredModel: s.ollamaModel
+            });
+          } else if (rawKey) {
+            aiOut = await withKeyPool(s, rawKey, (key, prov) => {
+              usedProv = prov || provider;
+              return usedProv === "groq"
+                ? self.VieGroq.translateWithGroqAuto({ ...common, apiKey: key, preferredModel: s.model || "auto" })
+                : self.VieGemini.translateWithGeminiAuto({ ...common, apiKey: key, preferredModel: s.model || "auto" });
+            });
+          }
+          if (Array.isArray(aiOut?.translations) && aiOut.translations.some(Boolean)) {
+            engineStats.aiCalls++;
+            engineStats.lastProvider = usedProv;
+            if (aiOut?.modelUsed) engineStats.lastModel = aiOut.modelUsed;
+            engineStats.totalTranslated += regions.length;
+            return {
+              ok: true,
+              provider: usedProv,
+              modelUsed: aiOut.modelUsed,
+              regions: regions.map((r, i) => ({
+                index: i,
+                text: applyGlossaryOverrides(String(aiOut.translations[i] || r.translation || r.text || "").trim(), glossary, r.text),
+                type: r.type || r.kind || "dialogue",
+                font: r.font || (r.type === "thought" ? "italic" : r.type === "sfx" ? "brush" : "normal")
+              }))
+            };
+          }
+        } catch (err) {
+          console.warn("[VIE Manga] AI batch fallback:", err.message);
+        }
+      }
+
+      engineStats.gtxFallbacks++;
+      const translations = await translateGtxBatch(texts, targetLang, glossary);
+      const cleanMangaFallback = (txt) =>
+        String(txt || "")
+          .replace(/([!?])\s+\1+/g, "$1")
+          .replace(/([!?])\s+([!?])/g, "$1$2")
+          .replace(/\s+\.{3}/g, "...")
+          .replace(/\s+([,.;:!?])/g, "$1")
+          .trim();
+      engineStats.totalTranslated += regions.length;
       return {
         ok: true,
         fallback: true,
+        provider: "gtx",
         regions: regions.map((r, i) => ({
           index: i,
-          text: translations[i] || r.text,
+          text: cleanMangaFallback(translations[i] || r.translation || r.text),
           type: r.type || r.kind || "dialogue",
-          font: r.type === "thought" ? "italic" : r.type === "sfx" ? "brush" : "normal"
+          font: r.font || (r.type === "thought" ? "italic" : r.type === "sfx" ? "brush" : "normal")
         }))
       };
     })()
@@ -1171,28 +1252,65 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "SCAN_MANGA_PAGE") {
     (async () => {
       const s = await self.VieStorage.getSettings();
+      const targetLang = s.targetLang || "vi";
+      const previousLines = Array.isArray(msg.previousLines) ? msg.previousLines : [];
+      const glossary = Array.isArray(s.customGlossary) ? s.customGlossary : [];
       const geminiKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "").filter(
         (k) => self.VieStorage.detectProviderFromKey(k) === "gemini" && (keyCooldown.get(k) || 0) <= Date.now()
       );
-      if (geminiKeys.length > 0) {
+      const tryGemini = async () => {
         for (const apiKey of geminiKeys) {
           try {
-            return await self.VieGemini.scanMangaPage({
+            const res = await self.VieGemini.scanMangaPage({
               imageBase64: msg.imageBase64,
               mimeType: msg.mimeType || "image/jpeg",
               apiKey,
-              targetLang: s.targetLang || "vi"
+              targetLang,
+              previousLines,
+              glossary,
+              translationStyle: s.translationStyle || "natural",
+              pronounStyle: s.pronounStyle || "auto"
             });
+            engineStats.aiCalls++;
+            engineStats.lastProvider = "gemini";
+            if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+            return res;
           } catch (err) {
             if (isQuotaError(err)) keyCooldown.set(apiKey, Date.now() + KEY_COOLDOWN_MS);
           }
         }
-      }
-      if (s.provider === "ollama" && self.VieOllama?.scanImageWithOllama) {
+        return null;
+      };
+      const tryOpenAiVision = async () => {
+        if (!s.openaiApiKey || !self.VieOpenAI?.scanMangaPageWithOpenAI) return null;
         try {
-          const ocrPrompt = `Analyze this manga/comic page and detect every readable speech bubble or caption.
+          const res = await self.VieOpenAI.scanMangaPageWithOpenAI({
+            imageBase64: msg.imageBase64,
+            mimeType: msg.mimeType || "image/jpeg",
+            baseUrl: s.openaiBaseUrl,
+            apiKey: s.openaiApiKey,
+            preferredModel: s.openaiModel || s.model || "auto",
+            targetLang,
+            previousLines,
+            glossary,
+            translationStyle: s.translationStyle || "natural",
+            pronounStyle: s.pronounStyle || "auto"
+          });
+          if (Array.isArray(res?.regions)) {
+            engineStats.aiCalls++;
+            engineStats.lastProvider = "openai";
+            if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+            return res;
+          }
+        } catch {}
+        return null;
+      };
+      const tryOllamaVision = async () => {
+        if (!self.VieOllama?.scanImageWithOllama) return null;
+        try {
+          const ocrPrompt = `Analyze this manga/comic page and detect every readable speech bubble, thought bubble, narration box, or prominent SFX.
 Return ONLY valid JSON:
-{"language":"ja|ko|zh-CN|zh-TW|en|es|other","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${s.targetLang || "vi"} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx"}]}`;
+{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent"}]}`;
           const localRes = await self.VieOllama.scanImageWithOllama({
             imageBase64: msg.imageBase64,
             mimeType: msg.mimeType || "image/jpeg",
@@ -1200,13 +1318,31 @@ Return ONLY valid JSON:
             baseUrl: s.ollamaBaseUrl,
             preferredModel: s.ollamaModel
           });
-          if (Array.isArray(localRes?.regions)) return localRes;
+          if (Array.isArray(localRes?.regions)) {
+            engineStats.aiCalls++;
+            engineStats.lastProvider = "ollama";
+            if (localRes?.modelUsed) engineStats.lastModel = localRes.modelUsed;
+            return localRes;
+          }
         } catch {}
+        return null;
+      };
+
+      const order = s.provider === "ollama"
+        ? [tryOllamaVision, tryGemini, tryOpenAiVision]
+        : s.provider === "openai"
+        ? [tryOpenAiVision, tryGemini, tryOllamaVision]
+        : [tryGemini, tryOpenAiVision, tryOllamaVision];
+
+      for (const fn of order) {
+        const res = await fn();
+        if (res) return res;
       }
+
       return {
         ok: false,
         error: "NO_KEY",
-        message: "OCR truyện hiện cần key Gemini hoặc Vision Model cục bộ (Qwen2.5-VL / Gemma 3 trên Ollama/LM Studio)."
+        message: "OCR truyện hiện cần key Gemini, OpenRouter Vision hoặc Vision Model cục bộ (Qwen2.5-VL / Gemma 3 trên Ollama/LM Studio)."
       };
     })()
       .then(sendResponse)
@@ -1451,6 +1587,11 @@ chrome.runtime.onInstalled.addListener(() => {
     title: "🌐 Dịch song ngữ cả trang web (VIE-Translate)",
     contexts: ["page"]
   });
+  chrome.contextMenus.create({
+    id: "vie_translate_manga",
+    title: "📚 Quét & dịch truyện tranh / Manga (VIE-Translate)",
+    contexts: ["page", "image"]
+  });
   self.VieUpdater?.checkForUpdates?.({ force: true, verifyLocalSync: true })?.catch(() => {});
 });
 
@@ -1463,6 +1604,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   } else if (info.menuItemId === "vie_translate_webpage" && tab?.id) {
     chrome.tabs.sendMessage(tab.id, {
       type: "TOGGLE_WEBPAGE_TRANSLATE"
+    }, () => void chrome.runtime.lastError);
+  } else if (info.menuItemId === "vie_translate_manga" && tab?.id) {
+    chrome.tabs.sendMessage(tab.id, {
+      type: "TOGGLE_MANGA_TRANSLATE"
     }, () => void chrome.runtime.lastError);
   }
 });

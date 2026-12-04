@@ -52,6 +52,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const hotkeysEnabledInput = document.getElementById("hotkeysEnabled");
   const autoCheckUpdatesInput = document.getElementById("autoCheckUpdates");
   const quickWebTranslateBtn = document.getElementById("quickWebTranslateBtn");
+  const quickMangaTranslateBtn = document.getElementById("quickMangaTranslateBtn");
   const quickExportSrtBtn = document.getElementById("quickExportSrtBtn");
   const quickOcrBtn = document.getElementById("quickOcrBtn");
   const engineHealthText = document.getElementById("engineHealthText");
@@ -61,6 +62,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const updateBannerTitle = document.getElementById("updateBannerTitle");
   const updateBannerMeta = document.getElementById("updateBannerMeta");
   const dismissUpdateBtn = document.getElementById("dismissUpdateBtn");
+  const downloadZipUpdateLink = document.getElementById("downloadZipUpdateLink");
   const copyGitPullBtn = document.getElementById("copyGitPullBtn");
   const openGithubUpdateLink = document.getElementById("openGithubUpdateLink");
   const reloadExtBtn = document.getElementById("reloadExtBtn");
@@ -577,6 +579,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
+  quickMangaTranslateBtn?.addEventListener("click", () => {
+    sendToActiveTab({ type: "TOGGLE_MANGA_TRANSLATE" }, (res) => {
+      triggerToadHop();
+      if (res?.ok) {
+        triggerMicroToast("📚 Đang quét & dịch truyện tranh!");
+        showStatus(`✓ Đã kích hoạt dịch truyện tranh (${res.images || 0} trang ảnh).`, "ok");
+        window.close?.();
+      } else {
+        showStatus(`⚠ ${res?.error || "Không thể kích hoạt dịch truyện trên tab này."}`, "err");
+      }
+    });
+  });
+
   quickExportSrtBtn?.addEventListener("click", () => {
     sendToActiveTab({ type: "EXPORT_VIDEO_SRT" }, (res) => {
       triggerToadHop();
@@ -627,9 +642,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       const msgPart = st.commitMessage ? `${st.commitMessage}` : "Phát hiện thay đổi mới trên nhánh main";
       const fileCount = Array.isArray(st.changedFiles) ? st.changedFiles.length : 0;
       const hint = fileCount > 0
-        ? ` (Thay đổi ${fileCount} file — kéo code mới rồi bấm Nạp lại)`
-        : " (Kéo code mới rồi bấm Nạp lại để áp dụng)";
+        ? ` (${fileCount} file mới — bấm "Tải bản ZIP" giải nén đè hoặc git pull rồi bấm Nạp lại)`
+        : " (Tải bản ZIP mới giải nén đè hoặc git pull rồi bấm Nạp lại)";
       updateBannerMeta.textContent = `${msgPart}${hint}`;
+    }
+    if (downloadZipUpdateLink) {
+      downloadZipUpdateLink.href = st.remoteVersion
+        ? `https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest`
+        : "https://github.com/chu0n6-iot/VIE-Translate-by-me-/archive/refs/heads/main.zip";
     }
     if (openGithubUpdateLink) {
       openGithubUpdateLink.href = st.commitUrl || st.repoUrl || "https://github.com/chu0n6-iot/VIE-Translate-by-me-";

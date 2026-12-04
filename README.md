@@ -5,27 +5,67 @@
 </p>
 
 <p align="center">
-  <b>Manifest V3</b> • <b>Version 1.0.0 (All-in-One Studio)</b> • <b>32/32 Tests Passing</b> • <b>MIT License</b> • <b>100% Free &amp; Open Source</b>
+  <b>Manifest V3</b> • <b>Version 1.0.0 (All-in-One Studio)</b> • <b>42/42 Tests Passing</b> • <b>MIT License</b> • <b>100% Free &amp; Open Source</b>
 </p>
 
 Tiện ích mở rộng (Browser Extension) miễn phí, mã nguồn mở, **All-in-One Studio** giúp dịch phụ đề video song ngữ, dịch song ngữ cả trang web, dịch truyện tranh (OCR), tra từ điển ngữ cảnh &amp; ôn tập Flashcard bằng AI (**Local AI**, **OpenRouter / DeepSeek**, **Groq**, **Google Gemini**) hoặc **Google Translate Miễn Phí**. Hoàn toàn không quảng cáo.
 
 ---
 
-## 🚀 Cài đặt & Hướng dẫn sử dụng nhanh
+## 🚀 Tải về & Cài đặt (Nhiều cách — Không cần biết Git)
 
-### Bước 1: Nạp Extension vào trình duyệt (Chrome, Edge, Cốc Cốc, Brave)
-1. Tải hoặc clone thư mục dự án này về máy:
-   ```bash
-   git clone https://github.com/chu0n6-iot/VIE-Translate-by-me-.git
-   ```
-2. Mở trình duyệt và truy cập trang quản lý tiện ích:
-   - Trên **Google Chrome / Brave / Cốc Cốc**: gõ `chrome://extensions` vào thanh địa chỉ rồi Enter.
-   - Trên **Microsoft Edge**: gõ `edge://extensions` vào thanh địa chỉ rồi Enter.
-3. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển) ở góc trên.
-4. Bấm nút **Load unpacked** (Tải tiện ích đã giải nén) ➔ Chọn thư mục `VIE-Translate-by-me-`.
-5. Bấm vào biểu tượng mảnh ghép (**Extensions**) ở góc trên bên phải trình duyệt ➔ **Ghim (Pin)** biểu tượng chú Cóc **Translate Toad** lên thanh công cụ.
-6. *Khi cập nhật phiên bản mới:* Chạy `git pull origin main` tại thư mục dự án, sau đó bấm nút **🔄 Nạp lại** ngay trong Popup của Extension (hoặc bấm biểu tượng ↻ trong `chrome://extensions`) và tải lại trang web (`F5`).
+Người dùng mới có thể chọn **1 trong 5 cách** dưới đây tùy theo thiết bị và thói quen (ưu tiên Cách 1 hoặc Cách 2 nếu bạn **không cài Git**):
+
+### 🟢 Cách 1 (Khuyên dùng — Không cần Git): Tải file `.zip` đóng gói sạch từ GitHub Releases
+1. Bấm vào trang tải bản phát hành chính thức:
+   👉 **[Tải bản mới nhất tại GitHub Releases](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest)** *(hoặc link tải thẳng: [`VIE-Translate-latest.zip`](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest/download/VIE-Translate-latest.zip))*
+2. Tải file `VIE-Translate-v*.zip` về máy ➔ **Chuột phải ➔ Extract All / Giải nén** vào một thư mục cố định (ví dụ `C:\Users\<TênBạn>\VIE-Translate-by-me-`).
+3. Nạp vào trình duyệt (xem **Bước 2** bên dưới).
+   - *Khi cập nhật:* Tải file `.zip` mới ➔ giải nén **đè vào đúng thư mục cũ** ➔ bấm nút **🔄 Nạp lại** trong Popup (giữ nguyên toàn bộ API Key & Sổ từ vựng!).
+
+### 🟡 Cách 2 (Không cần Git — 1 chạm trên GitHub): Tải trực tiếp file ZIP nhánh `main`
+1. Bấm thẳng link tải trực tiếp từ GitHub:
+   👉 **[Tải toàn bộ mã nguồn mới nhất (`main.zip`)](https://github.com/chu0n6-iot/VIE-Translate-by-me-/archive/refs/heads/main.zip)**
+   *(Hoặc trên trang GitHub bấm nút màu xanh **`<> Code`** ➔ **`Download ZIP`**).*
+2. Giải nén file `VIE-Translate-by-me--main.zip` vừa tải.
+3. ⚠️ **Lưu ý quan trọng:** Khi bấm **Load unpacked**, hãy chọn **thư mục bên trong có chứa file `manifest.json`** (không chọn thư mục vỏ bọc bên ngoài).
+
+### 🔵 Cách 3 (Tự động 1 chạm — Không cần Git): Cài & Cập nhật bằng Script có sẵn
+- **Trên Windows (không cần gõ lệnh):**
+  1. Tải file [`tools/install.bat`](https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/install.bat) rồi **nhấp đúp chuột** để tự động tải bản mới nhất và giải nén vào `%USERPROFILE%\VIE-Translate-by-me-` (tự copy sẵn đường dẫn vào Clipboard!).
+  2. Hoặc mở **PowerShell** và dán 1 dòng lệnh sau:
+     ```powershell
+     irm https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/install_windows.ps1 | iex
+     ```
+- **Trên macOS / Linux:** Mở Terminal và chạy 1 dòng lệnh:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/install_unix.sh | bash
+  ```
+
+### 📱 Cách 4 (Điện thoại Android — Không cần máy tính, không cần giải nén):
+1. Cài trình duyệt hỗ trợ Extension Chrome trên Android: **Kiwi Browser**, **Mises Browser** hoặc **Lemur Browser**.
+2. Tải thẳng file `VIE-Translate-v*.zip` từ [GitHub Releases](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest) (hoặc `main.zip`).
+3. Mở mục **Extensions** trong trình duyệt ➔ bật **Developer mode** ➔ bấm **`+ (from .zip/.crx/.user.js)`** ➔ chọn thẳng file `.zip` vừa tải là dùng được ngay!
+
+### 🛠️ Cách 5 (Dành cho lập trình viên dùng Git):
+```bash
+git clone https://github.com/chu0n6-iot/VIE-Translate-by-me-.git
+```
+*(Khi cập nhật: chạy `git pull origin main`, rồi bấm **🔄 Nạp lại** trong Popup).*
+
+---
+
+### Bước 2: Nạp Extension vào trình duyệt máy tính (Chrome, Edge, Cốc Cốc, Brave, Opera, Vivaldi)
+1. Mở trình duyệt và gõ vào thanh địa chỉ rồi nhấn `Enter`:
+   - **Google Chrome**: `chrome://extensions`
+   - **Microsoft Edge**: `edge://extensions`
+   - **Cốc Cốc**: `coccoc://extensions`
+   - **Brave**: `brave://extensions`
+   - **Opera / Vivaldi**: `opera://extensions` hoặc `vivaldi://extensions`
+2. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển) ở góc trên.
+3. Bấm nút **Load unpacked** (Tải tiện ích đã giải nén) ➔ Chọn thư mục chứa `manifest.json` (`VIE-Translate-by-me-`).
+4. Bấm vào biểu tượng mảnh ghép (**Extensions**) ở góc trên bên phải trình duyệt ➔ **Ghim (Pin)** biểu tượng chú Cóc **Translate Toad** lên thanh công cụ.
+5. *Khi cập nhật phiên bản mới:* Giải nén đè bản `.zip` mới (hoặc chạy lại `install.bat` / `git pull`), sau đó bấm nút **🔄 Nạp lại** ngay trong Popup của Extension (hoặc bấm biểu tượng ↻ trong trang Extensions) và tải lại trang web (`F5`).
 
 ---
 
@@ -131,6 +171,7 @@ Chạy hoàn toàn trên máy tính của bạn, không gửi dữ liệu ra ngo
 | `Alt + V` | Bật / Tắt nhanh phụ đề trên video |
 | `Alt + D` | Chuyển nhanh chế độ Song ngữ 2 dòng / 1 dòng |
 | `Alt + T` | Bật / Tắt dịch song ngữ toàn trang web |
+| `Alt + M` | Kích hoạt / Bật tắt dịch truyện tranh (Manga) trên mọi trang |
 | `Alt + S` | Quét &amp; dịch chữ trực tiếp trên khung hình video (Visual OCR) |
 | `Alt + L` | Bật / Tắt AI Nghe &amp; Dịch |
 | `Alt + ,` / `Alt + .` | Chỉnh độ lệch phụ đề `-0.5s` / `+0.5s` (giữ `Shift` để nhảy `1s`) |
@@ -217,7 +258,7 @@ VIE-Translate-by-me-/
 
 ## 🧪 Kiểm tra hệ thống (Test Suite)
 
-Dự án tích hợp bộ kiểm tra tự động toàn diện gồm **32 bài test** (kiểm tra logic dịch thuật, cache, failover, bắt phụ đề video &amp; timedtext, Vision OCR, dịch trang web, xuất SRT, cấu trúc Popup Studio và cú pháp toàn bộ 25 file JS + `manifest.json`):
+Dự án tích hợp bộ kiểm tra tự động toàn diện gồm **42 bài test** (kiểm tra logic dịch thuật, cache, failover, bắt phụ đề video &amp; timedtext, Vision OCR, phát hiện bong bóng truyện tranh, dịch trang web, xuất SRT, cấu trúc Popup Studio và cú pháp toàn bộ file JS + `manifest.json`):
 
 ```bash
 node test/run_tests.js

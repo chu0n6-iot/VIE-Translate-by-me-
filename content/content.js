@@ -672,6 +672,9 @@
       } else if (k === "t") {
         e.preventDefault();
         root.VieWebpage?.toggle?.();
+      } else if (k === "m") {
+        e.preventDefault();
+        root.VieManga?.forceActivate?.();
       } else if (k === "s" && activeVideo) {
         e.preventDefault();
         root.VieDOM?.triggerVisualSceneOCR?.(activeVideo, activeVideo._vieOverlay);

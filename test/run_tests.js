@@ -2574,6 +2574,267 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra bật lại phụ đề (Alt+V) trên <video>+<track> & DOM caption chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 39 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 40. Test Non-Git Download/Install Options, Release Workflow & Popup Quick Manga Controls ---
+console.log("4️⃣0️⃣ Kiểm tra tùy chọn tải/cài không cần Git, Release Workflow & nút Dịch truyện trên Popup...");
+(() => {
+  const readme = fs.readFileSync(path.join(ROOT_DIR, "README.md"), "utf8");
+  const workflow = fs.readFileSync(path.join(ROOT_DIR, ".github/workflows/release.yml"), "utf8");
+  const popupHtml = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
+  const popupJs = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
+  const contentJs = fs.readFileSync(path.join(ROOT_DIR, "content/content.js"), "utf8");
+
+  for (const relPath of [
+    "tools/install_windows.ps1",
+    "tools/install.bat",
+    "tools/install_unix.sh",
+    "tools/build_zip.ps1"
+  ]) {
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, relPath)), `Thiếu file cài đặt không cần Git: ${relPath}`);
+  }
+  const winPs1 = fs.readFileSync(path.join(ROOT_DIR, "tools/install_windows.ps1"), "utf8");
+  assert.ok(winPs1.includes("VIE-Translate-latest.zip") && winPs1.includes("archive/refs/heads/main.zip"));
+
+  assert.ok(workflow.includes("workflow_dispatch") && workflow.includes("VIE-Translate-latest.zip"), "Release workflow phải hỗ trợ workflow_dispatch và gắn VIE-Translate-latest.zip!");
+  assert.ok(readme.includes("releases/latest") && readme.includes("archive/refs/heads/main.zip") && readme.includes("install.bat"), "README phải hướng dẫn đầy đủ các cách tải không cần Git!");
+  assert.ok(readme.includes("Kiwi Browser") && readme.includes("edge://extensions"), "README phải hướng dẫn cài trên Android và đa trình duyệt!");
+  assert.ok(popupHtml.includes("downloadZipUpdateLink") && popupHtml.includes("quickMangaTranslateBtn"), "Popup phải có nút tải ZIP update và nút Dịch truyện!");
+  assert.ok(popupJs.includes("TOGGLE_MANGA_TRANSLATE") && popupJs.includes("downloadZipUpdateLink"), "Popup JS phải xử lý nút Dịch truyện & Tải ZIP!");
+  assert.ok(contentJs.includes('k === "m"') && contentJs.includes("forceActivate"), "content.js phải hỗ trợ phím tắt Alt+M kích hoạt dịch truyện!");
+
+  console.log("   ✅ Đã kiểm tra tùy chọn tải không cần Git, Release Workflow & Popup Quick Manga chuẩn 100%!\n");
+})();
+
+// --- 41. Test Multi-Provider Manga OCR & Contextual Batch Translation (Gemini / OpenAI Vision / Groq / GTX) ---
+console.log("4️⃣1️⃣ Kiểm tra nâng cấp AI Manga OCR & Dịch đa nhà cung cấp (Gemini 2.5, OpenRouter Vision, Groq & GTX)...");
+await (async () => {
+  const calls = [];
+  const mockFetch = async (url, opts) => {
+    calls.push({ url, opts });
+    if (url.includes("generativelanguage.googleapis.com/v1beta/models?")) {
+      return makeMockResponse({ ok: true, status: 200, jsonData: { models: [{ name: "models/gemini-2.5-flash" }, { name: "models/gemma-3-27b-it" }] } });
+    }
+    if (url.includes("generativelanguage.googleapis.com") && url.includes(":generateContent")) {
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: {
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  language: "ja",
+                  readingOrder: "rtl",
+                  regions: [
+                    { x: 120, y: -5, w: 30, h: 15, text: "待って！", translation: "Đợi đã!", confidence: 0.94, type: "dialogue", bgTone: "light" },
+                    { x: 10, y: 10, w: 20, h: 10, text: "   ", translation: "" }
+                  ]
+                })
+              }]
+            }
+          }]
+        }
+      });
+    }
+    if (url.includes("openrouter.ai/api/v1/models")) {
+      return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "google/gemma-3-27b-it:free" }, { id: "meta-llama/llama-3.3-70b-instruct:free" }] } });
+    }
+    if (url.includes("openrouter.ai/api/v1/chat/completions")) {
+      const body = JSON.parse(opts.body);
+      if (Array.isArray(body.messages?.[0]?.content)) {
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: {
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  language: "en",
+                  readingOrder: "ltr",
+                  regions: [{ x: 15, y: 20, w: 25, h: 12, text: "Watch out!", translation: "Coi chừng!", confidence: 0.92, type: "dialogue", bgTone: "light" }]
+                })
+              }
+            }]
+          }
+        });
+      }
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: { choices: [{ message: { content: "[[1]] Đừng hòng chạy thoát!" } }] }
+      });
+    }
+    if (url.includes("translate.googleapis.com")) {
+      return makeMockResponse({ ok: true, status: 200, jsonData: [[["Đợi đã? ? ! !", "Wait? ? ! !"]]] });
+    }
+    return makeMockResponse({ ok: false, status: 404, jsonData: {} });
+  };
+
+  // 41A: Gemini scanMangaPage thinkingBudget:0 & sanitizeMangaRegions
+  const ctxGem = createSandbox({ fetch: mockFetch });
+  loadModule(ctxGem, "utils/storage.js");
+  loadModule(ctxGem, "api/gemini.js");
+  const gemOcr = await ctxGem.VieGemini.scanMangaPage({
+    imageBase64: "AAAA",
+    apiKey: "AIzaMangaTestKey",
+    previousLines: ["Trước đó..."]
+  });
+  assert.strictEqual(gemOcr.readingOrder, "rtl");
+  assert.strictEqual(gemOcr.regions.length, 1, "Phải lọc bỏ region text rỗng!");
+  assert.strictEqual(gemOcr.regions[0].x, 99, "Phải kẹp tọa độ x trong [0..99]!");
+  const gemReqBody = JSON.parse(calls.find((c) => c.url.includes("gemini-2.5-flash:generateContent")).opts.body);
+  assert.strictEqual(gemReqBody.generationConfig?.thinkingConfig?.thinkingBudget, 0, "scanMangaPage trên Gemini 2.5 phải bật thinkingBudget: 0!");
+
+  // 41B: OpenRouter Vision OCR + background.js multi-provider routing
+  const stored41 = {
+    provider: "openai",
+    openaiBaseUrl: "https://openrouter.ai/api/v1",
+    openaiApiKey: "sk-or-v1-test12345678901234567890",
+    targetLang: "vi"
+  };
+  let msgHandler41 = null;
+  const ctxBg = createSandbox({
+    fetch: mockFetch,
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctxBg, p.replace(/^\//, ""))),
+    chrome: {
+      storage: {
+        local: {
+          get: (keys, cb) => cb(keys && "translationCache" in keys ? { translationCache: [] } : { ...(typeof keys === "object" && keys ? keys : {}), ...stored41 }),
+          set: (_v, cb) => cb && cb(),
+          remove: () => {}
+        },
+        onChanged: { addListener: () => {} }
+      },
+      runtime: {
+        id: "test",
+        onMessage: { addListener: (fn) => { msgHandler41 = fn; } },
+        onInstalled: { addListener: () => {} },
+        getManifest: () => ({ version: "1.0.0" })
+      },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} }
+    }
+  });
+  loadModule(ctxBg, "background/background.js");
+
+  const scanRes = await new Promise((resolve) => {
+    msgHandler41({ type: "SCAN_MANGA_PAGE", imageBase64: "BBBB", mimeType: "image/png" }, { tab: { id: 88 } }, resolve);
+  });
+  assert.strictEqual(scanRes.ok, true, "SCAN_MANGA_PAGE phải chạy được qua OpenRouter Vision!");
+  assert.strictEqual(scanRes.regions[0].text, "Watch out!");
+
+  const batchRes = await new Promise((resolve) => {
+    msgHandler41({
+      type: "TRANSLATE_MANGA_BATCH",
+      regions: [{ text: "Don't you dare run away!", type: "dialogue" }],
+      previousLines: ["Get back here!"]
+    }, { tab: { id: 88 } }, resolve);
+  });
+  assert.strictEqual(batchRes.ok, true);
+  assert.strictEqual(batchRes.provider, "openai", "TRANSLATE_MANGA_BATCH phải ưu tiên provider AI đang chọn (OpenAI/OpenRouter) trước khi fallback GTX!");
+  assert.strictEqual(batchRes.regions[0].text, "Đừng hòng chạy thoát!");
+
+  console.log("   ✅ Đã kiểm tra AI Manga OCR & Dịch đa nhà cung cấp chuẩn 100%!\n");
+})();
+
+// --- 42. Test Speech Bubble Contour Detection, Overlap Deduplication, RTL/LTR Sort & Quality Evaluator ---
+console.log("4️⃣2️⃣ Kiểm tra phát hiện bong bóng thoại (Canvas Contour), khử trùng lặp IoU, sắp xếp RTL/LTR & đánh giá chất lượng...");
+(() => {
+  // Build a synthetic 200x200 manga page pixel buffer:
+  // - Background: mid-gray panel tone (120,120,120)
+  // - Bubble 1 (top-right): white (250,250,250) oval/rect at x=[120..180], y=[20..65] with dark text strokes inside
+  // - Bubble 2 (top-left): white (250,250,250) at x=[20..80], y=[25..70] with dark text strokes inside
+  // - Colored skin patch (bottom-left): warm peach (245, 200, 175) -> MUST BE REJECTED by chroma filter!
+  const W = 200, H = 200;
+  const rgba = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const p = (y * W + x) * 4;
+      let r = 110, g = 110, b = 115;
+      // Bubble 1 (top-right)
+      if (x >= 120 && x <= 180 && y >= 20 && y <= 65) {
+        r = g = b = 250;
+        if (x >= 132 && x <= 168 && y >= 32 && y <= 54 && ((x + y) % 5 === 0 || (x % 6 === 0 && y % 3 === 0))) {
+          r = g = b = 20;
+        }
+      }
+      // Bubble 2 (top-left)
+      if (x >= 20 && x <= 80 && y >= 25 && y <= 70) {
+        r = g = b = 250;
+        if (x >= 32 && x <= 68 && y >= 36 && y <= 58 && ((x + y) % 5 === 0 || (x % 6 === 0 && y % 3 === 0))) {
+          r = g = b = 20;
+        }
+      }
+      // Warm skin / colored highlight noise (bottom-left) -> high chroma!
+      if (x >= 20 && x <= 85 && y >= 120 && y <= 175) {
+        r = 246; g = 198; b = 170;
+        if (x >= 35 && x <= 70 && y >= 135 && y <= 160 && (x % 6 === 0)) {
+          r = 40; g = 30; b = 25;
+        }
+      }
+      rgba[p] = r; rgba[p + 1] = g; rgba[p + 2] = b; rgba[p + 3] = 255;
+    }
+  }
+
+  const fakeCanvas = {
+    width: W,
+    height: H,
+    getContext: () => ({
+      drawImage: () => {},
+      getImageData: (sx, sy, sw, sh) => {
+        if (sx === 0 && sy === 0 && sw === W && sh === H) return { data: rgba };
+        const out = new Uint8ClampedArray(sw * sh * 4);
+        for (let yy = 0; yy < sh; yy++) {
+          for (let xx = 0; xx < sw; xx++) {
+            const srcP = ((Math.min(H - 1, sy + yy)) * W + Math.min(W - 1, sx + xx)) * 4;
+            const dstP = (yy * sw + xx) * 4;
+            out[dstP] = rgba[srcP]; out[dstP + 1] = rgba[srcP + 1]; out[dstP + 2] = rgba[srcP + 2]; out[dstP + 3] = 255;
+          }
+        }
+        return { data: out };
+      }
+    })
+  };
+
+  const ctxM = createSandbox({
+    document: {
+      body: { appendChild: () => {} },
+      createElement: (tag) => (tag === "canvas" ? { ...fakeCanvas } : { addEventListener: () => {}, querySelector: () => ({}) }),
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      title: "Test Manga"
+    },
+    location: { hostname: "example.com", pathname: "/article" }
+  });
+  loadModule(ctxM, "content/manga.js");
+
+  const rtlBubbles = ctxM.VieManga.detectSpeechBubblesLocal(fakeCanvas, { readingOrder: "rtl" });
+  assert.strictEqual(rtlBubbles.length, 2, "Phải phát hiện đúng 2 bong bóng trắng và loại bỏ mảng màu da (high chroma)!");
+  assert.ok(rtlBubbles[0].x > rtlBubbles[1].x, "Reading order RTL (manga Nhật) phải xếp bong bóng bên phải trước bong bóng bên trái!");
+
+  const ltrBubbles = ctxM.VieManga.detectSpeechBubblesLocal(fakeCanvas, { readingOrder: "ltr" });
+  assert.ok(ltrBubbles[0].x < ltrBubbles[1].x, "Reading order LTR (comic Anh) phải xếp bong bóng bên trái trước!");
+
+  // IoU deduplication
+  const deduped = ctxM.VieManga.deduplicateAndSortRegions([
+    { x: 10, y: 10, w: 20, h: 20, text: "Hello", confidence: 0.7 },
+    { x: 11, y: 11, w: 20, h: 20, text: "Hello world!", confidence: 0.95 },
+    { x: 60, y: 60, w: 20, h: 15, text: "Second bubble", confidence: 0.9 }
+  ], "ltr");
+  assert.strictEqual(deduped.length, 2, "Phải khử trùng lặp cặp box có IoU > 0.55!");
+  assert.strictEqual(deduped[0].text, "Hello world!");
+
+  // Quality evaluator
+  const q = ctxM.VieManga.evaluateMangaQuality([
+    { text: "Hold on!", translation: "Đợi đã!", confidence: 0.92, type: "dialogue" },
+    { text: "CRASH!", translation: "RẦM!", confidence: 0.88, type: "sfx" }
+  ], { localBubbleCount: 2 });
+  assert.strictEqual(q.translationCoverage, 1);
+  assert.strictEqual(q.overlapCount, 0);
+  assert.ok(q.qualityScore >= 85, `Quality score phải >= 85, nhận được ${q.qualityScore}`);
+
+  console.log("   ✅ Đã kiểm tra phát hiện bong bóng thoại, khử IoU, RTL/LTR & đánh giá chất lượng chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 42 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
