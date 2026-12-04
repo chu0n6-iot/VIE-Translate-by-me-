@@ -1569,7 +1569,11 @@
         clearTimeout(state.throttleTimer);
         state.throttleTimer = null;
       }
-      renderYouTubeByTime(video);
+      if (!renderYouTubeByTime(video)) {
+        setTimeout(() => {
+          if (!renderYouTubeByTime(video)) resyncActiveCaptions(video);
+        }, 70);
+      }
     };
 
     video.addEventListener("seeking", handleSeek);

@@ -18,7 +18,7 @@
       <div class="toad-title-row">
         <span class="toad-brand">Translate Toad AI</span>
         <button type="button" id="sfxToggle" class="sfx-toggle" title="Bật/tắt âm thanh">🔊</button>
-        <button type="button" id="checkUpdateMiniBtn" class="toad-badge toad-badge-btn" title="Bấm để kiểm tra cập nhật mới trên GitHub">v1.0.0 ↻</button>
+        <button type="button" id="checkUpdateMiniBtn" class="toad-badge toad-badge-btn" title="Bấm để kiểm tra cập nhật mới trên GitHub">v2.0.0 ↻</button>
       </div>
       <div id="toadSpeech" class="toad-speech">
         Ộp! Mở video lên là Cóc tự dịch cho bạn.
@@ -54,7 +54,9 @@
   <!-- STUDIO QUICK ACTION BAR & ENGINE HEALTH -->
   <div class="quick-action-bar">
     <button type="button" id="quickWebTranslateBtn" class="quick-act-btn" title="Dịch song ngữ toàn bộ bài báo/trang web đang mở (Alt+T)">🌐 Dịch trang</button>
+    <button type="button" id="quickChatTranslateBtn" class="quick-act-btn" title="Dịch song ngữ bong bóng chat trên ChatGPT, Discord, Messenger, Telegram...">💬 Dịch chat</button>
     <button type="button" id="quickMangaTranslateBtn" class="quick-act-btn" title="Quét & dịch truyện tranh / Manga trên trang hiện tại (Alt+M)">📚 Dịch truyện</button>
+    <button type="button" id="quickSnipMangaBtn" class="quick-act-btn" title="Kéo chọn vùng bong bóng thoại để chụp & dịch ngay (Alt+X)">✂️ Khoanh ảnh</button>
     <button type="button" id="quickExportSrtBtn" class="quick-act-btn" title="Tải phụ đề song ngữ .SRT của video đang xem">📥 Xuất SRT</button>
     <button type="button" id="quickOcrBtn" class="quick-act-btn" title="Quét & dịch chữ xuất hiện trên video (Alt+S)">🔍 OCR hình</button>
   </div>
@@ -226,6 +228,10 @@
       <label class="checkbox-row" title="Bật bộ phím tắt nhanh: Alt+V (ẩn/hiện sub), Alt+D (2 dòng), Alt+T (dịch web), Alt+S (OCR), Alt+,/. (chỉnh lệch)">
         <input type="checkbox" id="hotkeysEnabled" checked>
         <span><b>Phím tắt nhanh</b> (Alt+V / D / T / S / L)</span>
+      </label>
+      <label class="checkbox-row" title="Hiện bong bóng Cóc thu gọn trên màn hình cảm ứng/di động để bật nhanh Dịch trang, Dịch chat, Phụ đề & Khoanh truyện không cần bàn phím">
+        <input type="checkbox" id="mobileFloatingDock" checked>
+        <span><b>Nút Cóc nổi Mobile</b> (thao tác chạm nhanh)</span>
       </label>
       <label class="checkbox-row" title="Tự động kiểm tra thay đổi mới trên kho GitHub và thông báo khi có bản cập nhật">
         <input type="checkbox" id="autoCheckUpdates" checked>
@@ -402,6 +408,10 @@
 
   <!-- TAB 4: SỔ TỪ VỰNG & KHÓA THUẬT NGỮ -->
   <div id="tab-vocab" class="tab-pane">
+    <div id="toadXpBar" class="toad-xp-bar">
+      <span>🐸 Toad XP: <b id="toadXpVal">0</b></span>
+      <span>🔥 Chuỗi học: <b id="toadStreakVal">0 ngày</b></span>
+    </div>
     <div class="vocab-subnav">
       <button type="button" class="vocab-subnav-btn active" id="subnavVocabBtn">Sổ từ vựng</button>
       <button type="button" class="vocab-subnav-btn" id="subnavFlashcardBtn">🃏 Flashcard</button>

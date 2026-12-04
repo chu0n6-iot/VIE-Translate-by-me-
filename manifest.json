@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "VIE-Translate — Translate Toad AI",
-  "version": "1.0.0",
-  "description": "All-in-One AI Translator v1.0: Bilingual video subtitles, full-page web translator, manga OCR, contextual dictionary, flashcards & Local/Cloud AI",
+  "version": "2.0.0",
+  "description": "All-in-One AI Translator v2.0: Bilingual video subtitles & Shadowing Studio, Manga Tap/Snip OCR, Bilingual Chat & Web translator, SRS flashcards & Mobile Touch Dock",
   "icons": {
     "16": "assets/icon16.png",
     "48": "assets/icon48.png",
@@ -36,20 +36,19 @@
   },
   "action": {
     "default_title": "VIE-Translate (Translate Toad AI)",
-    "default_popup": "popup/enhanced.html",
+    "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "assets/icon16.png",
       "48": "assets/icon48.png",
       "128": "assets/icon128.png"
     }
   },
-  "options_page": "popup/enhanced.html",
+  "options_page": "popup/popup.html",
   "web_accessible_resources": [
     {
       "resources": [
         "assets/translate-toad.png",
-        "assets/icon48.png",
-        "test/test_bench.html"
+        "assets/icon48.png"
       ],
       "matches": ["<all_urls>"]
     }

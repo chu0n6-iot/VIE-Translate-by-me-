@@ -1103,7 +1103,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!chrome.tabs?.captureVisibleTab) {
         throw new Error("Trình duyệt không hỗ trợ chụp màn hình tab.");
       }
-      const winId = typeof sender?.tab?.windowId === "number" ? sender.tab.windowId : null;
+      const winId =
+        typeof sender?.tab?.windowId === "number"
+          ? sender.tab.windowId
+          : (chrome.windows?.WINDOW_ID_CURRENT ?? null);
       const dataUrl = await new Promise((resolve, reject) => {
         chrome.tabs.captureVisibleTab(winId, { format: "jpeg", quality: 92 }, (url) => {
           if (chrome.runtime.lastError || !url) {

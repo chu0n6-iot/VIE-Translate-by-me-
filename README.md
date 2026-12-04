@@ -1,11 +1,11 @@
-# VIE-Translate — Translate Toad AI v1.0.0
+# VIE-Translate — Translate Toad AI v2.0.0
 
 <p align="center">
   <img src="assets/translate-toad.png" alt="Translate Toad" width="140">
 </p>
 
 <p align="center">
-  <b>Manifest V3</b> • <b>Version 1.0.0 (All-in-One Studio)</b> • <b>42/42 Tests Passing</b> • <b>MIT License</b> • <b>100% Free &amp; Open Source</b>
+  <b>Manifest V3</b> • <b>Version 2.0.0 (Mobile &amp; Interactive Studio)</b> • <b>46/46 Tests Passing</b> • <b>MIT License</b> • <b>100% Free &amp; Open Source</b>
 </p>
 
 Tiện ích mở rộng (Browser Extension) miễn phí, mã nguồn mở, **All-in-One Studio** giúp dịch phụ đề video song ngữ, dịch song ngữ cả trang web, dịch truyện tranh (OCR), tra từ điển ngữ cảnh &amp; ôn tập Flashcard bằng AI (**Local AI**, **OpenRouter / DeepSeek**, **Groq**, **Google Gemini**) hoặc **Google Translate Miễn Phí**. Hoàn toàn không quảng cáo.
@@ -43,9 +43,11 @@ Người dùng mới có thể chọn **1 trong 5 cách** dưới đây tùy the
   ```
 
 ### 📱 Cách 4 (Điện thoại Android — Không cần máy tính, không cần giải nén):
-1. Cài trình duyệt hỗ trợ Extension Chrome trên Android: **Kiwi Browser**, **Mises Browser** hoặc **Lemur Browser**.
-2. Tải thẳng file `VIE-Translate-v*.zip` từ [GitHub Releases](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest) (hoặc `main.zip`).
-3. Mở mục **Extensions** trong trình duyệt ➔ bật **Developer mode** ➔ bấm **`+ (from .zip/.crx/.user.js)`** ➔ chọn thẳng file `.zip` vừa tải là dùng được ngay!
+1. Cài trình duyệt hỗ trợ Extension Chrome trên Android: **Kiwi Browser**, **Mises Browser**, **Lemur Browser** hoặc **Edge Canary**.
+2. Tải **đúng file `VIE-Translate-latest.zip`** (hoặc `VIE-Translate-v2.0.0.zip`) từ [GitHub Releases](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest).
+   - ⚠️ **Lưu ý quan trọng:** KHÔNG import trực tiếp file `Source code / main.zip` trên điện thoại vì file mã nguồn có thêm thư mục vỏ bọc khiến trình duyệt báo thiếu `manifest.json`.
+3. Mở mục **Extensions** trong trình duyệt ➔ bật **Developer mode** ➔ bấm **`+ (from .zip/.crx/.user.js)`** ➔ chọn file `VIE-Translate-latest.zip` vừa tải là dùng được ngay!
+4. Trên điện thoại, nhấn vào nút nổi **`🐸 Toad AI`** ở góc phải dưới để bật nhanh Dịch Web, Dịch Chat, Dịch Truyện, Chụp quét hoặc Khoanh vùng mà không cần nhớ phím tắt PC.
 
 ### 🛠️ Cách 5 (Dành cho lập trình viên dùng Git):
 ```bash
@@ -69,7 +71,7 @@ git clone https://github.com/chu0n6-iot/VIE-Translate-by-me-.git
 
 ---
 
-### Bước 2: Chọn bộ máy dịch phù hợp
+### Bước 3: Chọn bộ máy dịch phù hợp
 
 Bấm vào biểu tượng chú Cóc trên thanh công cụ để mở bảng điều khiển **Translate Toad Studio**. Extension hỗ trợ linh hoạt 5 bộ máy dịch:
 
@@ -142,25 +144,28 @@ Chạy hoàn toàn trên máy tính của bạn, không gửi dữ liệu ra ngo
 
 ---
 
-### Bước 3: Sử dụng hàng ngày (4 Chế độ Chính)
+### Bước 4: Sử dụng hàng ngày (5 Chế độ Chính)
 
 1. **🎬 Xem Video &amp; Phụ đề Song ngữ (YouTube, Coursera, Udemy, Facebook, TikTok, Netflix, HTML5 `<video>`):**
-   - Mở video bất kỳ và bật phụ đề (CC): Cóc tự động dịch hiển thị 2 dòng song ngữ (hoặc 1 dòng) mượt mà, tua video (**Seek**) hiển thị lại tức thì **0ms**.
-   - **Kéo thả vị trí &amp; Sao chép / Xuất `.SRT`:** Rê chuột lên phụ đề ➔ giữ nút **`⠿ Vị trí`** để kéo thả tùy ý (double-click để đặt lại mặc định); bấm **`📋 Copy`** để chép nhanh câu thoại; bấm **`📥 SRT`** (hoặc trong Popup) để tải toàn bộ phụ đề song ngữ định dạng `.srt` về máy.
+   - Mở video bất kỳ và bật phụ đề (CC): Cóc tự động dịch hiển thị 2 dòng song ngữ (hoặc 1 dòng) mượt mà, tua video (**Seek**) cập nhật lại phụ đề tức thì **0ms**. Chữ phụ đề tự co giãn theo kích thước khung phát (`cqw`) để hiển thị gọn đẹp cả trên màn hình dọc Mobile.
+   - **Shadowing Loop A-B &amp; Tự dừng (`🔁 Lặp A-B` / `⏸️ Tự dừng`):** Chạm vào dòng phụ đề hoặc rê chuột lên thanh công cụ để bật lặp đoạn A-B hoặc tự động tạm dừng sau mỗi câu thoại giúp luyện nghe &amp; nhại lại hiệu quả.
+   - **Kéo thả vị trí &amp; Sao chép / Xuất `.SRT`:** Giữ nút **`⠿ Vị trí`** để kéo thả tùy ý (double-click để đặt lại mặc định); bấm **`📋 Copy`** để chép nhanh câu thoại; bấm **`📥 SRT`** (hoặc trong Popup) để tải toàn bộ phụ đề song ngữ định dạng `.srt` về máy.
    - **Quét chữ trên khung hình (Visual OCR):** Bấm nút **`🔍 OCR`** trên thanh phụ đề hoặc nhấn **`Alt + S`** để đọc &amp; giải thích ngữ cảnh biển báo, tin nhắn điện thoại, tài liệu xuất hiện trong phim.
    - **Video không có phụ đề CC:** Bấm **`🎙️ AI Nghe &amp; Dịch`** ở góc trên phải video (hoặc nhấn **`Alt + L`**) để AI nghe âm thanh/lời bài hát (tự động đồng bộ lời bài hát từ LRCLIB nếu là Music Video).
 
-2. **🌐 Dịch Song Ngữ Cả Trang Web *(Mới ở v1.0.0)*:**
-   - Nhấn **`Alt + T`**, bấm nút **`🌐 Dịch trang`** ngay trên đầu Popup, hoặc **Chuột phải lên trang ➔ *Dịch song ngữ cả trang web (VIE-Translate)***.
-   - Sử dụng `IntersectionObserver` chỉ dịch những đoạn văn bản đang cuộn tới trong khung nhìn, chèn bản dịch gọn đẹp ngay bên dưới đoạn gốc (tự động bỏ qua code, thanh điều hướng và văn bản đã là tiếng Việt), kèm thanh pill nổi cho phép **Ẩn/Hiện** hoặc **Tắt** chỉ với 1 chạm.
+2. **🌐 Dịch Song Ngữ Cả Trang Web &amp; 💬 Dịch Khung Chat:**
+   - **Dịch trang web:** Nhấn **`Alt + T`**, bấm **`🌐 Dịch trang`** trong Popup hoặc menu chuột phải để dịch cuộn theo khung nhìn bằng `IntersectionObserver`.
+   - **Dịch tin nhắn Chat song ngữ + Soạn nhanh (`💬 Dịch Chat`):** Bấm **`💬 Dịch Chat`** trên thanh Quick Action (hoặc nút nổi `🐸 Toad AI` trên Mobile) để chèn bản dịch song ngữ gọn dưới mỗi bong bóng chat (giữ nguyên reaction/avatar gốc, có nút `↻ Thử lại` nếu lỗi mạng) kèm nút **`🐸 Dịch ô nhập`** ngay tại ô soạn tin nhắn.
 
-3. **📖 Bôi đen Dịch Nhanh, Từ điển Ngữ cảnh, Flashcard &amp; Anki:**
-   - **Bôi đen văn bản (tối đa 2.500 ký tự)** trên bất kỳ website nào để hiện nút dịch nhanh; popup hỗ trợ đọc phát âm `🔊`, copy `📋`, xem nguồn AI và mở rộng **Tra từ điển chi tiết** + **Lưu vào sổ từ** ngay tại chỗ.
-   - **Khi đang xem video:** Rê chuột vào khung phụ đề để tự động tạm dừng video ➔ bấm vào từ bất kỳ để tra nghĩa theo ngữ cảnh (IPA, từ loại, CEFR, ví dụ, collocations) hoặc bấm **`🎓 Ngữ cảnh`** để xem phân tích cách dùng của người bản xứ.
-   - **Tab Từ vựng trong Popup:** Tìm kiếm từ vựng, lọc theo từ loại (`Verb`, `Noun`, `Adj`, `Cụm từ`), ôn tập bằng chế độ **🃏 Flashcard** tương tác (lật thẻ, phát âm, xáo trộn, đánh dấu đã thuộc), xuất file **`.txt`**, xuất **Anki CSV**, và **💾 Sao lưu / 📂 Khôi phục JSON**.
+3. **📖 Bôi đen Dịch Nhanh (Desktop &amp; Mobile Touch), Từ điển, Flashcard SRS &amp; Toad XP:**
+   - **Bôi đen / Chạm giữ chọn văn bản (tối đa 2.500 ký tự)** trên PC lẫn cảm ứng Mobile để hiện bong bóng dịch nhanh, đọc phát âm `🔊`, copy `📋`, và lưu vào sổ từ.
+   - **Sổ từ vựng &amp; Flashcard SRS (`Quên / Khó / Nhớ / Dễ`):** Lọc theo ngôn ngữ (hỗ trợ tự động nhận diện chữ Nhật/Hàn/Trung), ôn thẻ theo thuật toán lặp lại ngắt quãng SM-2 lite, nhận **Toad XP &amp; 🔥 Chuỗi ngày học**, xuất Anki CSV &amp; Sao lưu JSON.
 
 4. **📚 Đọc Truyện Tranh &amp; Tiểu thuyết Web (Manga, Manhwa, Webtoon, MangaPlaza, Social/AO3):**
-   - Khi mở trang đọc truyện, thanh công cụ nổi sẽ xuất hiện ở góc màn hình để quét ngầm toàn chương và chèn bản dịch trực tiếp lên khung thoại (hỗ trợ Gemini hoặc Vision Model cục bộ qua Ollama/LM Studio) và xuất bản dịch ra PNG / PDF / Excel.
+   - Hỗ trợ quét tự động toàn chương, **`📸 Chụp quét`** (vượt ảnh blob/canvas/DRM), **`✂️ Khoanh vùng`** (`Alt + X`, có nút `✕ Hủy` trên cảm ứng) và **`👆 Chạm dịch`** 1 chạm thẳng vào bong bóng thoại kèm nút đọc **`🔊`**. Hỗ trợ xuất PNG / PDF / Excel.
+
+5. **📱 Nút nổi Cóc AI cho Mobile (`#vie-mobile-dock`):**
+   - Trên màn hình hẹp hoặc thiết bị cảm ứng, nút **`🐸 Toad AI ▾`** gọn nhẹ cho phép gọi ngay Dịch trang, Dịch Chat, Dịch truyện, Chụp quét, Khoanh vùng hay OCR video mà không cần bàn phím vật lý.
 
 ---
 
@@ -181,14 +186,15 @@ Chạy hoàn toàn trên máy tính của bạn, không gửi dữ liệu ra ngo
 
 ---
 
-## ✨ Tính năng nổi bật &amp; Có gì mới ở v1.0.0
+## ✨ Tính năng nổi bật &amp; Có gì mới ở v2.0.0
 
-- **Studio Quick Action Bar &amp; Engine Health Telemetry:** Nút thao tác 1 chạm (`Dịch trang`, `Xuất SRT`, `OCR màn hình`) kèm thanh hiển thị trạng thái bộ máy đang chạy, số câu đã dịch, dung lượng cache (LRU 2.500 mục) và nút `Reset Cooldown` khi API chạm 429.
-- **Tối ưu Tốc độ &amp; Độ chính xác AI:** Tự gắn `thinkingBudget: 0` cho Gemini 2.5+ khi dịch phụ đề để đạt tốc độ tức thì, lọc bỏ token `thought: true`, và tự loại các model `-tts` / `-image` / `imagen` khi dò model.
-- **Từ điển &amp; Giải thích Ngữ cảnh Đa Nhà Cung Cấp:** Không còn bị khóa cứng vào Gemini — `LOOKUP_WORD` và `EXPLAIN_SCENE` hoạt động mượt mà trên cả **Gemini**, **Groq**, **OpenRouter/OpenAI**, và **Local AI (Ollama / LM Studio)**.
-- **Dịch có ngữ cảnh, Persona &amp; Multi-Speaker:** Tự nhận diện thể loại video (Gaming, Khoa học, Phim ảnh, Ca nhạc, Podcast), khóa ngôi xưng tiếng Việt (bảo vệ từ ghép như *một mình*, *ẩn mình*), ép thuật ngữ cố định (**Glossary**), tách riêng dòng lời thoại người A / người B (`- `), và dịch đón đầu (**Lookahead Prefetching**).
-- **Bảo vệ VRAM Local AI:** Hàng đợi giới hạn tối đa **2 request song song** (`MAX_LOCAL_CONCURRENT = 2`) cho Local AI để tránh nghẽn GPU khi tua video nhanh.
-- **Tự động phát hiện cập nhật GitHub:** Kiểm tra thay đổi phiên bản `manifest.json` và cây mã nguồn `main` bằng Git Blob SHA-1 (`api/updater.js`).
+- **Tương thích hoàn hảo Desktop &amp; Mobile Touch:** Giao diện Popup và Overlay co giãn responsive (`cqw`), không cắt bớt nút ở màn hình hẹp 390px, hỗ trợ chạm phụ đề trên cảm ứng, bôi đen bằng `touchend`/`selectionchange`, và **Nút nổi Cóc AI (`#vie-mobile-dock`)**.
+- **Shadowing Loop A-B &amp; Tự dừng (`dom.js` / `content.js`):** Lặp đoạn video bất kỳ hoặc tự động tạm dừng khi hết mỗi câu thoại để luyện nghe &amp; phát âm.
+- **Nâng cấp Dịch Truyện &amp; Chụp quét (`manga.js` / `background.js`):** Thêm chế độ **`👆 Chạm dịch`** 1 bong bóng, nút **`🔊` đọc thoại** trên vùng chụp, nút `✕ Hủy` khi khoanh vùng trên cảm ứng, tỷ lệ font 4K/HiDPI tự động, và dọn bỏ hoàn toàn `alert()` chặn màn hình.
+- **Dịch Chat Song Ngữ &amp; Soạn Tin Nhắn (`chat-translate.js`):** Giữ nguyên bong bóng gốc &amp; emoji reaction, hỗ trợ nút `↻ Thử lại` và nút **`🐸 Dịch ô nhập`** giúp phản hồi tức thì.
+- **Flashcard SRS (SM-2 lite) &amp; Toad XP / 🔥 Streak (`popup.js`):** Ôn tập thông minh 4 mức (`Quên / Khó / Nhớ / Dễ`), tích lũy kinh nghiệm và chuỗi ngày học tập.
+- **Đa ngôn ngữ hợp nhất (`utils/storage.js`):** Nạp động **29 ngôn ngữ** đích &amp; câu mẫu Live Preview từ một nguồn chuẩn duy nhất.
+- **Key Pool, Local AI (Ollama/LM Studio), Whisper &amp; OpenRouter:** Giữ nguyên trọn vẹn khả năng xoay tua key, bảo vệ VRAM Local (`MAX_LOCAL_CONCURRENT = 2`), tách thoại Multi-Speaker &amp; ép Glossary.
 
 ---
 
@@ -215,9 +221,9 @@ Trong bảng Cài đặt của Extension ➔ mở mục **🎧 AI Nghe local (Wh
 
 ```text
 VIE-Translate-by-me-/
-├── manifest.json            # Cấu hình Chrome Extension Manifest V3 (v1.0.0)
+├── manifest.json            # Cấu hình Chrome Extension Manifest V3 (v2.0.0)
 ├── utils/
-│   └── storage.js           # Quản lý settings cache 0ms, prompt builder, parser & glossary hash
+│   └── storage.js           # Quản lý settings, 29 SUPPORTED_LANGUAGES, prompt builder & cache key
 ├── api/
 │   ├── gemini.js            # Google Gemini REST/Vertex, thinkingBudget:0, Audio & Vision OCR
 │   ├── groq.js              # Groq Cloud Chat, Whisper, Dictionary & Scene Coach
@@ -235,16 +241,18 @@ VIE-Translate-by-me-/
 │   ├── captions.js          # Bắt phụ đề đa nền tảng, YouTube timedtext, smart merge & audio capture
 │   ├── youtube-hook.js      # Hook MAIN-world bắt thụ động /api/timedtext YouTube (PO Token safe)
 │   ├── webpage.js           # Dịch song ngữ toàn trang web theo viewport (IntersectionObserver)
-│   ├── manga.js             # Quét ngầm & dịch truyện tranh (OCR, typesetting, PNG/PDF/Excel)
-│   ├── selection.js         # Bắt sự kiện bôi đen văn bản (tối đa 2500 ký tự)
-│   └── overlay.css          # Stylesheet cho overlay phụ đề, popup từ điển & trang web song ngữ
+│   ├── chat-translate.js    # Dịch khung chat song ngữ không phá DOM gốc & nút dịch ô nhập
+│   ├── manga.js             # Quét ngầm, Chụp quét, Khoanh vùng, Chạm dịch truyện tranh & xuất PNG/PDF/Excel
+│   ├── selection.js         # Bắt sự kiện bôi đen văn bản Desktop + cảm ứng Mobile
+│   └── overlay.css          # Stylesheet responsive cho phụ đề cqw, mobile dock, manga & chat cards
 ├── popup/
-│   ├── popup.html / .css / .js  # Bảng điều khiển Studio, Flashcards, Anki CSV & Backup JSON
+│   ├── popup.html / .css / .js  # Studio v2.0.0 hợp nhất, Flashcard SRS, Toad XP/Streak, Anki CSV & Backup JSON
 │   ├── ollama.js / openai.js / whisper.js / sfx.js
 ├── tools/
+│   ├── install.bat / install_windows.ps1 / install_unix.sh / build_zip.ps1
 │   └── whisper_server.py    # Local OpenAI-compatible Whisper server
 └── test/
-    └── run_tests.js         # Bộ kiểm tra tự động toàn diện (32 test suites)
+    └── run_tests.js         # Bộ kiểm tra tự động toàn diện (46 test suites)
 ```
 
 ---
@@ -259,7 +267,7 @@ VIE-Translate-by-me-/
 
 ## 🧪 Kiểm tra hệ thống (Test Suite)
 
-Dự án tích hợp bộ kiểm tra tự động toàn diện gồm **42 bài test** (kiểm tra logic dịch thuật, cache, failover, bắt phụ đề video &amp; timedtext, Vision OCR, phát hiện bong bóng truyện tranh, dịch trang web, xuất SRT, cấu trúc Popup Studio và cú pháp toàn bộ file JS + `manifest.json`):
+Dự án tích hợp bộ kiểm tra tự động toàn diện gồm **46 bài test** (kiểm tra logic dịch thuật, cache, failover, bắt phụ đề video &amp; timedtext, seek resync, Shadowing Loop A-B &amp; Auto-Pause, Vision OCR, phát hiện bong bóng truyện tranh, dịch web &amp; chat song ngữ, mobile touch &amp; floating dock, Flashcard SRS &amp; cú pháp toàn bộ file JS + `manifest.json`):
 
 ```bash
 node test/run_tests.js

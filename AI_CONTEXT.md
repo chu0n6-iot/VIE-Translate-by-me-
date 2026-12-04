@@ -7,8 +7,8 @@
 - **Google Agent Skills Catalog**: Dự án đã tích hợp đầy đủ bộ kỹ năng chính thức từ [google/skills](https://github.com/google/skills) (được định cấu hình tại `.agents/skills/` và khóa phiên bản qua `skills-lock.json`), hỗ trợ agent trong việc tích hợp Gemini API, Cloud Run, Firebase, và các giải pháp tối ưu AI/Cloud.
 
 ## 1. Sơ đồ Module & Nhiệm vụ Từng File
-- [manifest.json](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/manifest.json): Cấu hình Chrome Extension Manifest V3, permissions & entry scripts.
-- [utils/storage.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/utils/storage.js): Quản lý `chrome.storage.local`, settings, Persona, Multi-Speaker formatting & cache key.
+- [manifest.json](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/manifest.json): Cấu hình Chrome Extension Manifest V3 (v2.0.0), permissions & entry scripts.
+- [utils/storage.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/utils/storage.js): Quản lý `chrome.storage.local`, `SUPPORTED_LANGUAGES` (29 ngôn ngữ + câu mẫu), settings, Persona, Multi-Speaker formatting & cache key.
 - [api/gemini.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/gemini.js): Gọi Google Gemini API, prompt dịch thuật theo Persona, tách thoại Multi-Speaker, ép Glossary & tra từ điển.
 - [api/groq.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/groq.js): Gọi Groq Cloud API siêu thanh, prompt Persona, Multi-Speaker & ép Glossary.
 - [api/ollama.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/ollama.js): Local AI tùy chọn qua Ollama / LM Studio (localhost:11434 / 1234), tra từ, phân tích ngữ cảnh & Vision OCR local, concurrency cap 2 request, lỗi ➔ fallback GTX. UI: `popup/ollama.js`.
@@ -23,10 +23,11 @@
 - [content/selection.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/selection.js): Bắt sự kiện bôi đen văn bản trên trang web và hiển thị bubble dịch nhanh.
 - [content/captions.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/captions.js): Nhận diện video, tách lượt thoại Multi-Speaker, ghép câu ASR dở dang, sync lyrics.
 - [content/youtube-hook.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/youtube-hook.js): Hook MAIN-world bắt thụ động `/api/timedtext` của YouTube (hỗ trợ PO Token) & metadata player.
-- [content/manga.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/manga.js): Quét ngầm toàn chương truyện, OCR ảnh/canvas/Shadow DOM, dịch batch và hiển thị overlay chỉ khi người dùng bấm Xem bản dịch; hỗ trợ bài đăng social và văn bản dài.
+- [content/manga.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/manga.js): Quét ngầm toàn chương, Chụp quét màn hình (`CAPTURE_VISIBLE_MANGA`), Khoanh vùng (`Alt+X`), Chạm dịch 1 chạm (`startTapBubbleMode`), HiDPI inpainting, TTS (`🔊`), xuất PNG/PDF/Excel.
 - [content/webpage.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/webpage.js): Dịch song ngữ toàn trang web theo viewport (`IntersectionObserver`), chèn bản dịch gọn dưới đoạn văn bản gốc kèm pill điều khiển nổi.
-- [content/overlay.css](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/overlay.css): CSS giao diện phụ đề, kéo thả vị trí, phân màu trực quan từng lượt thoại người nói, popup tra từ mở rộng & trang web song ngữ.
-- [popup/popup.html](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.html): Giao diện cài đặt (Tab API, Ngôn ngữ & Tách giọng đối thoại, Style, Sổ từ & Glossary).
+- [content/chat-translate.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/chat-translate.js): Dịch tin nhắn chat song ngữ bằng thẻ `.vie-chat-bilingual-card` không phá DOM gốc + nút `🐸 Dịch ô nhập` hỗ trợ trả lời nhanh.
+- [content/overlay.css](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/overlay.css): CSS responsive (`cqw` + `@container` / `@media`), mobile dock, popup từ điển, chat card & trang web song ngữ.
+- [popup/popup.html](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.html): Giao diện Studio v2.0.0 hợp nhất (6 Quick Action buttons, Toad XP/Streak, API, Ngôn ngữ, Giao diện, Sổ từ & Flashcard SRS).
 - [popup/popup.css](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.css): Phong cách giao diện cài đặt (dark theme, glassmorphism, micro-animations).
 - [popup/popup.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.js): Điều khiển cài đặt API Key, Persona, Smart Boundary, Multi-Speaker, Sổ từ & Glossary.
 - [popup/sfx.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/sfx.js): Âm thanh tương tác WebAudio (tiếng cóc ộp, pop giọt nước, hợp âm lưu cài đặt).
@@ -40,12 +41,15 @@
 1. **Luôn đọc `AI_CONTEXT.md` đầu tiên** để định vị chính xác file cần sửa theo đúng nhiệm vụ.
 2. **TUYỆT ĐỐI KHÔNG đọc toàn bộ codebase** nếu chỉ cần sửa một module riêng biệt.
 3. Không tái tạo "God file"; duy trì tính độc lập và kích thước nhỏ gọn của từng module.
-4. Ghi chú kiến trúc v1.0.0 (Nâng cấp toàn diện All-in-One Studio):
+4. Ghi chú kiến trúc v2.0.0 (Mobile & Interactive Learning Studio Release):
+- Hợp nhất popup & ngôn ngữ: `popup/enhanced.html` và `popup/language-options.js` đã được gỡ bỏ; 29 ngôn ngữ & câu mẫu đặt tập trung tại `VieStorage.SUPPORTED_LANGUAGES` / `LANGUAGE_SAMPLES` (`utils/storage.js`) và nạp động vào `popup/popup.js`.
+- Tương thích Mobile & Video UX: `.vie-overlay` giữ `pointer-events: none` còn chữ/từ bật `pointer-events: auto`; cỡ chữ `cqw` + container queries; `.vie-player-paused` đồng bộ từ `<video>`; `resyncActiveCaptions` chạy khi seek; `#vie-mobile-dock` cung cấp menu nổi cho thiết bị cảm ứng; `selection.js` hỗ trợ `touchend`/`selectionchange`.
+- Học ngoại ngữ tương tác: Shadowing Loop A-B & Auto-Pause (`dom.js`/`content.js`), tự nhận diện chữ Nhật/Hàn/Trung khi lưu từ, Flashcard SRS (SM-2 lite) + Toad XP/Streak (`popup.js`).
 - Tự động báo cập nhật GitHub qua `api/updater.js` (`VieUpdater.checkForUpdates`, so sánh semver + Git blob SHA-1), banner Popup & toast video.
 - Tối ưu dịch thuật & telemetry: cache settings 0ms, LRU cache 2500 mục, `engineStats`, `thinkingBudget: 0` cho Gemini 2.5+, lọc non-text & thinking parts, OpenRouter/DeepSeek (`api/openai.js`), Key Pool đa provider.
 - Local AI qua Ollama/LM Studio (`api/ollama.js`: concurrency cap 2, dictionary, scene coach, Local Vision OCR) và Whisper local (`api/whisper.js`, `tools/whisper_server.py`).
-- Immersive Webpage Bilingual Translator (`content/webpage.js`) + Drag-to-move overlay (`dom.js`) + Xuất phụ đề song ngữ `.SRT` (`content/content.js`) + Hotkeys `Alt+V/D/T/S/L/,/.`.
-- Popup Studio v1.0.0 (`popup/popup.html` / `popup.js` / `openai.js`): Quick Action Bar, Engine Health & Reset Cooldown, Flashcards, tìm kiếm Sổ từ, xuất Anki CSV & Sao lưu/Khôi phục JSON.
+- Immersive Webpage & Chat Translator (`content/webpage.js`, `content/chat-translate.js`) + Drag-to-move overlay (`dom.js`) + Xuất phụ đề song ngữ `.SRT` (`content/content.js`) + Hotkeys `Alt+V/D/T/M/X/S/L/,/.`.
+- Popup Studio v2.0.0 (`popup/popup.html` / `popup.js` / `openai.js`): 6 nút Quick Action Bar, Engine Health & Reset Cooldown, Flashcards SRS, tìm kiếm Sổ từ, xuất Anki CSV & Sao lưu/Khôi phục JSON.
 - Multi-Speaker tách dòng (`formatMultiSpeakerDialogue`), Glossary ép thuật ngữ (`applyGlossaryOverrides`), Persona tự nhận diện (`detectVideoPersona`), gộp câu thông minh (`smartMergeCaptions`).
-- Key Pool xoay tua & hồi phục 429 (`withKeyPool`, `keyCooldown`, `backupKeys`), toast hết key (`showQuotaToast`), cảnh báo F5 (`startNoSubWatchdog`).
+- Key Pool xoay tua & hồi phục 429 (`withKeyPool`, `keyCooldown`, `backupKeys`), toast hết key (`showQuotaToast`), cảnh báo tải lại (`startNoSubWatchdog`).
 - Chống stack tràn câu (`limitTranslationLength`), reset video (`resetForNewVideo`), chống dính chữ (`normalizeSubtitleText`), âm thanh WebAudio (`popup/sfx.js`, `dom.js` `playUiSound`).

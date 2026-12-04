@@ -185,7 +185,15 @@
       const list = Array.isArray(stored.savedVocab) ? stored.savedVocab : [];
       const wordKey = (item.word || "").toLowerCase();
       const allowedLearningLanguages = ["zh-CN", "zh-TW", "ja", "ko"];
-      const lang = allowedLearningLanguages.includes(stored.learningLang) ? stored.learningLang : "";
+      const detectScriptLang = (txt) => {
+        if (/[\u3040-\u30ff]/.test(txt)) return "ja";
+        if (/[\uac00-\ud7af\u1100-\u11ff]/.test(txt)) return "ko";
+        if (/[\u4e00-\u9fff]/.test(txt)) return "zh-CN";
+        return "";
+      };
+      const lang = allowedLearningLanguages.includes(stored.learningLang)
+        ? stored.learningLang
+        : detectScriptLang(item.word || item.sentence || "");
       const existsIdx = list.findIndex(
         (x) => (x.word || "").toLowerCase() === wordKey && (x.lang || "") === lang
       );
@@ -471,6 +479,12 @@
           <button type="button" class="vie-learn-btn vie-learn-speak-all-btn" title="Nghe phát âm cả câu">
             🔊 Nghe
           </button>
+          <button type="button" class="vie-learn-btn vie-learn-loop-btn" title="Lặp đoạn A-B để luyện nghe & nhại lại (Shadowing)">
+            🔁 Lặp A-B
+          </button>
+          <button type="button" class="vie-learn-btn vie-learn-autopause-btn" title="Tự động tạm dừng sau mỗi câu phụ đề (Auto-Pause)">
+            ⏸️ Tự dừng
+          </button>
           <button type="button" class="vie-learn-btn vie-learn-copy-btn" title="Sao chép phụ đề hiện tại">
             📋 Copy
           </button>
@@ -553,6 +567,31 @@
   }
 
   function bindOverlayEvents(video, overlay, origEl, viEl, dictCard, learnBar, settings) {
+    const syncPausedClass = () => {
+      const container = getContainer(video);
+      if (container) {
+        container.classList.toggle("vie-player-paused", Boolean(video.paused || video.ended));
+      }
+    };
+    syncPausedClass();
+    if (!video._viePausedStateBound) {
+      video._viePausedStateBound = true;
+      video.addEventListener("pause", syncPausedClass);
+      video.addEventListener("play", syncPausedClass);
+      video.addEventListener("playing", syncPausedClass);
+      video.addEventListener("ended", syncPausedClass);
+    }
+
+    viEl?.addEventListener("click", (e) => {
+      const sel = window.getSelection?.()?.toString().trim();
+      if (sel) return;
+      e.stopPropagation();
+      overlay.classList.toggle("vie-dict-open");
+      if (overlay.classList.contains("vie-dict-open")) {
+        overlay._isDictPinned = false;
+      }
+    });
+
     overlay.addEventListener("mouseenter", () => {
       const curSettings = overlay._vieSettings || settings;
       if (curSettings?.hoverPauseDict !== false && !video.paused && !video.ended) {
@@ -601,6 +640,77 @@
       const sentence = origEl.dataset.rawText || origEl.textContent.trim();
       if (sentence) speakWord(sentence);
     });
+
+    const loopBtn = learnBar.querySelector(".vie-learn-loop-btn");
+    if (loopBtn) {
+      const resetLoop = () => {
+        video._vieLoopA = null;
+        video._vieLoopB = null;
+        loopBtn.classList.remove("active");
+        loopBtn.textContent = "🔁 Lặp A-B";
+      };
+      if (!video._vieLoopTimeUpdateBound) {
+        video._vieLoopTimeUpdateBound = true;
+        video.addEventListener("timeupdate", () => {
+          const a = video._vieLoopA;
+          const b = video._vieLoopB;
+          if (typeof a === "number" && typeof b === "number" && b > a + 0.25) {
+            if (video.currentTime >= b && video.currentTime < b + 2.5) {
+              video.currentTime = a;
+            }
+          }
+        });
+      }
+      loopBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        playUiSound("tick");
+        const cur = Number(video.currentTime) || 0;
+        if (typeof video._vieLoopA !== "number") {
+          video._vieLoopA = cur;
+          video._vieLoopB = null;
+          loopBtn.classList.add("active");
+          loopBtn.textContent = `🔁 A=${cur.toFixed(1)}s → B?`;
+          root.VieCaptions?.showSyncToast?.(video, `🔁 Đã đặt điểm A (${cur.toFixed(1)}s) — Bấm lần nữa tại điểm B để lặp!`);
+        } else if (typeof video._vieLoopB !== "number") {
+          let a = video._vieLoopA;
+          let b = cur;
+          if (b <= a + 0.4) {
+            a = Math.max(0, cur - 2.5);
+            b = cur + 0.5;
+          }
+          video._vieLoopA = a;
+          video._vieLoopB = b;
+          video.currentTime = a;
+          if (video.paused) video.play().catch(() => {});
+          loopBtn.classList.add("active");
+          loopBtn.textContent = `🔁 ${a.toFixed(0)}-${b.toFixed(0)}s`;
+          root.VieCaptions?.showSyncToast?.(video, `🔁 Đang lặp đoạn ${a.toFixed(1)}s – ${b.toFixed(1)}s (Bấm lại để tắt)`);
+        } else {
+          resetLoop();
+          root.VieCaptions?.showSyncToast?.(video, "⏹️ Đã tắt Lặp A-B");
+        }
+      });
+    }
+
+    const autoPauseBtn = learnBar.querySelector(".vie-learn-autopause-btn");
+    if (autoPauseBtn) {
+      autoPauseBtn.classList.toggle("active", Boolean(video._vieAutoPause));
+      autoPauseBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        playUiSound("tick");
+        video._vieAutoPause = !video._vieAutoPause;
+        video._vieLastAutoPauseOrig = (origEl.dataset.rawText || origEl.textContent || "").trim();
+        autoPauseBtn.classList.toggle("active", Boolean(video._vieAutoPause));
+        root.VieCaptions?.showSyncToast?.(
+          video,
+          video._vieAutoPause
+            ? "⏸️ Đã bật Tự dừng sau mỗi câu thoại (Shadowing)"
+            : "▶️ Đã tắt Tự dừng sau mỗi câu thoại"
+        );
+      });
+    }
 
     learnBar.querySelector(".vie-sync-minus")?.addEventListener("click", (e) => {
       e.stopPropagation();

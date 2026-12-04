@@ -27,14 +27,15 @@
       }
     });
 
-    document.addEventListener("mouseup", (e) => {
+    let selTimer = null;
+    const scheduleSelectionEvaluate = (targetEl, delayMs = 30) => {
       if (!isEnabled) return;
-      // Don't trigger if click is inside our own bubble or overlay
-      if (e.target.closest("#vie-selection-bubble, .vie-overlay, .vie-toad-audio-btn")) {
+      if (targetEl?.closest?.("#vie-selection-bubble, .vie-overlay, .vie-toad-audio-btn, #vie-mobile-dock")) {
         return;
       }
-
-      setTimeout(() => {
+      if (selTimer) clearTimeout(selTimer);
+      selTimer = setTimeout(() => {
+        selTimer = null;
         if (!isEnabled) {
           root.VieDOM?.hideSelectionBubble();
           return;
@@ -66,14 +67,39 @@
         };
 
         root.VieDOM?.showSelectionBubble(text, lastCoords, handleSelectionAction);
-      }, 30);
+      }, delayMs);
+    };
+
+    document.addEventListener("mouseup", (e) => {
+      scheduleSelectionEvaluate(e.target, 30);
     });
 
-    document.addEventListener("mousedown", (e) => {
-      if (!e.target.closest("#vie-selection-bubble")) {
+    document.addEventListener("touchend", (e) => {
+      scheduleSelectionEvaluate(e.target, 160);
+    }, { passive: true });
+
+    let scTimer = null;
+    document.addEventListener("selectionchange", () => {
+      if (!isEnabled) return;
+      if (scTimer) clearTimeout(scTimer);
+      scTimer = setTimeout(() => {
+        scTimer = null;
+        const sel = window.getSelection();
+        const anchorNode = sel?.anchorNode;
+        const anchorEl = anchorNode?.nodeType === 1 ? anchorNode : anchorNode?.parentElement;
+        if (sel && sel.toString().trim().length >= 2) {
+          scheduleSelectionEvaluate(anchorEl, 20);
+        }
+      }, 220);
+    });
+
+    const hideIfOutside = (e) => {
+      if (!e.target?.closest?.("#vie-selection-bubble")) {
         root.VieDOM?.hideSelectionBubble();
       }
-    });
+    };
+    document.addEventListener("mousedown", hideIfOutside);
+    document.addEventListener("touchstart", hideIfOutside, { passive: true });
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {

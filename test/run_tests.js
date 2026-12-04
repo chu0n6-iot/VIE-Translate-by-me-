@@ -1357,7 +1357,7 @@ console.log("2️⃣4️⃣ Kiểm tra quét ngầm truyện & dịch văn bản
 (() => {
   const mangaSource = fs.readFileSync(path.join(ROOT_DIR, "content/manga.js"), "utf8");
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "manifest.json"), "utf8"));
-  assert.strictEqual(manifest.version, "1.0.0", "Manifest phải cập nhật lên bản 1.0.0!");
+  assert.strictEqual(manifest.version, "2.0.0", "Manifest phải cập nhật lên bản 2.0.0!");
   assert.ok(mangaSource.includes("cachedOcr"), "Phải có cache OCR để quét trước và hiển thị sau!");
   assert.ok(mangaSource.includes("preflightDone"), "Phải chuyển sang chế độ Xem bản dịch sau preflight!");
   assert.ok(mangaSource.includes("archiveofourown"), "Phải hỗ trợ dịch văn bản Archive of Our Own!");
@@ -2290,11 +2290,13 @@ console.log("3️⃣7️⃣ Kiểm tra Popup: XSS escaping, overlayWidth step=1,
 (() => {
   const popupHtml = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
   const popupJs = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
-  const languageOptions = fs.readFileSync(path.join(ROOT_DIR, "popup/language-options.js"), "utf8");
+  const storageJs = fs.readFileSync(path.join(ROOT_DIR, "utils/storage.js"), "utf8");
   const popupOllama = fs.readFileSync(path.join(ROOT_DIR, "popup/ollama.js"), "utf8");
   const popupOpenai = fs.readFileSync(path.join(ROOT_DIR, "popup/openai.js"), "utf8");
 
-  assert.ok(["zh-CN", "zh-TW", "ja", "ko"].every((lang) => languageOptions.includes(`code: "${lang}"`)), "Phải có mẫu preview cho Trung/Nhật/Hàn!");
+  assert.ok(["zh-CN", "zh-TW", "ja", "ko"].every((lang) => storageJs.includes(`code: "${lang}"`)), "storage.js phải hợp nhất 29 SUPPORTED_LANGUAGES kèm mẫu Trung/Nhật/Hàn!");
+  assert.ok(popupJs.includes("populateLanguageSelectors") && popupJs.includes("SUPPORTED_LANGUAGES"), "popup.js phải nạp động ngôn ngữ từ VieStorage.SUPPORTED_LANGUAGES!");
+  assert.ok(!fs.existsSync(path.join(ROOT_DIR, "popup/enhanced.html")) && !fs.existsSync(path.join(ROOT_DIR, "popup/language-options.js")), "Phải xóa file dư thừa popup/enhanced.html và popup/language-options.js!");
   assert.ok(["zh-CN", "zh-TW", "ja", "ko"].every((lang) => popupHtml.includes(`value="${lang}"`)), "Phải có bộ lọc học Trung/Nhật/Hàn!");
   assert.ok(popupOllama.includes("escapeHtml(rawUrl)") && popupOllama.includes("escapeHtml(res.sample"), "popup/ollama.js phải escape HTML!");
   assert.ok(popupOpenai.includes("escapeHtml(baseUrl)") && popupOpenai.includes("escapeHtml(res.sample"), "popup/openai.js phải escape HTML!");
@@ -2849,6 +2851,68 @@ console.log("4️⃣2️⃣ Kiểm tra phát hiện bong bóng thoại (Canvas C
   console.log("   ✅ Đã kiểm tra phát hiện bong bóng thoại, khử IoU, RTL/LTR & đánh giá chất lượng chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 42 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 43. Test v2.0.0 P0/P1 Video & Mobile Responsiveness Fixes ---
+console.log("4️⃣3️⃣ Kiểm tra v2.0.0 P0/P1: Video pointer-events, cqw typography, paused state & seek resync...");
+(() => {
+  const cssSrc = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+  const domSrc = fs.readFileSync(path.join(ROOT_DIR, "content/dom.js"), "utf8");
+  const capSrc = fs.readFileSync(path.join(ROOT_DIR, "content/captions.js"), "utf8");
+  const contentSrc = fs.readFileSync(path.join(ROOT_DIR, "content/content.js"), "utf8");
+
+  assert.ok(cssSrc.includes("pointer-events: none"), ".vie-overlay phải giữ pointer-events: none để không cản thanh timeline!");
+  assert.ok(cssSrc.includes(".vie-overlay .vie-word") && cssSrc.includes("pointer-events: auto"), ".vie-word phải có pointer-events: auto để bấm tra từ!");
+  assert.ok(cssSrc.includes("container-type: inline-size") && cssSrc.includes("cqw"), "Overlay phụ đề phải dùng cqw + container-type: inline-size!");
+  assert.ok(cssSrc.includes("@container (max-width: 440px)") && cssSrc.includes("@media (max-width: 480px)"), "Phải tách nút trên player khi màn hình hẹp!");
+  assert.ok(domSrc.includes("vie-player-paused") && domSrc.includes("syncPausedClass"), "dom.js phải đồng bộ class .vie-player-paused từ thẻ <video>!");
+  assert.ok(capSrc.includes("resyncActiveCaptions(video)") && contentSrc.includes("resyncActiveCaptions"), "Seek handlers phải gọi resyncActiveCaptions khi video không có ytCueState!");
+  console.log("   ✅ Đã kiểm tra xong P0/P1 video & responsive mobile!\n");
+})();
+
+// --- 44. Test v2.0.0 Shadowing Loop A-B, Auto-Pause, CJK Detect & Mobile Dock ---
+console.log("4️⃣4️⃣ Kiểm tra Shadowing Loop A-B, Auto-Pause, tự nhận diện CJK & Mobile Floating Toad Dock...");
+(() => {
+  const domSrc = fs.readFileSync(path.join(ROOT_DIR, "content/dom.js"), "utf8");
+  const contentSrc = fs.readFileSync(path.join(ROOT_DIR, "content/content.js"), "utf8");
+  const cssSrc = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+
+  assert.ok(domSrc.includes("vie-learn-loop-btn") && domSrc.includes("_vieLoopA") && domSrc.includes("_vieLoopB"), "Phải có Shadowing Loop A-B trong dom.js!");
+  assert.ok(domSrc.includes("vie-learn-autopause-btn") && domSrc.includes("_vieAutoPause") && contentSrc.includes("_vieAutoPause"), "Phải có Auto-Pause sau mỗi câu thoại!");
+  assert.ok(domSrc.includes("detectScriptLang") && domSrc.includes("\\u3040-\\u30ff") && domSrc.includes("\\uac00-\\ud7af"), "saveWordToVocab phải tự nhận diện chữ Nhật/Hàn/Trung!");
+  assert.ok(contentSrc.includes("ensureMobileFloatingDock") && contentSrc.includes("vie-mobile-dock") && cssSrc.includes(".vie-mobile-dock"), "Phải có Mobile Floating Toad Mini-Dock!");
+  console.log("   ✅ Đã kiểm tra xong Shadowing Loop, Auto-Pause, CJK detect & Mobile Dock!\n");
+})();
+
+// --- 45. Test v2.0.0 Manga Hardening (Tap-to-Translate, TTS, HiDPI, No alert, Window Fallback) ---
+console.log("4️⃣5️⃣ Kiểm tra Manga v2.0.0: Chạm dịch, TTS, HiDPI displayScale, bỏ alert() & Capture Timeout...");
+(() => {
+  const mangaSrc = fs.readFileSync(path.join(ROOT_DIR, "content/manga.js"), "utf8");
+  const bgSrc = fs.readFileSync(path.join(ROOT_DIR, "background/background.js"), "utf8");
+
+  assert.ok(mangaSrc.includes("sendMessageWithTimeout") && mangaSrc.includes("safetyRestoreTimer"), "captureVisibleScreenAndScan phải có timeout & safety timer khôi phục toolbar!");
+  assert.ok(mangaSrc.includes("displayScale") && !mangaSrc.includes('"Georgia"'), "paintTranslatedPage phải scale font HiDPI và bỏ Georgia không hỗ trợ dấu tiếng Việt!");
+  assert.ok(mangaSrc.includes("state.regions = state.regions.filter((r) => r.img !== img)"), "renderRegions phải dọn state.regions cũ!");
+  assert.ok(!mangaSrc.includes("alert("), "manga.js không được dùng alert() chặn luồng UI!");
+  assert.ok(mangaSrc.includes("startTapBubbleMode") && mangaSrc.includes("vie-manga-snip-cancel") && mangaSrc.includes("vie-manga-capture-speak"), "manga.js phải có Chạm dịch, nút Hủy snip và nút TTS đọc thoại!");
+  assert.ok(bgSrc.includes("WINDOW_ID_CURRENT"), "background.js CAPTURE_VISIBLE_MANGA phải fallback WINDOW_ID_CURRENT!");
+  console.log("   ✅ Đã kiểm tra xong nâng cấp Manga v2.0.0!\n");
+})();
+
+// --- 46. Test v2.0.0 Chat Bilingual Card, Mobile Touch Selection & Flashcard SRS + Toad XP ---
+console.log("4️⃣6️⃣ Kiểm tra Chat Card, Touch Selection, Flashcard SRS SM-2 lite & Toad XP/Streak...");
+(() => {
+  const chatSrc = fs.readFileSync(path.join(ROOT_DIR, "content/chat-translate.js"), "utf8");
+  const selSrc = fs.readFileSync(path.join(ROOT_DIR, "content/selection.js"), "utf8");
+  const popupJs = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
+  const popupHtml = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
+
+  assert.ok(!chatSrc.includes("TOGGLE_WEBPAGE_TRANSLATE"), "chat-translate.js không được bám nhầm sự kiện TOGGLE_WEBPAGE_TRANSLATE!");
+  assert.ok(chatSrc.includes("vie-chat-bilingual-card") && chatSrc.includes("vie-chat-retry-btn") && chatSrc.includes("vie-chat-composer-btn"), "chat-translate.js phải dùng thẻ song ngữ + Retry + Live Composer!");
+  assert.ok(selSrc.includes("touchend") && selSrc.includes("touchstart") && selSrc.includes("selectionchange"), "selection.js phải hỗ trợ chạm giữ chọn chữ trên Mobile!");
+  assert.ok(popupJs.includes("computeNextSrsState") && popupJs.includes("awardToadXp") && popupJs.includes("updateCardInStorage"), "popup.js phải có Flashcard SRS, Toad XP & sửa bug ghi đè savedVocab!");
+  assert.ok(popupHtml.includes("quickChatTranslateBtn") && popupHtml.includes("quickSnipMangaBtn") && popupHtml.includes("toadXpBar") && popupHtml.includes("mobileFloatingDock"), "popup.html phải đủ các control Studio v2.0.0!");
+  console.log("   ✅ Đã kiểm tra xong Chat Card, Touch Selection, SRS & Toad XP!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 46 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();

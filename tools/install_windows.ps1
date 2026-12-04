@@ -50,6 +50,14 @@ if (-not (Test-Path $TargetDir)) {
 
 Copy-Item -Path (Join-Path $SourceRoot "*") -Destination $TargetDir -Recurse -Force
 
+# Don dep cac file cu da hop nhat tu v2.0.0
+foreach ($obsolete in @("popup\enhanced.html", "popup\language-options.js")) {
+  $oldPath = Join-Path $TargetDir $obsolete
+  if (Test-Path $oldPath) {
+    Remove-Item -Path $oldPath -Force -ErrorAction SilentlyContinue
+  }
+}
+
 Remove-Item -Path $TempZip -Force -ErrorAction SilentlyContinue
 Remove-Item -Path $TempExtract -Recurse -Force -ErrorAction SilentlyContinue
 

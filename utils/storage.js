@@ -14,19 +14,40 @@
     impact: '"Arial Black", Impact, "Segoe UI", sans-serif'
   };
 
-  const LANGUAGE_NAMES = {
-    vi: "Tiếng Việt",
-    en: "Tiếng Anh (English)",
-    fr: "Tiếng Pháp (Français)",
-    ja: "Tiếng Nhật (日本語)",
-    ko: "Tiếng Hàn (한국어)",
-    "zh-CN": "Tiếng Trung Giản thể (简体中文)",
-    "zh-TW": "Tiếng Trung Phồn thể (繁體中文)",
-    de: "Tiếng Đức (Deutsch)",
-    es: "Tiếng Tây Ban Nha (Español)",
-    ru: "Tiếng Nga (Русский)",
-    th: "Tiếng Thái (ไทย)"
-  };
+  const SUPPORTED_LANGUAGES = [
+    { code: "vi", label: "🇻🇳 Tiếng Việt", name: "Tiếng Việt", sample: "Chào mừng các bạn quay lại! Hôm nay mình sẽ cho các bạn xem điều tuyệt vời." },
+    { code: "en", label: "🇬🇧 Tiếng Anh (English)", name: "Tiếng Anh (English)", sample: "Welcome back! Today I will show you something amazing." },
+    { code: "fr", label: "🇫🇷 Tiếng Pháp (Français)", name: "Tiếng Pháp (Français)", sample: "Bon retour ! Aujourd'hui, je vais vous montrer quelque chose d'incroyable." },
+    { code: "ja", label: "🇯🇵 Tiếng Nhật (日本語)", name: "Tiếng Nhật (日本語)", sample: "ようこそ！今日は素晴らしいものをご紹介します。" },
+    { code: "ko", label: "🇰🇷 Tiếng Hàn (한국어)", name: "Tiếng Hàn (한국어)", sample: "다시 오신 것을 환영합니다! 오늘은 놀라운 것을 보여드릴게요." },
+    { code: "zh-CN", label: "🇨🇳 Tiếng Trung Giản thể (简体中文)", name: "Tiếng Trung Giản thể (简体中文)", sample: "欢迎回来！今天我将向你们展示一些很棒的东西。" },
+    { code: "zh-TW", label: "🇹🇼 Tiếng Trung Phồn thể (繁體中文)", name: "Tiếng Trung Phồn thể (繁體中文)", sample: "歡迎回來！今天我將向大家展示一些很棒的東西。" },
+    { code: "de", label: "🇩🇪 Tiếng Đức (Deutsch)", name: "Tiếng Đức (Deutsch)", sample: "Willkommen zurück! Heute zeige ich euch etwas Erstaunliches." },
+    { code: "es", label: "🇪🇸 Tiếng Tây Ban Nha (Español)", name: "Tiếng Tây Ban Nha (Español)", sample: "¡Bienvenidos de nuevo! Hoy les mostraré algo increíble." },
+    { code: "ru", label: "🇷🇺 Tiếng Nga (Русский)", name: "Tiếng Nga (Русский)", sample: "С возвращением! Сегодня я покажу вам кое-что удивительное." },
+    { code: "th", label: "🇹🇭 Tiếng Thái (ไทย)", name: "Tiếng Thái (ไทย)", sample: "ยินดีต้อนรับกลับมา! วันนี้ฉันจะแสดงสิ่งที่น่าทึ่งให้คุณดู" },
+    { code: "it", label: "🇮🇹 Tiếng Ý (Italiano)", name: "Tiếng Ý (Italiano)", sample: "Benvenuti! Oggi vi mostrerò qualcosa di straordinario." },
+    { code: "pt", label: "🇵🇹 Tiếng Bồ Đào Nha (Português)", name: "Tiếng Bồ Đào Nha (Português)", sample: "Bem-vindos! Hoje vou mostrar algo incrível." },
+    { code: "pt-BR", label: "🇧🇷 Tiếng Bồ Đào Nha Brazil", name: "Tiếng Bồ Đào Nha Brazil", sample: "Sejam bem-vindos! Hoje vou mostrar algo incrível." },
+    { code: "nl", label: "🇳🇱 Tiếng Hà Lan (Nederlands)", name: "Tiếng Hà Lan (Nederlands)", sample: "Welkom terug! Vandaag laat ik jullie iets geweldigs zien." },
+    { code: "ar", label: "🇸🇦 Tiếng Ả Rập (العربية)", name: "Tiếng Ả Rập (العربية)", sample: "مرحبًا بعودتكم! سأريكم اليوم شيئًا مذهلًا." },
+    { code: "hi", label: "🇮🇳 Tiếng Hindi (हिन्दी)", name: "Tiếng Hindi (हिन्दी)", sample: "वापस स्वागत है! आज मैं आपको कुछ अद्भुत दिखाऊँगा।" },
+    { code: "id", label: "🇮🇩 Tiếng Indonesia (Bahasa Indonesia)", name: "Tiếng Indonesia (Bahasa Indonesia)", sample: "Selamat datang kembali! Hari ini saya akan menunjukkan sesuatu yang menakjubkan." },
+    { code: "tr", label: "🇹🇷 Tiếng Thổ Nhĩ Kỳ (Türkçe)", name: "Tiếng Thổ Nhĩ Kỳ (Türkçe)", sample: "Tekrar hoş geldiniz! Bugün size harika bir şey göstereceğim." },
+    { code: "pl", label: "🇵🇱 Tiếng Ba Lan (Polski)", name: "Tiếng Ba Lan (Polski)", sample: "Witamy ponownie! Dziś pokażę wam coś niesamowitego." },
+    { code: "uk", label: "🇺🇦 Tiếng Ukraina (Українська)", name: "Tiếng Ukraina (Українська)", sample: "З поверненням! Сьогодні я покажу вам дещо дивовижне." },
+    { code: "sv", label: "🇸🇪 Tiếng Thụy Điển (Svenska)", name: "Tiếng Thụy Điển (Svenska)", sample: "Välkomna tillbaka! I dag ska jag visa er något fantastiskt." },
+    { code: "da", label: "🇩🇰 Tiếng Đan Mạch (Dansk)", name: "Tiếng Đan Mạch (Dansk)", sample: "Velkommen tilbage! I dag vil jeg vise jer noget fantastisk." },
+    { code: "no", label: "🇳🇴 Tiếng Na Uy (Norsk)", name: "Tiếng Na Uy (Norsk)", sample: "Velkommen tilbake! I dag skal jeg vise dere noe fantastisk." },
+    { code: "el", label: "🇬🇷 Tiếng Hy Lạp (Ελληνικά)", name: "Tiếng Hy Lạp (Ελληνικά)", sample: "Καλώς ήρθατε ξανά! Σήμερα θα σας δείξω κάτι καταπληκτικό." },
+    { code: "he", label: "🇮🇱 Tiếng Hebrew (עברית)", name: "Tiếng Hebrew (עברית)", sample: "ברוכים השבים! היום אראה לכם משהו מדהים." },
+    { code: "ms", label: "🇲🇾 Tiếng Mã Lai (Bahasa Melayu)", name: "Tiếng Mã Lai (Bahasa Melayu)", sample: "Selamat kembali! Hari ini saya akan menunjukkan sesuatu yang menakjubkan." },
+    { code: "fil", label: "🇵🇭 Tiếng Filipino", name: "Tiếng Filipino", sample: "Maligayang pagbabalik! May ipapakita ako sa inyo na kamangha-mangha." },
+    { code: "bn", label: "🇧🇩 Tiếng Bengali (বাংলা)", name: "Tiếng Bengali (বাংলা)", sample: "স্বাগতম! আজ আমি আপনাদের অসাধারণ কিছু দেখাব।" }
+  ];
+
+  const LANGUAGE_NAMES = Object.fromEntries(SUPPORTED_LANGUAGES.map((l) => [l.code, l.name]));
+  const LANGUAGE_SAMPLES = Object.fromEntries(SUPPORTED_LANGUAGES.map((l) => [l.code, l.sample]));
 
   const STYLE_INSTRUCTIONS = {
     natural: "Phong cách tự nhiên, đời thường, trôi chảy, đúng ngữ cảnh hội thoại. BẮT BUỘC liên kết mạch lạc câu trước với câu sau, dùng diễn đạt thuần Việt uyển chuyển, tuyệt đối không dịch ngang 1:1 từ-nối-từ máy móc.",
@@ -115,9 +136,11 @@
     selectionTranslate: true,
     hotkeysEnabled: true,
     webpageBilingualMode: true,
+    mobileFloatingDock: true,
     autoCheckUpdates: true,
     savedVocab: [],
-    learningLang: "all"
+    learningLang: "all",
+    toadStats: { xp: 0, streakDays: 0, lastStudyDate: "" }
   };
 
   function formatMultiSpeakerDialogue(rawText, enableSplit = true) {
@@ -452,7 +475,9 @@
 
   const VieStorage = {
     FONT_FAMILY_MAP,
+    SUPPORTED_LANGUAGES,
     LANGUAGE_NAMES,
+    LANGUAGE_SAMPLES,
     STYLE_INSTRUCTIONS,
     PRONOUN_INSTRUCTIONS,
     PERSONA_INSTRUCTIONS,

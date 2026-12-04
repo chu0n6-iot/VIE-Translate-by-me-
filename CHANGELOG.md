@@ -1,5 +1,32 @@
 # Changelog — VIE-Translate (Translate Toad AI)
 
+## [2.0.0] - 2026-12-04 (Mobile & Interactive Learning Studio Release)
+
+### 🔧 Sửa lỗi Trọng yếu (P0 & P1 từ kiểm thử PC & Mobile)
+- **Tương tác & Chữ phụ đề Video (`content/overlay.css`, `content/dom.js`)**:
+  - Giữ `pointer-events: none` trên `.vie-overlay` để không cản click/tua thanh player, đồng thời bật `pointer-events: auto` trên `.vie-orig`, `.vie-vi`, `.vie-word` và `.vie-overlay.vie-dict-open` để bấm tra từ trực tiếp trên trình duyệt thật.
+  - Chuyển cỡ chữ phụ đề sang container query (`cqw`) kết hợp `@container (max-width: 440px)` và `@media (max-width: 480px)`, tách 2 nút góc trên sang trái/phải tránh chồng lấn và cho phép cuộn ngang `.vie-learn-bar` trên Mobile.
+  - Đồng bộ class `.vie-player-paused` theo sự kiện `pause`/`play`/`playing`/`ended` của thẻ `<video>` và hỗ trợ chạm dòng `.vie-vi` trên cảm ứng để bật/tắt thanh công cụ học tập.
+  - Gọi `resyncActiveCaptions(video)` khi tua video (`seeking`/`seeked`) trên các trang không dùng timedtext YouTube (`handleSeek` & `handleGlobalSeek`).
+- **Truyện tranh & Chụp quét (`content/manga.js`, `background/background.js`)**:
+  - Thêm timeout cho `sendMessage` và safety timer `1800ms` khôi phục `toolbar.style.visibility` nếu API chụp màn hình treo; fallback `chrome.windows?.WINDOW_ID_CURRENT` trong `CAPTURE_VISIBLE_MANGA`.
+  - Co giãn cỡ chữ inpainting theo `displayScale` cho ảnh 4K/HiDPI Webtoon, thay font `Georgia` sang font hỗ trợ đầy đủ dấu tiếng Việt (`Segoe UI`, `Noto Sans`, `Comic Sans MS`, `Arial`), dọn `state.regions` cũ theo ảnh trong `renderRegions`, và thay toàn bộ `alert()` bằng `showMangaNotice()`.
+- **Dịch Chat, Bôi đen & Popup Studio (`content/chat-translate.js`, `content/selection.js`, `popup/popup.js`, `popup/popup.css`)**:
+  - Tách listener `TOGGLE_WEBPAGE_TRANSLATE` khỏi `chat-translate.js` để không bật nhầm khi dịch web; thay thế thay DOM phá hủy bằng `.vie-chat-bilingual-card` giữ nguyên emoji/reaction/avatar kèm nút `↻ Thử lại`.
+  - Hỗ trợ bôi đen/chọn chữ trên màn hình cảm ứng Mobile (`touchend`, `touchstart`, `selectionchange`).
+  - Sửa `sendToActiveTab` tự tìm tab web gần nhất khi Popup mở ở tab riêng (Edge/Android Mobile); sửa nút `fcMasteredBtn` không ghi đè mất từ vựng của ngôn ngữ khác; co giãn width popup responsive (`max-width: 420px; min-width: 300px`).
+
+### ✨ Tính năng Mới v2.0.0
+- **Shadowing Loop A-B & Auto-Pause (`content/dom.js`, `content/content.js`)**: Bổ sung nút `🔁 Lặp A-B` và `⏸️ Tự dừng` ngay trên thanh học phụ đề giúp lặp đoạn thoại và tự dừng sau mỗi câu.
+- **Manga Tap-to-Translate (`👆 Chạm dịch`) & TTS (`🔊`) (`content/manga.js`)**: Chạm 1 điểm vào bong bóng thoại để dịch ngay không cần kéo thả; thêm nút `✕ Hủy` khi khoanh vùng và nút `🔊` đọc thoại trên vùng chụp.
+- **Live Reply Composer (`content/chat-translate.js`)**: Thêm nút `🐸 Dịch ô nhập` ngay cạnh ô soạn tin nhắn để dịch nhanh phản hồi.
+- **Flashcard SRS (SM-2 lite) & Toad XP / 🔥 Streak (`popup/popup.js`, `popup/popup.html`)**: Ôn tập 4 mức (`Quên / Khó / Nhớ / Dễ`), lưu lịch ôn tập, cộng Toad XP & chuỗi ngày học, và tự nhận diện chữ Nhật/Hàn/Trung khi lưu từ (`saveWordToVocab`).
+- **Mobile Floating Toad Mini-Dock (`#vie-mobile-dock`)**: Nút nổi `🐸 Toad AI ▾` trên màn hình hẹp/cảm ứng (bật/tắt trong Popup) giúp kích hoạt nhanh mọi chế độ chỉ bằng 1 chạm.
+
+### 🧹 Hợp nhất Code & Đóng gói Sạch
+- Hợp nhất toàn bộ 29 ngôn ngữ và câu mẫu vào `VieStorage.SUPPORTED_LANGUAGES` / `LANGUAGE_SAMPLES` (`utils/storage.js`), nạp động cho `#targetLang` và `#secondaryLang`.
+- Loại bỏ file dư thừa `popup/enhanced.html` và `popup/language-options.js`, dọn `tools/` khỏi file ZIP phát hành và nâng bộ kiểm tra `test/run_tests.js` lên **46/46 test PASS**.
+
 ## [1.0.0] - 2026-11-25 (All-in-One Studio Release)
 
 ### 🚀 Hệ thống AI Engines Đa Nền Tảng (Cloud + Local + OpenAI-Compatible)

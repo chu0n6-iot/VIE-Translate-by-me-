@@ -40,7 +40,6 @@ jobs:
             background \
             content \
             popup \
-            tools \
             utils
           cp "${ZIP_NAME}" "VIE-Translate-latest.zip"
           echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"

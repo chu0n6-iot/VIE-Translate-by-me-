@@ -51,10 +51,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   const selectionTranslateInput = document.getElementById("selectionTranslate");
   const hotkeysEnabledInput = document.getElementById("hotkeysEnabled");
   const autoCheckUpdatesInput = document.getElementById("autoCheckUpdates");
+  const mobileFloatingDockInput = document.getElementById("mobileFloatingDock");
   const quickWebTranslateBtn = document.getElementById("quickWebTranslateBtn");
+  const quickChatTranslateBtn = document.getElementById("quickChatTranslateBtn");
   const quickMangaTranslateBtn = document.getElementById("quickMangaTranslateBtn");
+  const quickSnipMangaBtn = document.getElementById("quickSnipMangaBtn");
   const quickExportSrtBtn = document.getElementById("quickExportSrtBtn");
   const quickOcrBtn = document.getElementById("quickOcrBtn");
+  const toadXpBar = document.getElementById("toadXpBar");
+  const toadXpVal = document.getElementById("toadXpVal");
+  const toadStreakVal = document.getElementById("toadStreakVal");
   const engineHealthText = document.getElementById("engineHealthText");
   const resetCooldownBtn = document.getElementById("resetCooldownBtn");
   const checkUpdateMiniBtn = document.getElementById("checkUpdateMiniBtn");
@@ -217,25 +223,117 @@ document.addEventListener("DOMContentLoaded", async () => {
     status.style.display = "block";
   }
 
+  function getMergedLanguageSamples() {
+    const sharedSamples =
+      typeof VieStorage !== "undefined" && VieStorage?.LANGUAGE_SAMPLES
+        ? VieStorage.LANGUAGE_SAMPLES
+        : {};
+    return { ...sharedSamples, ...SAMPLE_SENTENCES };
+  }
+
+  function populateLanguageSelectors() {
+    const langs =
+      typeof VieStorage !== "undefined" && Array.isArray(VieStorage?.SUPPORTED_LANGUAGES)
+        ? VieStorage.SUPPORTED_LANGUAGES
+        : [];
+    if (!langs.length) return;
+
+    if (targetLangSelect) {
+      const prev = targetLangSelect.value || "vi";
+      targetLangSelect.innerHTML = "";
+      langs.forEach((lang) => {
+        const opt = document.createElement("option");
+        opt.value = lang.code;
+        opt.textContent = lang.name;
+        targetLangSelect.appendChild(opt);
+      });
+      if ([...targetLangSelect.options].some((o) => o.value === prev)) {
+        targetLangSelect.value = prev;
+      }
+    }
+
+    if (secondaryLangSelect) {
+      const prev = secondaryLangSelect.value || "orig";
+      secondaryLangSelect.innerHTML = "";
+      [
+        { value: "orig", label: "Ngôn ngữ gốc của video (Khuyên dùng)" },
+        { value: "none", label: "Tắt dòng phụ (Chỉ hiện 1 dòng)" }
+      ].forEach((fixed) => {
+        const opt = document.createElement("option");
+        opt.value = fixed.value;
+        opt.textContent = fixed.label;
+        secondaryLangSelect.appendChild(opt);
+      });
+      langs.forEach((lang) => {
+        const opt = document.createElement("option");
+        opt.value = lang.code;
+        opt.textContent = lang.name;
+        secondaryLangSelect.appendChild(opt);
+      });
+      if ([...secondaryLangSelect.options].some((o) => o.value === prev)) {
+        secondaryLangSelect.value = prev;
+      }
+    }
+  }
+
+  populateLanguageSelectors();
+
+  function renderToadStats(stats) {
+    const s = stats && typeof stats === "object" ? stats : {};
+    const xp = Number(s.xp) || 0;
+    const streak = Number(s.streakDays) || 0;
+    if (toadXpVal) toadXpVal.textContent = `${xp} XP`;
+    if (toadStreakVal) toadStreakVal.textContent = `🔥 ${streak} ngày`;
+    if (toadXpBar) toadXpBar.title = `Kinh nghiệm học từ vựng: ${xp} XP • Chuỗi ${streak} ngày`;
+  }
+
+  async function awardToadXp(delta = 5) {
+    if (!chrome.storage?.local) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const data = await chrome.storage.local.get({
+      toadStats: { xp: 0, streakDays: 0, lastStudyDate: "" }
+    });
+    const prev = data.toadStats || { xp: 0, streakDays: 0, lastStudyDate: "" };
+    let streakDays = Number(prev.streakDays) || 0;
+    if (prev.lastStudyDate !== today) {
+      const prevDate = prev.lastStudyDate ? new Date(`${prev.lastStudyDate}T00:00:00Z`) : null;
+      const todayDate = new Date(`${today}T00:00:00Z`);
+      const diffDays =
+        prevDate && !Number.isNaN(prevDate.getTime())
+          ? Math.round((todayDate.getTime() - prevDate.getTime()) / 86400000)
+          : 99;
+      streakDays = diffDays === 1 ? streakDays + 1 : 1;
+    }
+    const nextStats = {
+      xp: Math.max(0, (Number(prev.xp) || 0) + delta),
+      streakDays,
+      lastStudyDate: today
+    };
+    await chrome.storage.local.set({ toadStats: nextStats });
+    renderToadStats(nextStats);
+    return nextStats;
+  }
+
   function updateLivePreview() {
     if (!previewBox) return;
+    const samples = getMergedLanguageSamples();
     const tLang = targetLangSelect.value || "vi";
     const sLang = secondaryLangSelect.value || "orig";
     const pStyle = pronounStyleSelect ? pronounStyleSelect.value : "auto";
     const showDual = dualSubInput.checked && sLang !== "none";
 
     previewOrig.style.display = showDual ? "block" : "none";
-    previewOrig.textContent = SAMPLE_SENTENCES[sLang] || SAMPLE_SENTENCES.orig;
+    previewOrig.textContent = samples[sLang] || samples.orig;
 
     const tStyle = translationStyleSelect ? translationStyleSelect.value : "natural";
     if (tStyle === "unhinged") {
       previewVi.textContent = "💀 Quả rizz này skibidi vãi chưởng, múa quạt như Khá Bảnh ở Ohio luôn lil bro! 🐶🔥";
     } else if (tLang === "vi") {
-      if (pStyle === "toi_ban") previewVi.textContent = SAMPLE_SENTENCES.vi_toi;
-      else if (pStyle === "anh_em") previewVi.textContent = SAMPLE_SENTENCES.vi_anh;
-      else previewVi.textContent = SAMPLE_SENTENCES.vi_minh;
+      if (pStyle === "toi_ban") previewVi.textContent = samples.vi_toi;
+      else if (pStyle === "anh_em") previewVi.textContent = samples.vi_anh;
+      else previewVi.textContent = samples.vi_minh;
     } else {
-      previewVi.textContent = SAMPLE_SENTENCES[tLang] || SAMPLE_SENTENCES.vi;
+      previewVi.textContent = samples[tLang] || samples.vi;
     }
 
     const fontStack = FONT_FAMILY_MAP[subFontSelect.value] || FONT_FAMILY_MAP.default;
@@ -426,7 +524,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     selectionTranslate: true,
     hotkeysEnabled: true,
     autoCheckUpdates: true,
+    mobileFloatingDock: true,
     savedVocab: [],
+    toadStats: { xp: 0, streakDays: 0, lastStudyDate: "" },
     learningLang: "all",
     customGlossary: [],
     autoPersona: true,
@@ -470,6 +570,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (selectionTranslateInput) selectionTranslateInput.checked = stored.selectionTranslate !== false;
   if (hotkeysEnabledInput) hotkeysEnabledInput.checked = stored.hotkeysEnabled !== false;
   if (autoCheckUpdatesInput) autoCheckUpdatesInput.checked = stored.autoCheckUpdates !== false;
+  if (mobileFloatingDockInput) mobileFloatingDockInput.checked = stored.mobileFloatingDock !== false;
+  renderToadStats(stored.toadStats);
   if (autoPersonaInput) autoPersonaInput.checked = stored.autoPersona !== false;
   if (smartMergeCaptionsInput) smartMergeCaptionsInput.checked = stored.smartMergeCaptions !== false;
   if (multiSpeakerSplitInput) multiSpeakerSplitInput.checked = stored.multiSpeakerSplit !== false;
@@ -544,25 +646,54 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function sendToActiveTab(payload, onDone) {
     if (!chrome.tabs?.query) return;
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      const tab = tabs?.[0];
-      if (!tab?.id) {
-        showStatus("⚠ Không tìm thấy tab đang mở.", "err");
-        return;
-      }
-      if (isRestrictedTabUrl(tab.url)) {
-        showStatus(
-          "⚠ Không thể chạy trên trang nội bộ hoặc trang được trình duyệt bảo vệ (chrome://, edge://, New Tab...). Hãy mở một trang web thông thường!",
-          "err"
-        );
-        return;
-      }
-      chrome.tabs.sendMessage(tab.id, payload, (res) => {
-        if (chrome.runtime.lastError) {
-          showStatus("⚠ Hãy tải lại trang web (F5) rồi thử lại nhé!", "err");
+    chrome.tabs.query({ active: true, currentWindow: true }, (activeTabs) => {
+      const activeTab = activeTabs?.[0];
+      const dispatchToTab = (targetTab) => {
+        if (!targetTab?.id) {
+          showStatus("⚠ Không tìm thấy tab đang mở.", "err");
           return;
         }
-        if (typeof onDone === "function") onDone(res);
+        if (isRestrictedTabUrl(targetTab.url)) {
+          showStatus(
+            "⚠ Không thể chạy trên trang nội bộ trình duyệt (chrome://, edge://, New Tab...). Hãy mở một trang web thông thường!",
+            "err"
+          );
+          return;
+        }
+        chrome.tabs.sendMessage(targetTab.id, payload, (res) => {
+          if (chrome.runtime.lastError) {
+            showStatus("⚠ Hãy tải lại trang web (Ctrl+R hoặc nút ↻) rồi thử lại nhé!", "err");
+            return;
+          }
+          if (typeof onDone === "function") onDone(res);
+        });
+      };
+
+      if (activeTab?.id && !isRestrictedTabUrl(activeTab.url)) {
+        dispatchToTab(activeTab);
+        return;
+      }
+
+      // Khi popup được mở dưới dạng tab riêng (Edge/Android mobile) hoặc tab hiện tại bị hạn chế,
+      // tự động tìm tab web http(s) gần nhất đang mở để gửi lệnh thay vì báo lỗi oan.
+      chrome.tabs.query({ currentWindow: true }, (winTabs) => {
+        const usableInWin = (winTabs || [])
+          .filter((t) => t?.id && t.id !== activeTab?.id && !isRestrictedTabUrl(t.url))
+          .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+        if (usableInWin.length > 0) {
+          dispatchToTab(usableInWin[0]);
+          return;
+        }
+        chrome.tabs.query({}, (allTabs) => {
+          const usableGlobal = (allTabs || [])
+            .filter((t) => t?.id && !isRestrictedTabUrl(t.url))
+            .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+          if (usableGlobal.length > 0) {
+            dispatchToTab(usableGlobal[0]);
+          } else {
+            dispatchToTab(activeTab);
+          }
+        });
       });
     });
   }
@@ -579,6 +710,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
+  quickChatTranslateBtn?.addEventListener("click", () => {
+    sendToActiveTab({ type: "TOGGLE_CHAT_TRANSLATE" }, (res) => {
+      triggerToadHop();
+      if (res?.active) {
+        triggerMicroToast("💬 Đã bật dịch tin nhắn song ngữ!");
+        showStatus("✓ Đã bật chế độ dịch song ngữ khung chat (kèm nút dịch ô nhập tin nhắn).", "ok");
+      } else {
+        triggerMicroToast("💬 Đã tắt dịch tin nhắn");
+        showStatus("○ Đã tắt chế độ dịch khung chat.", "ok");
+      }
+    });
+  });
+
   quickMangaTranslateBtn?.addEventListener("click", () => {
     sendToActiveTab({ type: "TOGGLE_MANGA_TRANSLATE" }, (res) => {
       triggerToadHop();
@@ -588,6 +732,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         window.close?.();
       } else {
         showStatus(`⚠ ${res?.error || "Không thể kích hoạt dịch truyện trên tab này."}`, "err");
+      }
+    });
+  });
+
+  quickSnipMangaBtn?.addEventListener("click", () => {
+    sendToActiveTab({ type: "START_MANGA_SNIP" }, (res) => {
+      triggerToadHop();
+      if (res?.ok) {
+        triggerMicroToast("✂️ Hãy khoanh vùng bong bóng thoại trên trang!");
+        window.close?.();
+      } else {
+        showStatus(`⚠ ${res?.error || "Không thể bật chế độ khoanh vùng trên tab này."}`, "err");
       }
     });
   });
@@ -861,6 +1017,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       selectionTranslate: selectionTranslateInput ? selectionTranslateInput.checked : true,
       hotkeysEnabled: hotkeysEnabledInput ? hotkeysEnabledInput.checked : true,
       autoCheckUpdates: autoCheckUpdatesInput ? autoCheckUpdatesInput.checked : true,
+      mobileFloatingDock: mobileFloatingDockInput ? mobileFloatingDockInput.checked : true,
       autoPersona: autoPersonaInput ? autoPersonaInput.checked : true,
       smartMergeCaptions: smartMergeCaptionsInput ? smartMergeCaptionsInput.checked : true,
       multiSpeakerSplit: multiSpeakerSplitInput ? multiSpeakerSplitInput.checked : true,
@@ -891,6 +1048,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     [selectionTranslateInput, "Dịch khi bôi đen"],
     [hotkeysEnabledInput, "Phím tắt nhanh"],
     [autoCheckUpdatesInput, "Tự báo cập nhật"],
+    [mobileFloatingDockInput, "Nút nổi Cóc Mobile"],
     [autoPersonaInput, "Nhận diện Persona"],
     [smartMergeCaptionsInput, "Ghép câu thông minh"],
     [multiSpeakerSplitInput, "Tách giọng đối thoại"]
@@ -1523,14 +1681,60 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
+  function getVocabItemKey(item) {
+    return `${String(item?.word || "").toLowerCase()}__${String(item?.lang || "")}__${String(item?.savedAt || "")}`;
+  }
+
+  function computeNextSrsState(card, grade) {
+    const now = Date.now();
+    const prevReps = Number(card?.srsReps) || 0;
+    const prevEase = Number(card?.srsEase) || 2.5;
+    const prevInterval = Number(card?.srsInterval) || 0;
+
+    let reps = prevReps;
+    let intervalDays = prevInterval;
+    let ease = prevEase;
+    let mastered = Boolean(card?.mastered);
+
+    if (grade === "again") {
+      reps = 0;
+      intervalDays = 0;
+      ease = Math.max(1.3, prevEase - 0.2);
+      mastered = false;
+    } else if (grade === "hard") {
+      reps = prevReps + 1;
+      intervalDays = prevInterval > 0 ? Math.max(1, Math.round(prevInterval * 1.2)) : 1;
+      ease = Math.max(1.3, prevEase - 0.15);
+    } else if (grade === "good") {
+      reps = prevReps + 1;
+      if (reps === 1) intervalDays = 1;
+      else if (reps === 2) intervalDays = 3;
+      else intervalDays = Math.max(2, Math.round(prevInterval * prevEase));
+    } else if (grade === "easy") {
+      reps = prevReps + 1;
+      intervalDays = Math.max(4, Math.round((prevInterval || 2) * prevEase * 1.3));
+      ease = Math.min(3.0, prevEase + 0.15);
+      mastered = true;
+    }
+
+    const delayMs = grade === "again" ? 60 * 1000 : intervalDays * 86400000;
+    return {
+      srsReps: reps,
+      srsEase: Number(ease.toFixed(2)),
+      srsInterval: intervalDays,
+      srsNextAt: now + delayMs,
+      mastered
+    };
+  }
+
   function renderFlashcard() {
     if (!flashcardStage) return;
     const learningLang = learningLangSelect?.value || "all";
-    const deck =
+    const filtered =
       learningLang === "all"
         ? cachedVocabList
         : cachedVocabList.filter((item) => item.lang === learningLang);
-    if (!deck.length) {
+    if (!filtered.length) {
       flashcardStage.innerHTML = `
         <div class="vocab-empty">
           🃏 <b>Chưa có thẻ Flashcard nào!</b><br>
@@ -1538,15 +1742,24 @@ document.addEventListener("DOMContentLoaded", async () => {
         </div>`;
       return;
     }
+    const now = Date.now();
+    const deck = [...filtered].sort((a, b) => {
+      const aDue = !a.srsNextAt || a.srsNextAt <= now ? 0 : 1;
+      const bDue = !b.srsNextAt || b.srsNextAt <= now ? 0 : 1;
+      if (aDue !== bDue) return aDue - bDue;
+      return (a.srsNextAt || 0) - (b.srsNextAt || 0);
+    });
     if (flashcardIdx >= deck.length) flashcardIdx = 0;
     if (flashcardIdx < 0) flashcardIdx = deck.length - 1;
     const card = deck[flashcardIdx];
     const masteredCount = deck.filter((x) => x.mastered).length;
+    const dueCount = deck.filter((x) => !x.srsNextAt || x.srsNextAt <= now).length;
+    const intervalLabel = card.srsInterval ? `Ôn lại sau ${card.srsInterval} ngày` : "Thẻ mới hôm nay";
 
     flashcardStage.innerHTML = `
       <div class="flashcard-meta">
-        <span>Thẻ <b>${flashcardIdx + 1}/${deck.length}</b></span>
-        <span>✓ Đã thuộc: <b>${masteredCount}</b></span>
+        <span>Thẻ <b>${flashcardIdx + 1}/${deck.length}</b> • Cần ôn: <b>${dueCount}</b></span>
+        <span>✓ Thuộc: <b>${masteredCount}</b></span>
       </div>
       <div class="flashcard-card ${flashcardFlipped ? "is-flipped" : ""}" id="flashcardCardBox" title="Bấm để lật thẻ">
         ${
@@ -1554,9 +1767,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             ? `<div class="flashcard-front">
                 <div class="flashcard-word">${escapeHtml(card.word || "")}</div>
                 ${card.pron ? `<div class="flashcard-pron">/${escapeHtml(card.pron.replace(/^\/|\/$/g, ""))}/</div>` : ""}
-                <div style="margin-top:8px;display:flex;gap:8px;justify-content:center;">
+                <div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
                   <button type="button" id="fcSpeakBtn" class="btn-toggle-key" style="font-size:11px;padding:3px 9px;">🔊 Phát âm</button>
-                  <span style="font-size:11px;color:#94a3b8;align-self:center;">(Bấm thẻ để xem nghĩa)</span>
+                  <span style="font-size:11px;color:#94a3b8;align-self:center;">${escapeHtml(intervalLabel)} • Bấm thẻ để lật</span>
                 </div>
               </div>`
             : `<div class="flashcard-back">
@@ -1566,6 +1779,12 @@ document.addEventListener("DOMContentLoaded", async () => {
                 ${card.note ? `<div style="margin-top:5px;font-size:11px;color:#cbd5e1;">💡 ${escapeHtml(card.note)}</div>` : ""}
               </div>`
         }
+      </div>
+      <div class="flashcard-srs-row">
+        <button type="button" class="srs-btn srs-again" data-srs="again">😵 Quên</button>
+        <button type="button" class="srs-btn srs-hard" data-srs="hard">😓 Khó</button>
+        <button type="button" class="srs-btn srs-good" data-srs="good">🙂 Nhớ</button>
+        <button type="button" class="srs-btn srs-easy" data-srs="easy">😎 Dễ (+10 XP)</button>
       </div>
       <div class="flashcard-controls">
         <button type="button" id="fcPrevBtn" class="btn-toggle-key">← Trước</button>
@@ -1599,10 +1818,36 @@ document.addEventListener("DOMContentLoaded", async () => {
       flashcardFlipped = false;
       renderFlashcard();
     });
-    document.getElementById("fcMasteredBtn")?.addEventListener("click", async () => {
-      const next = deck.map((item, i) => (i === flashcardIdx ? { ...item, mastered: !item.mastered } : item));
+    const updateCardInStorage = async (patchFn) => {
+      const targetKey = getVocabItemKey(card);
+      let updatedOne = false;
+      const next = cachedVocabList.map((item) => {
+        if (!updatedOne && (item === card || getVocabItemKey(item) === targetKey)) {
+          updatedOne = true;
+          return patchFn(item);
+        }
+        return item;
+      });
       await chrome.storage.local.set({ savedVocab: next });
       cachedVocabList = next;
+    };
+    flashcardStage.querySelectorAll(".srs-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const grade = btn.dataset.srs || "good";
+        const srsPatch = computeNextSrsState(card, grade);
+        await updateCardInStorage((item) => ({ ...item, ...srsPatch }));
+        const xpGain = grade === "easy" ? 10 : grade === "good" ? 6 : 3;
+        await awardToadXp(xpGain);
+        triggerToadHop();
+        triggerMicroToast(`+${xpGain} XP • SRS đã lên lịch!`);
+        flashcardFlipped = false;
+        flashcardIdx = (flashcardIdx + 1) % deck.length;
+        renderFlashcard();
+      });
+    });
+    document.getElementById("fcMasteredBtn")?.addEventListener("click", async () => {
+      await updateCardInStorage((item) => ({ ...item, mastered: !item.mastered }));
+      if (!card.mastered) await awardToadXp(5);
       renderFlashcard();
     });
   }
@@ -1768,6 +2013,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       if ("selectionTranslate" in s && selectionTranslateInput) selectionTranslateInput.checked = s.selectionTranslate !== false;
       if ("hotkeysEnabled" in s && hotkeysEnabledInput) hotkeysEnabledInput.checked = s.hotkeysEnabled !== false;
       if ("autoCheckUpdates" in s && autoCheckUpdatesInput) autoCheckUpdatesInput.checked = s.autoCheckUpdates !== false;
+      if ("mobileFloatingDock" in s && mobileFloatingDockInput) mobileFloatingDockInput.checked = s.mobileFloatingDock !== false;
+      if ("toadStats" in s) renderToadStats(s.toadStats);
       if ("autoPersona" in s && autoPersonaInput) autoPersonaInput.checked = s.autoPersona !== false;
       if ("smartMergeCaptions" in s && smartMergeCaptionsInput) smartMergeCaptionsInput.checked = s.smartMergeCaptions !== false;
       if ("multiSpeakerSplit" in s && multiSpeakerSplitInput) multiSpeakerSplitInput.checked = s.multiSpeakerSplit !== false;
