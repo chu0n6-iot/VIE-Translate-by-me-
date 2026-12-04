@@ -172,6 +172,7 @@ Chạy hoàn toàn trên máy tính của bạn, không gửi dữ liệu ra ngo
 | `Alt + D` | Chuyển nhanh chế độ Song ngữ 2 dòng / 1 dòng |
 | `Alt + T` | Bật / Tắt dịch song ngữ toàn trang web |
 | `Alt + M` | Kích hoạt / Bật tắt dịch truyện tranh (Manga) trên mọi trang |
+| `Alt + X` | Khoanh vùng kéo chuột để chụp &amp; dịch thoại truyện (vượt DRM/blob/canvas) |
 | `Alt + S` | Quét &amp; dịch chữ trực tiếp trên khung hình video (Visual OCR) |
 | `Alt + L` | Bật / Tắt AI Nghe &amp; Dịch |
 | `Alt + ,` / `Alt + .` | Chỉnh độ lệch phụ đề `-0.5s` / `+0.5s` (giữ `Shift` để nhảy `1s`) |

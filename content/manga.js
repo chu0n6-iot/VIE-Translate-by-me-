@@ -144,6 +144,8 @@
     toolbar.className = "vie-manga-toolbar";
     toolbar.innerHTML = `
       <button type="button" data-action="scan" class="primary">⏳ Đang quét ngầm</button>
+      <button type="button" data-action="capture" title="Chụp & dịch toàn bộ khung hình đang xem (vượt lỗi blob/canvas/DRM)">📸 Chụp quét</button>
+      <button type="button" data-action="snip" title="Kéo chuột khoanh vùng bong bóng thoại để dịch nhanh (Alt+X)">✂️ Khoanh vùng</button>
       <button type="button" data-action="toggle" title="Bật/tắt nhanh lớp dịch để so sánh ảnh gốc">👁️ Gốc/Dịch</button>
       <button type="button" data-action="rescan">🔎 Dò sót</button>
       <button type="button" data-action="png">PNG</button>
@@ -154,6 +156,8 @@
     toolbar.addEventListener("click", (e) => {
       const action = e.target.closest("button")?.dataset.action;
       if (action === "scan") scanVisiblePages();
+      if (action === "capture") captureVisibleScreenAndScan();
+      if (action === "snip") startSnipSelection();
       if (action === "toggle") toggleTranslationVisibility();
       if (action === "rescan") rescanMissing();
       if (action === "png") exportPNG();
@@ -166,7 +170,7 @@
 
   function toggleTranslationVisibility() {
     state.showingTranslations = !state.showingTranslations;
-    const layers = document.querySelectorAll(".vie-manga-layer");
+    const layers = document.querySelectorAll(".vie-manga-layer, .vie-manga-capture-overlay");
     layers.forEach((layer) => {
       layer.style.display = state.showingTranslations ? "" : "none";
     });
@@ -1255,9 +1259,321 @@
       toolbar.querySelector('[data-action="scan"]').textContent =
         scannedCount ? `✅ ${scannedCount} vùng đã dịch` : "⚠️ Chưa dịch được vùng nào";
     }
-    if (!scannedCount && lastError) {
-      showMangaNotice(`⚠️ ${lastError}`);
+    if (!scannedCount) {
+      if (lastError) {
+        showMangaNotice(`⚠️ ${lastError} — Mẹo: Thử bấm [📸 Chụp quét] hoặc [✂️ Khoanh vùng]!`);
+      } else {
+        showMangaNotice("⚠️ Không tách được chữ từ ảnh DOM. Hãy bấm [📸 Chụp quét] hoặc [✂️ Khoanh vùng]!");
+      }
     }
+  }
+
+  async function renderCaptureOverlay(cropCanvas, rect, ocr, translations) {
+    if (!document.body) return;
+    const overlay = document.createElement("div");
+    overlay.className = "vie-manga-capture-overlay";
+    overlay.style.left = `${Math.round(rect.left + (window.scrollX || 0))}px`;
+    overlay.style.top = `${Math.round(rect.top + (window.scrollY || 0))}px`;
+    overlay.style.width = `${Math.round(rect.width)}px`;
+    overlay.style.height = `${Math.round(rect.height)}px`;
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "vie-manga-capture-close";
+    closeBtn.textContent = "✕";
+    closeBtn.title = "Đóng lớp dịch vùng này";
+    closeBtn.addEventListener("click", () => overlay.remove());
+    overlay.appendChild(closeBtn);
+
+    const regions = ocr?.regions || [];
+    const records = [];
+    regions.forEach((r, i) => {
+      const orig = String(r.text || "").trim();
+      const vi = String(translations[i]?.vi || translations[i] || r.translation || "").trim();
+      if (!vi) return;
+      records.push({
+        orig,
+        vi,
+        type: r.type || r.kind || "dialogue",
+        font: r.font || "normal",
+        bgTone: r.bgTone || "light",
+        shape: r.shape || "oval",
+        x: Math.max(0, Number(r.x) || 0),
+        y: Math.max(0, Number(r.y) || 0),
+        w: Math.max(8, Number(r.w) || 85),
+        h: Math.max(8, Number(r.h) || 70)
+      });
+    });
+
+    if (records.length) {
+      const analysisCtx = cropCanvas.getContext("2d");
+      const paintCanvas = document.createElement("canvas");
+      paintCanvas.className = "vie-manga-inpaint-canvas";
+      paintCanvas.width = cropCanvas.width;
+      paintCanvas.height = cropCanvas.height;
+      const ctx = paintCanvas.getContext("2d");
+
+      records.forEach((record) => {
+        const info = analyzeRegionPixels(analysisCtx, paintCanvas.width, paintCanvas.height, record);
+        const { x, y, w, h, bgColor, textColor, isTransparentSfx } = info;
+        if (w < 8 || h < 8) return;
+        ctx.save();
+        if (isTransparentSfx) {
+          ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+          drawRoundedMask(ctx, x, y, w, h, Math.min(14, Math.min(w, h) * 0.25));
+        } else {
+          ctx.fillStyle = `rgb(${bgColor.join(",")})`;
+          drawRoundedMask(ctx, x - 1, y - 1, w + 2, h + 2, Math.min(w, h) * 0.34);
+        }
+        ctx.fill();
+        ctx.restore();
+
+        const fontName = pickComicFont(record);
+        const padX = Math.max(6, Math.min(14, Math.round(w * 0.08)));
+        const padY = Math.max(4, Math.min(10, Math.round(h * 0.08)));
+        const availW = Math.max(12, w - padX * 2);
+        const availH = Math.max(12, h - padY * 2);
+        let fontSize = Math.max(10, Math.min(34, Math.round(Math.min(h * 0.22, w * 0.18))));
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const wrap = (sz) => {
+          const style = record.font === "italic" || record.type === "thought" ? "italic" : "normal";
+          const weight = record.font === "brush" || record.type === "sfx" ? 900 : 700;
+          ctx.font = `${style} ${weight} ${sz}px "${fontName}", "Segoe UI", Arial, sans-serif`;
+          const words = record.vi.split(/\s+/);
+          const out = [];
+          let cur = "";
+          words.forEach((wd) => {
+            const t = cur ? `${cur} ${wd}` : wd;
+            if (ctx.measureText(t).width <= availW) cur = t;
+            else { if (cur) out.push(cur); cur = wd; }
+          });
+          if (cur) out.push(cur);
+          return out;
+        };
+        let lines = wrap(fontSize);
+        while (fontSize > 10 && (lines.length * fontSize * 1.18 > availH || lines.some((l) => ctx.measureText(l).width > availW))) {
+          fontSize -= 1;
+          lines = wrap(fontSize);
+        }
+        const lh = fontSize * 1.16;
+        const sy = y + h / 2 - ((lines.length - 1) * lh) / 2;
+        lines.forEach((l, idx) => {
+          const ty = sy + idx * lh;
+          if (isTransparentSfx) {
+            ctx.lineWidth = Math.max(2, fontSize * 0.16);
+            ctx.strokeStyle = "#0f172a";
+            ctx.strokeText(l, x + w / 2, ty, availW);
+            ctx.fillStyle = "#fde047";
+            ctx.fillText(l, x + w / 2, ty, availW);
+          } else {
+            ctx.fillStyle = textColor;
+            ctx.fillText(l, x + w / 2, ty, availW);
+          }
+        });
+      });
+
+      overlay.appendChild(paintCanvas);
+      records.forEach((rec) => {
+        const box = document.createElement("div");
+        box.className = "vie-manga-region";
+        box.style.left = `${rec.x}%`;
+        box.style.top = `${rec.y}%`;
+        box.style.width = `${rec.w}%`;
+        box.style.height = `${rec.h}%`;
+        box.title = `Gốc: ${rec.orig}\nDịch: ${rec.vi}`;
+        const ta = document.createElement("textarea");
+        ta.value = rec.vi;
+        box.appendChild(ta);
+        overlay.appendChild(box);
+        state.regions.push({ ...rec, el: box });
+      });
+    }
+    document.body.appendChild(overlay);
+  }
+
+  async function captureVisibleScreenAndScan(cropRect = null) {
+    state.dismissed = false;
+    state.forceEnabled = true;
+    state.active = true;
+    state.showingTranslations = true;
+    const toolbar = ensureToolbar();
+    const scanBtn = toolbar?.querySelector('[data-action="scan"]');
+    const capBtn = toolbar?.querySelector('[data-action="capture"]');
+    if (capBtn) capBtn.textContent = "⏳ Đang chụp...";
+
+    const notice = document.getElementById("vie-manga-notice");
+    const prevOverlays = Array.from(document.querySelectorAll(".vie-manga-capture-overlay"));
+    if (!cropRect) {
+      prevOverlays.forEach((el) => el.remove());
+    }
+    if (toolbar) toolbar.style.visibility = "hidden";
+    if (notice) notice.style.display = "none";
+    await new Promise((r) => setTimeout(r, 70));
+
+    let shot = null;
+    try {
+      shot = await sendMessage({ type: "CAPTURE_VISIBLE_MANGA" });
+    } finally {
+      if (toolbar) toolbar.style.visibility = "";
+    }
+
+    if (!shot?.ok || !shot?.dataUrl) {
+      if (capBtn) capBtn.textContent = "📸 Chụp quét";
+      showMangaNotice(`⚠️ Không chụp được tab: ${shot?.error || "Hãy thử tải lại trang (F5)"}`);
+      return;
+    }
+
+    if (capBtn) capBtn.textContent = "⏳ Đang OCR...";
+    try {
+      const fullImg = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => reject(new Error("Không decode được ảnh chụp màn hình."));
+        im.src = shot.dataUrl;
+      });
+      const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || fullImg.naturalWidth);
+      const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || fullImg.naturalHeight);
+      const rect = cropRect || { left: 0, top: 0, width: vw, height: vh };
+      const sxRatio = fullImg.naturalWidth / vw;
+      const syRatio = fullImg.naturalHeight / vh;
+
+      const cropCanvas = document.createElement("canvas");
+      cropCanvas.width = Math.max(32, Math.round(rect.width * sxRatio));
+      cropCanvas.height = Math.max(32, Math.round(rect.height * syRatio));
+      cropCanvas.getContext("2d").drawImage(
+        fullImg,
+        Math.max(0, Math.round(rect.left * sxRatio)),
+        Math.max(0, Math.round(rect.top * syRatio)),
+        cropCanvas.width,
+        cropCanvas.height,
+        0,
+        0,
+        cropCanvas.width,
+        cropCanvas.height
+      );
+
+      const croppedDataUrl = cropCanvas.toDataURL("image/jpeg", 0.92);
+      const imageBase64 = croppedDataUrl.replace(/^data:[^;]+;base64,/, "");
+
+      let ocr = await sendMessage({
+        type: "SCAN_MANGA_PAGE",
+        imageBase64,
+        mimeType: "image/jpeg",
+        previousLines: state.previousLines.slice(-5)
+      });
+
+      if (ocr?.ok && (!Array.isArray(ocr.regions) || !ocr.regions.length) && cropRect) {
+        const textFallback = await sendMessage({
+          type: "SCAN_SCREEN_TEXT",
+          imageBase64,
+          mimeType: "image/jpeg",
+          videoTitle: document.title
+        });
+        if (textFallback?.hasText && (textFallback.vi || textFallback.orig)) {
+          ocr = {
+            ok: true,
+            regions: [{
+              x: 4,
+              y: 4,
+              w: 92,
+              h: 92,
+              text: textFallback.orig || textFallback.vi,
+              translation: textFallback.vi || textFallback.orig,
+              type: "dialogue",
+              bgTone: "light",
+              confidence: 0.9
+            }]
+          };
+        }
+      }
+
+      if (!ocr?.ok) {
+        if (capBtn) capBtn.textContent = "📸 Chụp quét";
+        showMangaNotice(`⚠️ ${ocr?.message || ocr?.error || "Không OCR được ảnh chụp."}`);
+        return;
+      }
+
+      const regions = deduplicateAndSortRegions(ocr.regions || [], ocr.readingOrder || "ltr");
+      if (!regions.length) {
+        if (capBtn) capBtn.textContent = "📸 Chụp quét";
+        showMangaNotice(`⚠️ AI (${ocr.modelUsed || "Vision"}) không thấy chữ thoại nào trong vùng chụp. Thử bấm ✂️ Khoanh vùng sát vào bong bóng thoại!`);
+        return;
+      }
+
+      ocr.regions = regions;
+      ocr.imageBase64 = imageBase64;
+      ocr.mimeType = "image/jpeg";
+      const translations = await translateMangaOcr(ocr);
+      await renderCaptureOverlay(cropCanvas, rect, ocr, translations);
+      if (scanBtn) scanBtn.textContent = `✅ ${regions.length} vùng đã dịch`;
+      if (capBtn) capBtn.textContent = "📸 Chụp quét";
+      showMangaNotice(`✅ Đã quét & dịch ${regions.length} vùng thoại (${ocr.modelUsed || "Vision AI"})!`, 3500);
+    } catch (err) {
+      if (capBtn) capBtn.textContent = "📸 Chụp quét";
+      showMangaNotice(`⚠️ ${err?.message || "Lỗi xử lý ảnh chụp."}`);
+    }
+  }
+
+  function startSnipSelection() {
+    state.dismissed = false;
+    state.forceEnabled = true;
+    ensureToolbar();
+    document.querySelectorAll(".vie-manga-snip-backdrop").forEach((el) => el.remove());
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "vie-manga-snip-backdrop";
+    backdrop.innerHTML = `<div class="vie-manga-snip-hint">✂️ Kéo chuột khoanh quanh bong bóng thoại cần dịch • Nhấn Esc để hủy</div><div class="vie-manga-snip-box" style="display:none;"></div>`;
+    document.body.appendChild(backdrop);
+
+    const box = backdrop.querySelector(".vie-manga-snip-box");
+    let sx = 0, sy = 0, dragging = false;
+
+    const cleanup = () => {
+      window.removeEventListener("keydown", onKey);
+      backdrop.remove();
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") cleanup();
+    };
+    window.addEventListener("keydown", onKey);
+
+    backdrop.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      sx = e.clientX;
+      sy = e.clientY;
+      box.style.display = "block";
+      box.style.left = `${sx}px`;
+      box.style.top = `${sy}px`;
+      box.style.width = "0px";
+      box.style.height = "0px";
+      backdrop.setPointerCapture(e.pointerId);
+    });
+
+    backdrop.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const left = Math.min(sx, e.clientX);
+      const top = Math.min(sy, e.clientY);
+      const width = Math.abs(e.clientX - sx);
+      const height = Math.abs(e.clientY - sy);
+      box.style.left = `${left}px`;
+      box.style.top = `${top}px`;
+      box.style.width = `${width}px`;
+      box.style.height = `${height}px`;
+    });
+
+    backdrop.addEventListener("pointerup", (e) => {
+      if (!dragging) return;
+      dragging = false;
+      const left = Math.min(sx, e.clientX);
+      const top = Math.min(sy, e.clientY);
+      const width = Math.abs(e.clientX - sx);
+      const height = Math.abs(e.clientY - sy);
+      cleanup();
+      if (width >= 18 && height >= 18) {
+        captureVisibleScreenAndScan({ left, top, width, height });
+      }
+    });
   }
 
   async function preflightAllContent() {
@@ -1312,7 +1628,7 @@
   }
 
   function clearRegions() {
-    document.querySelectorAll(".vie-manga-region, .vie-manga-inpaint-canvas").forEach((el) => el.remove());
+    document.querySelectorAll(".vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay").forEach((el) => el.remove());
     hideTextTranslations();
     state.regions = [];
     state.scannedImages.clear();
@@ -1325,7 +1641,7 @@
     state.dismissed = true;
     state.forceEnabled = false;
     clearRegions();
-    document.querySelectorAll("#vie-manga-toolbar, .vie-manga-region, .vie-manga-inpaint-canvas").forEach((el) => el.remove());
+    document.querySelectorAll("#vie-manga-toolbar, #vie-manga-notice, .vie-manga-snip-backdrop, .vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay").forEach((el) => el.remove());
     document.querySelectorAll("img[data-vie-translated='1']").forEach((img) => {
       img.style.visibility = "";
       delete img.dataset.vieTranslated;
@@ -1432,6 +1748,16 @@
           }
           return false;
         }
+        if (msg?.type === "START_MANGA_SNIP") {
+          startSnipSelection();
+          sendResponse({ ok: true });
+          return false;
+        }
+        if (msg?.type === "CAPTURE_MANGA_SCREEN") {
+          captureVisibleScreenAndScan();
+          sendResponse({ ok: true });
+          return false;
+        }
       });
     }
 
@@ -1439,6 +1765,8 @@
       init,
       forceActivate,
       scanVisiblePages,
+      captureVisibleScreenAndScan,
+      startSnipSelection,
       preflightAllContent,
       toggleTranslationVisibility,
       clearRegions,

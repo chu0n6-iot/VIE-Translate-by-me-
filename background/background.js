@@ -1098,6 +1098,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "CAPTURE_VISIBLE_MANGA") {
+    (async () => {
+      if (!chrome.tabs?.captureVisibleTab) {
+        throw new Error("Trình duyệt không hỗ trợ chụp màn hình tab.");
+      }
+      const winId = typeof sender?.tab?.windowId === "number" ? sender.tab.windowId : null;
+      const dataUrl = await new Promise((resolve, reject) => {
+        chrome.tabs.captureVisibleTab(winId, { format: "jpeg", quality: 92 }, (url) => {
+          if (chrome.runtime.lastError || !url) {
+            reject(new Error(chrome.runtime.lastError?.message || "Không thể chụp màn hình tab hiện tại."));
+          } else {
+            resolve(url);
+          }
+        });
+      });
+      return {
+        ok: true,
+        dataUrl,
+        imageBase64: String(dataUrl).replace(/^data:[^;]+;base64,/, ""),
+        mimeType: "image/jpeg"
+      };
+    })()
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err.message || "Lỗi chụp màn hình" }));
+    return true;
+  }
+
   if (msg.type === "FETCH_MANGA_IMAGE") {
     (async () => {
       const url = String(msg.url || "");
@@ -1143,6 +1170,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               regions,
               previousLines,
               apiKey,
+              preferredModel: s.model || "auto",
               targetLang,
               translationStyle: s.translationStyle || "natural",
               pronounStyle: s.pronounStyle || "auto",
@@ -1270,6 +1298,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               imageBase64: msg.imageBase64,
               mimeType: msg.mimeType || "image/jpeg",
               apiKey,
+              preferredModel: s.model || "auto",
               targetLang,
               previousLines,
               glossary,
@@ -1646,6 +1675,11 @@ chrome.runtime.onInstalled.addListener(() => {
     title: "📚 Quét & dịch truyện tranh / Manga (VIE-Translate)",
     contexts: ["page", "image"]
   });
+  chrome.contextMenus.create({
+    id: "vie_translate_manga_snip",
+    title: "✂️ Khoanh vùng dịch thoại truyện (Alt+X)",
+    contexts: ["page", "image"]
+  });
   self.VieUpdater?.checkForUpdates?.({ force: true, verifyLocalSync: true })?.catch(() => {});
 });
 
@@ -1662,6 +1696,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   } else if (info.menuItemId === "vie_translate_manga" && tab?.id) {
     chrome.tabs.sendMessage(tab.id, {
       type: "TOGGLE_MANGA_TRANSLATE"
+    }, () => void chrome.runtime.lastError);
+  } else if (info.menuItemId === "vie_translate_manga_snip" && tab?.id) {
+    chrome.tabs.sendMessage(tab.id, {
+      type: "START_MANGA_SNIP"
     }, () => void chrome.runtime.lastError);
   }
 });

@@ -75,6 +75,7 @@
     let score = 100;
     // Ưu tiên cao nhất các model flash-lite có quota 1500 RPD (tránh các model bị Google giới hạn 20 RPD)
     if (m.includes("2.5-flash-lite")) score += 2600;
+    else if (m.includes("3.1-flash-lite") || m.includes("3.1-flash")) score += 2580;
     else if (m.includes("3-flash") || m.includes("3.0-flash")) score += 2550;
     else if (m.includes("2.0-flash-lite")) score += 2400;
     else if (m.includes("flash-lite-latest")) score += 2300;
@@ -136,9 +137,11 @@
     let endpoints;
     if (cleanKey.startsWith("AIza")) {
       endpoints = [developerEp];
+    } else if (cleanKey.startsWith("AQ.")) {
+      endpoints = [vertexEp];
     } else if (workingEndpointByKey.get(cleanKey) === "developer") {
       endpoints = [developerEp, vertexEp];
-    } else if (workingEndpointByKey.get(cleanKey) === "vertex" || cleanKey.startsWith("AQ.")) {
+    } else if (workingEndpointByKey.get(cleanKey) === "vertex") {
       endpoints = [vertexEp, developerEp];
     } else {
       endpoints = [developerEp, vertexEp];
@@ -566,7 +569,21 @@ Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
     return cfg;
   }
 
-  async function translateMangaRegions({ imageBase64, mimeType = "image/jpeg", regions = [], previousLines = [], apiKey, targetLang = "vi", translationStyle = "natural", pronounStyle = "auto", glossary = [] }) {
+  function orderGeminiCandidates(candidates, apiKey, preferredModel = "auto") {
+    const ordered = [];
+    const sticky = lastWorkingModelByKey.get(apiKey);
+    if (preferredModel && preferredModel !== "auto" && candidates.includes(preferredModel)) {
+      ordered.push(preferredModel);
+    } else if (sticky && candidates.includes(sticky) && !isModelInCooldown(apiKey, sticky)) {
+      ordered.push(sticky);
+    }
+    for (const m of candidates) {
+      if (!ordered.includes(m)) ordered.push(m);
+    }
+    return ordered;
+  }
+
+  async function translateMangaRegions({ imageBase64, mimeType = "image/jpeg", regions = [], previousLines = [], apiKey, preferredModel = "auto", targetLang = "vi", translationStyle = "natural", pronounStyle = "auto", glossary = [] }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const regionInput = regions.map((r, i) => ({
       index: i,
@@ -600,8 +617,9 @@ ${JSON.stringify(regionInput)}
 
 Trả về DUY NHẤT JSON hợp lệ (không markdown):
 {"regions":[{"index":0,"text":"bản dịch tự nhiên ngắn gọn","type":"dialogue|thought|sfx|narration","font":"normal|italic|bold|brush"}]}`;
-    const candidates = await discoverGeminiModels(apiKey);
-    for (const m of candidates) {
+    const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
+    let lastErr = null;
+    for (const m of candidates.slice(0, 5)) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
         const body = {
@@ -611,21 +629,23 @@ Trả về DUY NHẤT JSON hợp lệ (không markdown):
           ] }],
           generationConfig: buildMangaGenerationConfig(m, 0.15, 4096)
         };
-        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 25000 });
+        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 22000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
         if (!parsed || !Array.isArray(parsed.regions)) throw new Error("Manga translation JSON invalid.");
+        lastWorkingModelByKey.set(apiKey, m);
         return { ok: true, regions: parsed.regions, modelUsed: m };
       } catch (err) {
+        lastErr = err;
         if (err?.status === 401 || err?.status === 403) break;
         markModelCooldown(apiKey, m, /quota|429/i.test(err.message || "") ? 3600000 : 120000);
       }
     }
-    throw new Error("Không thể dịch manga bằng Gemini.");
+    throw lastErr || new Error("Không thể dịch manga bằng Gemini.");
   }
 
-  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto" }) {
+  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const glossaryHint = Array.isArray(glossary) && glossary.length
       ? `\nMandatory glossary:\n${glossary.filter((g) => g && g.enabled !== false && g.src && g.target).slice(0, 20).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
@@ -643,8 +663,9 @@ CRITICAL DETECTION & TRANSLATION RULES:
 3. Read vertical Japanese/Chinese columns from right to left accurately; ignore tiny furigana, watermarks, page numbers, and pure decorative art.
 4. Set "bgTone" to "dark" for white-on-black/inverted bubbles, "light" for standard black-on-white bubbles, and "transparent" for floating SFX over artwork.
 5. For "translation", produce natural, expressive, concise ${targetLang} comic dialogue matching visual character expressions (style=${translationStyle}, pronoun=${pronounStyle}).${prevHint}${glossaryHint}`;
-    const candidates = await discoverGeminiModels(apiKey);
-    for (const m of candidates) {
+    const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
+    let lastErr = null;
+    for (const m of candidates.slice(0, 5)) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
         const body = {
@@ -654,11 +675,12 @@ CRITICAL DETECTION & TRANSLATION RULES:
           ] }],
           generationConfig: buildMangaGenerationConfig(m, 0.05, 4096)
         };
-        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 24000 });
+        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 20000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
         if (!parsed || !Array.isArray(parsed.regions)) throw new Error("OCR JSON không hợp lệ.");
+        lastWorkingModelByKey.set(apiKey, m);
         return {
           ok: true,
           ...parsed,
@@ -667,12 +689,13 @@ CRITICAL DETECTION & TRANSLATION RULES:
           modelUsed: m
         };
       } catch (err) {
+        lastErr = err;
         if (err?.status === 401 || err?.status === 403) break;
         const isQuota = err.isQuotaExceeded || err.status === 429 || /quota|resource_exhausted|429/i.test(err.message || "");
         markModelCooldown(apiKey, m, isQuota ? 3600000 : 120000);
       }
     }
-    throw new Error("Không thể OCR trang truyện lúc này.");
+    throw lastErr || new Error("Không thể OCR trang truyện lúc này.");
   }
 
   async function scanAndTranslateVisualText({ imageBase64, mimeType = "image/jpeg", apiKey, videoTitle = "", targetLang = "vi" }) {

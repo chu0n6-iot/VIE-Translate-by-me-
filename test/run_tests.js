@@ -2838,6 +2838,13 @@ console.log("4️⃣2️⃣ Kiểm tra phát hiện bong bóng thoại (Canvas C
   assert.ok(groqSrc.includes("scanMangaPageWithGroq"), "api/groq.js phải hỗ trợ scanMangaPageWithGroq Vision!");
   assert.ok(mangaSrc.includes("window.top !== window.self"), "manga.js không được tạo toolbar trùng trong iframe!");
   assert.ok(mangaSrc.includes("showMangaNotice") && mangaSrc.includes("needsScan"), "manga.js phải báo lỗi cụ thể qua showMangaNotice và quét lại ảnh mới khi cuộn trang!");
+  assert.ok(mangaSrc.includes("captureVisibleScreenAndScan") && mangaSrc.includes("startSnipSelection"), "manga.js phải hỗ trợ Chụp quét màn hình và Khoanh vùng dịch thoại!");
+  const bgSrc = fs.readFileSync(path.join(ROOT_DIR, "background/background.js"), "utf8");
+  assert.ok(bgSrc.includes("CAPTURE_VISIBLE_MANGA") && bgSrc.includes("captureVisibleTab"), "background.js phải hỗ trợ CAPTURE_VISIBLE_MANGA!");
+  const contentSrc = fs.readFileSync(path.join(ROOT_DIR, "content/content.js"), "utf8");
+  assert.ok(contentSrc.includes('k === "x"') && contentSrc.includes("startSnipSelection"), "content.js phải hỗ trợ Alt+X để khoanh vùng dịch!");
+  const gemSrc = fs.readFileSync(path.join(ROOT_DIR, "api/gemini.js"), "utf8");
+  assert.ok(gemSrc.includes("3.1-flash-lite") && gemSrc.includes("orderGeminiCandidates"), "gemini.js phải ưu tiên gemini-3.1-flash-lite & sticky model khi quét manga!");
 
   console.log("   ✅ Đã kiểm tra phát hiện bong bóng thoại, khử IoU, RTL/LTR & đánh giá chất lượng chuẩn 100%!\n");
 })();
