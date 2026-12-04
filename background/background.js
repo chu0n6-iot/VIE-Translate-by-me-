@@ -1158,9 +1158,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const regions = Array.isArray(msg.regions) ? msg.regions : [];
       if (!regions.length) return { ok: true, regions: [] };
 
-      const geminiKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "").filter(
-        (k) => self.VieStorage.detectProviderFromKey(k) === "gemini" && (keyCooldown.get(k) || 0) <= Date.now()
+      const allGeminiKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "").filter(
+        (k) => self.VieStorage.detectProviderFromKey(k) === "gemini"
       );
+      const activeGeminiKeys = allGeminiKeys.filter((k) => (keyCooldown.get(k) || 0) <= Date.now());
+      const geminiKeys = activeGeminiKeys.length ? activeGeminiKeys : allGeminiKeys;
+      const preferredGeminiModel = (s.model && s.model !== "auto") ? s.model : (s.detectedModel || "auto");
       if (geminiKeys.length > 0 && msg.imageBase64) {
         for (const apiKey of geminiKeys) {
           try {
@@ -1170,7 +1173,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               regions,
               previousLines,
               apiKey,
-              preferredModel: s.model || "auto",
+              preferredModel: preferredGeminiModel,
               targetLang,
               translationStyle: s.translationStyle || "natural",
               pronounStyle: s.pronounStyle || "auto",
@@ -1283,12 +1286,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const targetLang = s.targetLang || "vi";
       const previousLines = Array.isArray(msg.previousLines) ? msg.previousLines : [];
       const glossary = Array.isArray(s.customGlossary) ? s.customGlossary : [];
-      const geminiKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "").filter(
-        (k) => self.VieStorage.detectProviderFromKey(k) === "gemini" && (keyCooldown.get(k) || 0) <= Date.now()
+      const allGeminiKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "").filter(
+        (k) => self.VieStorage.detectProviderFromKey(k) === "gemini"
       );
-      const groqKeys = buildKeyPool(s, s.groqApiKey || s.apiKey || "").filter(
-        (k) => self.VieStorage.detectProviderFromKey(k) === "groq" && (keyCooldown.get(k) || 0) <= Date.now()
+      const activeGeminiKeys = allGeminiKeys.filter((k) => (keyCooldown.get(k) || 0) <= Date.now());
+      const geminiKeys = activeGeminiKeys.length ? activeGeminiKeys : allGeminiKeys;
+      const preferredGeminiModel = (s.model && s.model !== "auto") ? s.model : (s.detectedModel || "auto");
+      const allGroqKeys = buildKeyPool(s, s.groqApiKey || s.apiKey || "").filter(
+        (k) => self.VieStorage.detectProviderFromKey(k) === "groq"
       );
+      const activeGroqKeys = allGroqKeys.filter((k) => (keyCooldown.get(k) || 0) <= Date.now());
+      const groqKeys = activeGroqKeys.length ? activeGroqKeys : allGroqKeys;
       let lastErrMsg = "";
       let sawQuotaErr = false;
       const tryGemini = async () => {
@@ -1298,7 +1306,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               imageBase64: msg.imageBase64,
               mimeType: msg.mimeType || "image/jpeg",
               apiKey,
-              preferredModel: s.model || "auto",
+              preferredModel: preferredGeminiModel,
               targetLang,
               previousLines,
               glossary,

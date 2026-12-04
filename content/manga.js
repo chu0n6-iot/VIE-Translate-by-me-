@@ -185,15 +185,19 @@
   }
 
   function drawImageToDataUrl(img) {
+    const rawW = img.naturalWidth || img.width;
+    const rawH = img.naturalHeight || img.height;
+    if (!rawW || !rawH) return null;
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
     const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth || img.width;
-    canvas.height = img.naturalHeight || img.height;
-    if (!canvas.width || !canvas.height) return null;
+    canvas.width = Math.max(1, Math.round(rawW * scale));
+    canvas.height = Math.max(1, Math.round(rawH * scale));
     const ctx = canvas.getContext("2d");
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     // Probe 1px to ensure canvas is not tainted by CORS
     ctx.getImageData(0, 0, 1, 1);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
     return {
       ok: true,
       imageBase64: dataUrl.replace(/^data:[^;]+;base64,/, ""),
@@ -1172,7 +1176,7 @@
     state.textShowing = false;
   }
 
-  function showMangaNotice(message, durationMs = 7000) {
+  function showMangaNotice(message, durationMs = 12000) {
     if (!document.body || !message) return;
     let notice = document.getElementById("vie-manga-notice");
     if (!notice) {
@@ -1198,9 +1202,10 @@
     return (r.width >= 220 && r.height >= 200) || ((img.naturalWidth || 0) >= 400 && (img.naturalHeight || 0) >= 350);
   }
 
-  function needsScan(img) {
+  function needsScan(img, retryEmpty = false) {
     const cached = state.cachedOcr.get(img);
     if (!cached) return true;
+    if (retryEmpty && (!Array.isArray(cached.regions) || !cached.regions.length)) return true;
     const curSrc = getImageSrc(img);
     if (curSrc && cached._src && cached._src !== curSrc) return true;
     return false;
@@ -1220,12 +1225,12 @@
     if (!images.length) {
       const toolbar = ensureToolbar();
       if (toolbar) toolbar.querySelector('[data-action="scan"]').textContent = "⚠️ Chưa thấy trang";
-      showMangaNotice("⚠️ Chưa thấy ảnh truyện đang hiển thị. Hãy cuộn tới trang truyện rồi bấm Quét lại.");
+      showMangaNotice("⚠️ Chưa thấy ảnh truyện đang hiển thị. Hãy cuộn tới trang truyện hoặc bấm [📸 Chụp quét] / [✂️ Khoanh vùng]!");
       console.warn("[VIE Manga] Không tìm thấy ảnh/canvas truyện đang hiển thị.");
       return;
     }
     const toolbar = ensureToolbar();
-    const pending = images.filter(needsScan);
+    const pending = images.filter((img) => needsScan(img, true));
     if (pending.length) {
       if (toolbar) toolbar.querySelector('[data-action="scan"]').textContent = "⏳ Đang quét";
     }
