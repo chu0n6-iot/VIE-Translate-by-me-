@@ -241,6 +241,17 @@ async function resolveSecondaryTranslation(cleanText, secondaryLang, targetLang)
 const keyCooldown = new Map();
 const KEY_COOLDOWN_MS = 15 * 60 * 1000;
 
+const BILLING_REQUIRED_HELP =
+  "🔑 Key Vertex AI (AQ....) thuộc Google Cloud Project chưa bật Billing (hoặc hết hạn dùng thử). Hãy lấy Key MIỄN PHÍ không cần thẻ tại aistudio.google.com/apikey (dạng AIza...) hoặc thêm Key Groq/OpenRouter miễn phí trong Popup!";
+
+function isBillingError(err) {
+  return !!(
+    err &&
+    (err.isBillingRequired ||
+      /requires billing|billing to be enabled|BILLING_DISABLED/i.test(err.message || ""))
+  );
+}
+
 function isQuotaError(err) {
   return !!(err && (err.isQuotaExceeded || err.status === 429 ||
     /quota|resource_exhausted|rate_limit|exceeded your current quota|429/i.test(err.message || "")));
@@ -293,7 +304,7 @@ async function withKeyPool(settings, rawKey, fn) {
       return await fn(key, getKeyProvider(key, settings));
     } catch (err) {
       lastErr = err;
-      if (isQuotaError(err)) {
+      if (isQuotaError(err) || isBillingError(err)) {
         quotaHits++;
         keyCooldown.set(key, Date.now() + KEY_COOLDOWN_MS);
       }
@@ -944,6 +955,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         });
         return { ok: true, provider: "gemini", modelUsed: res.modelUsed, availableModels: models, sample: res.vi };
       } catch (err) {
+        if (isBillingError(err)) {
+          return {
+            ok: false,
+            isBillingRequired: true,
+            error: BILLING_REQUIRED_HELP
+          };
+        }
         const errMsg = err?.message || "";
         const isQuota = /quota|resource_exhausted|rate_limit|exceeded your current quota|429/i.test(errMsg);
         if (isQuota) {
@@ -1289,9 +1307,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const targetLang = s.targetLang || "vi";
       const previousLines = Array.isArray(msg.previousLines) ? msg.previousLines : [];
       const glossary = Array.isArray(s.customGlossary) ? s.customGlossary : [];
-      const allGeminiKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "").filter(
-        (k) => self.VieStorage.detectProviderFromKey(k) === "gemini"
-      );
+      const allGeminiKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "")
+        .filter((k) => self.VieStorage.detectProviderFromKey(k) === "gemini")
+        .sort((a, b) => (a.startsWith("AIza") ? 0 : 1) - (b.startsWith("AIza") ? 0 : 1));
       const activeGeminiKeys = allGeminiKeys.filter((k) => (keyCooldown.get(k) || 0) <= Date.now());
       const geminiKeys = activeGeminiKeys.length ? activeGeminiKeys : allGeminiKeys;
       const preferredGeminiModel = (s.model && s.model !== "auto") ? s.model : (s.detectedModel || "auto");
@@ -1302,6 +1320,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const groqKeys = activeGroqKeys.length ? activeGroqKeys : allGroqKeys;
       let lastErrMsg = "";
       let sawQuotaErr = false;
+      let sawBillingErr = false;
       const tryGemini = async () => {
         for (const apiKey of geminiKeys) {
           try {
@@ -1322,7 +1341,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             return res;
           } catch (err) {
             lastErrMsg = err?.message || lastErrMsg;
-            if (isQuotaError(err)) {
+            if (isBillingError(err)) {
+              sawBillingErr = true;
+              keyCooldown.set(apiKey, Date.now() + KEY_COOLDOWN_MS);
+            } else if (isQuotaError(err)) {
               sawQuotaErr = true;
               keyCooldown.set(apiKey, Date.now() + KEY_COOLDOWN_MS);
             }
@@ -1425,6 +1447,14 @@ Return ONLY valid JSON:
         if (res) return res;
       }
 
+      if (sawBillingErr) {
+        return {
+          ok: false,
+          error: "BILLING_REQUIRED",
+          message: BILLING_REQUIRED_HELP
+        };
+      }
+
       if (sawQuotaErr) {
         return {
           ok: false,
@@ -1461,7 +1491,7 @@ Return ONLY valid JSON:
               targetLang: s.targetLang || "vi"
             });
           } catch (err) {
-            if (isQuotaError(err)) keyCooldown.set(apiKey, Date.now() + KEY_COOLDOWN_MS);
+            if (isQuotaError(err) || isBillingError(err)) keyCooldown.set(apiKey, Date.now() + KEY_COOLDOWN_MS);
           }
         }
       }

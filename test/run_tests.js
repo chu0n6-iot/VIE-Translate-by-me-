@@ -2913,6 +2913,213 @@ console.log("4️⃣6️⃣ Kiểm tra Chat Card, Touch Selection, Flashcard SRS
   console.log("   ✅ Đã kiểm tra xong Chat Card, Touch Selection, SRS & Toad XP!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 46 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 47. Test Gemini AQ. 403 Billing-Required Endpoint/Model Failover & Background Handling ---
+console.log("4️⃣7️⃣ Kiểm tra xử lý lỗi 403 Billing Required (AQ. Vertex fallback, ưu tiên AIza & cooldown model)...");
+await (async () => {
+  const calls = [];
+  const mockFetch = async (url, opts) => {
+    calls.push({ url, opts });
+    if (url.includes("/v1beta/models?")) {
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: {
+          models: [
+            { name: "models/gemini-2.5-flash-lite" },
+            { name: "models/gemini-2.0-flash" }
+          ]
+        }
+      });
+    }
+    if (url.includes("key=AQ.BillingVertexOnly")) {
+      if (url.includes("aiplatform.googleapis.com")) {
+        return makeMockResponse({
+          ok: false,
+          status: 403,
+          jsonData: { error: { message: "This API method requires billing to be enabled. Please enable billing on project #769509782002" } }
+        });
+      }
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: {
+          candidates: [{ content: { parts: [{ text: JSON.stringify({ language: "en", readingOrder: "ltr", regions: [{ x: 10, y: 10, w: 30, h: 20, text: "Hello", translation: "Chào" }] }) }] } }]
+        }
+      });
+    }
+    if (url.includes("key=AIzaModel403Fallback")) {
+      if (url.includes("gemini-2.5-flash-lite")) {
+        return makeMockResponse({
+          ok: false,
+          status: 403,
+          jsonData: { error: { message: "This API method requires billing to be enabled." } }
+        });
+      }
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: {
+          candidates: [{ content: { parts: [{ text: JSON.stringify({ language: "en", readingOrder: "ltr", regions: [{ x: 5, y: 5, w: 40, h: 20, text: "Test", translation: "Thử" }] }) }] } }]
+        }
+      });
+    }
+    if (url.includes("key=AQ.AlwaysBilling")) {
+      return makeMockResponse({
+        ok: false,
+        status: 403,
+        jsonData: { error: { message: "This API method requires billing to be enabled on project #769509782002" } }
+      });
+    }
+    if (url.includes("key=AIzaBad401")) {
+      return makeMockResponse({
+        ok: false,
+        status: 401,
+        jsonData: { error: { message: "API key not valid. Please pass a valid API key." } }
+      });
+    }
+    return makeMockResponse({
+      ok: true,
+      status: 200,
+      jsonData: {
+        candidates: [{ content: { parts: [{ text: JSON.stringify({ language: "en", readingOrder: "ltr", regions: [{ x: 1, y: 1, w: 50, h: 25, text: "Fallback", translation: "Dự phòng" }] }) }] } }]
+      }
+    });
+  };
+
+  const ctx = createSandbox({ fetch: mockFetch });
+  loadModule(ctx, "utils/storage.js");
+  loadModule(ctx, "api/gemini.js");
+
+  // 47A: AQ. key falls back from aiplatform (403 billing) to generativelanguage and succeeds
+  const aqRes = await ctx.VieGemini.scanMangaPage({
+    imageBase64: "AAAA",
+    apiKey: "AQ.BillingVertexOnly",
+    targetLang: "vi"
+  });
+  assert.strictEqual(aqRes.ok, true, "Key AQ. gặp 403 billing ở Vertex phải thử tiếp AI Studio endpoint!");
+  assert.ok(calls.some((c) => c.url.includes("aiplatform.googleapis.com") && c.url.includes("AQ.BillingVertexOnly")));
+  assert.ok(calls.some((c) => c.url.includes("generativelanguage.googleapis.com") && c.url.includes("AQ.BillingVertexOnly")));
+
+  // 47B: scanMangaPage retries remaining models when first model hits 403 billing, and breaks on 401 invalid key
+  calls.length = 0;
+  const fallbackModelRes = await ctx.VieGemini.scanMangaPage({
+    imageBase64: "AAAA",
+    apiKey: "AIzaModel403Fallback",
+    targetLang: "vi"
+  });
+  assert.strictEqual(fallbackModelRes.modelUsed, "gemini-2.0-flash", "Phải chuyển sang model thứ 2 khi model đầu gặp 403 billing!");
+
+  calls.length = 0;
+  let caught401 = null;
+  try {
+    await ctx.VieGemini.scanMangaPage({ imageBase64: "AAAA", apiKey: "AIzaBad401", targetLang: "vi" });
+  } catch (e) {
+    caught401 = e;
+  }
+  assert.strictEqual(caught401?.status, 401);
+  assert.strictEqual(calls.filter((c) => c.url.includes(":generateContent")).length, 1, "HTTP 401 ở scanMangaPage phải dừng ngay sau 1 lần gọi!");
+
+  // 47C: orderGeminiCandidates keeps preferredModel 'gemini-3.1-flash-lite-preview' first even when discovery misses it
+  const ordered = ctx.VieGemini.orderGeminiCandidates(["gemini-2.5-flash-lite", "gemini-2.0-flash"], "AIzaOrder", "gemini-3.1-flash-lite-preview");
+  assert.strictEqual(ordered[0], "gemini-3.1-flash-lite-preview", "orderGeminiCandidates phải giữ preferredModel hợp lệ lên đầu!");
+
+  // 47D: background.js prioritizes AIza ahead of AQ. and returns clean BILLING_REQUIRED message
+  const msgHandlers = [];
+  const bgCtx = createSandbox({
+    fetch: mockFetch,
+    importScripts: () => {},
+    chrome: {
+      storage: {
+        local: {
+          get: async () => ({
+            provider: "gemini",
+            apiKey: "AQ.AlwaysBilling",
+            backupKeys: "AIzaGoodBackupKeyForTest",
+            targetLang: "vi",
+            model: "auto"
+          }),
+          set: async () => {}
+        },
+        onChanged: { addListener: () => {} }
+      },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      runtime: {
+        onMessage: { addListener: (fn) => msgHandlers.push(fn) },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        getManifest: () => ({ version: "2.0.0" })
+      },
+      tabs: { query: () => {}, sendMessage: () => {} },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } }
+    }
+  });
+  loadModule(bgCtx, "utils/storage.js");
+  loadModule(bgCtx, "api/gtx.js");
+  loadModule(bgCtx, "api/gemini.js");
+  loadModule(bgCtx, "api/groq.js");
+  loadModule(bgCtx, "api/openai.js");
+  loadModule(bgCtx, "api/ollama.js");
+  loadModule(bgCtx, "api/lyrics.js");
+  loadModule(bgCtx, "api/updater.js");
+  loadModule(bgCtx, "api/whisper.js");
+  loadModule(bgCtx, "background/background.js");
+
+  const handler = msgHandlers[msgHandlers.length - 1];
+  const scanWithBackup = await new Promise((resolve) => {
+    handler({ type: "SCAN_MANGA_PAGE", imageBase64: "AAAA", mimeType: "image/jpeg" }, {}, resolve);
+  });
+  assert.strictEqual(scanWithBackup.ok, true, "Khi có backup AIza..., SCAN_MANGA_PAGE phải ưu tiên dùng AIza trước AQ. và dịch thành công!");
+
+  const billingOnlyCtx = createSandbox({
+    fetch: mockFetch,
+    importScripts: () => {},
+    chrome: {
+      storage: {
+        local: {
+          get: async () => ({
+            provider: "gemini",
+            apiKey: "AQ.AlwaysBilling",
+            backupKeys: "",
+            targetLang: "vi",
+            model: "auto"
+          }),
+          set: async () => {}
+        },
+        onChanged: { addListener: () => {} }
+      },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      runtime: {
+        onMessage: { addListener: (fn) => msgHandlers.push(fn) },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        getManifest: () => ({ version: "2.0.0" })
+      },
+      tabs: { query: () => {}, sendMessage: () => {} },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } }
+    }
+  });
+  loadModule(billingOnlyCtx, "utils/storage.js");
+  loadModule(billingOnlyCtx, "api/gtx.js");
+  loadModule(billingOnlyCtx, "api/gemini.js");
+  loadModule(billingOnlyCtx, "api/groq.js");
+  loadModule(billingOnlyCtx, "api/openai.js");
+  loadModule(billingOnlyCtx, "api/ollama.js");
+  loadModule(billingOnlyCtx, "api/lyrics.js");
+  loadModule(billingOnlyCtx, "api/updater.js");
+  loadModule(billingOnlyCtx, "api/whisper.js");
+  loadModule(billingOnlyCtx, "background/background.js");
+
+  const billingHandler = msgHandlers[msgHandlers.length - 1];
+  const billingResp = await new Promise((resolve) => {
+    billingHandler({ type: "SCAN_MANGA_PAGE", imageBase64: "AAAA", mimeType: "image/jpeg" }, {}, resolve);
+  });
+  assert.strictEqual(billingResp.ok, false);
+  assert.strictEqual(billingResp.error, "BILLING_REQUIRED", "Lỗi thiếu billing phải trả mã BILLING_REQUIRED!");
+  assert.ok(billingResp.message.includes("aistudio.google.com/apikey"), "Thông báo phải hướng dẫn lấy key AIza... miễn phí từ AI Studio!");
+
+  console.log("   ✅ Đã kiểm tra xong xử lý 403 Billing Required (endpoint/model failover & AIza priority)!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 47 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();

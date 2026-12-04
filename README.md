@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>Manifest V3</b> • <b>Version 2.0.0 (Mobile &amp; Interactive Studio)</b> • <b>46/46 Tests Passing</b> • <b>MIT License</b> • <b>100% Free &amp; Open Source</b>
+  <b>Manifest V3</b> • <b>Version 2.0.0 (Mobile &amp; Interactive Studio)</b> • <b>47/47 Tests Passing</b> • <b>MIT License</b> • <b>100% Free &amp; Open Source</b>
 </p>
 
 Tiện ích mở rộng (Browser Extension) miễn phí, mã nguồn mở, **All-in-One Studio** giúp dịch phụ đề video song ngữ, dịch song ngữ cả trang web, dịch truyện tranh (OCR), tra từ điển ngữ cảnh &amp; ôn tập Flashcard bằng AI (**Local AI**, **OpenRouter / DeepSeek**, **Groq**, **Google Gemini**) hoặc **Google Translate Miễn Phí**. Hoàn toàn không quảng cáo.
@@ -252,7 +252,7 @@ VIE-Translate-by-me-/
 │   ├── install.bat / install_windows.ps1 / install_unix.sh / build_zip.ps1
 │   └── whisper_server.py    # Local OpenAI-compatible Whisper server
 └── test/
-    └── run_tests.js         # Bộ kiểm tra tự động toàn diện (46 test suites)
+    └── run_tests.js         # Bộ kiểm tra tự động toàn diện (47 test suites)
 ```
 
 ---
@@ -267,7 +267,7 @@ VIE-Translate-by-me-/
 
 ## 🧪 Kiểm tra hệ thống (Test Suite)
 
-Dự án tích hợp bộ kiểm tra tự động toàn diện gồm **46 bài test** (kiểm tra logic dịch thuật, cache, failover, bắt phụ đề video &amp; timedtext, seek resync, Shadowing Loop A-B &amp; Auto-Pause, Vision OCR, phát hiện bong bóng truyện tranh, dịch web &amp; chat song ngữ, mobile touch &amp; floating dock, Flashcard SRS &amp; cú pháp toàn bộ file JS + `manifest.json`):
+Dự án tích hợp bộ kiểm tra tự động toàn diện gồm **47 bài test** (kiểm tra logic dịch thuật, cache, failover, bắt phụ đề video &amp; timedtext, seek resync, Shadowing Loop A-B &amp; Auto-Pause, Vision OCR, xử lý lỗi billing/key, phát hiện bong bóng truyện tranh, dịch web &amp; chat song ngữ, mobile touch &amp; floating dock, Flashcard SRS &amp; cú pháp toàn bộ file JS + `manifest.json`):
 
 ```bash
 node test/run_tests.js

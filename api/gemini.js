@@ -8,6 +8,7 @@
 
   const FALLBACK_GEMINI_MODELS = [
     "gemini-2.5-flash-lite",
+    "gemini-3.1-flash-lite-preview",
     "gemini-2.0-flash-lite",
     "gemini-2.0-flash",
     "gemini-2.5-flash",
@@ -51,6 +52,22 @@
     if (!s) return true;
     return /^(tôi không thể|tôi xin lỗi|xin lỗi,? tôi|sorry,? i can'?t|i cannot (translate|fulfill|assist)|i apologize|as an ai)/i.test(
       s
+    );
+  }
+
+  function isBillingRequiredError(err) {
+    return Boolean(
+      err &&
+        (err.isBillingRequired ||
+          /requires billing|billing to be enabled|BILLING_DISABLED/i.test(err.message || ""))
+    );
+  }
+
+  function isInvalidKeyError(err) {
+    return Boolean(
+      err &&
+        (err.status === 401 ||
+          /API_KEY_INVALID|API key not valid|invalid api key/i.test(err.message || ""))
     );
   }
 
@@ -138,7 +155,10 @@
     if (cleanKey.startsWith("AIza")) {
       endpoints = [developerEp];
     } else if (cleanKey.startsWith("AQ.")) {
-      endpoints = [vertexEp];
+      endpoints =
+        workingEndpointByKey.get(cleanKey) === "developer"
+          ? [developerEp, vertexEp]
+          : [vertexEp, developerEp];
     } else if (workingEndpointByKey.get(cleanKey) === "developer") {
       endpoints = [developerEp, vertexEp];
     } else if (workingEndpointByKey.get(cleanKey) === "vertex") {
@@ -169,6 +189,7 @@
           const err = new Error(errMsg);
           err.status = res.status;
           err.isQuotaExceeded = res.status === 429 || /quota|resource_exhausted|rate_limit|exceeded your current quota/i.test(errMsg);
+          err.isBillingRequired = /requires billing|billing to be enabled|BILLING_DISABLED/i.test(errMsg);
           throw err;
         }
         workingEndpointByKey.set(cleanKey, ep.type);
@@ -307,11 +328,15 @@
         return { vi: cleanFn(out), modelUsed: m };
       } catch (err) {
         lastErr = err;
-        if (err?.status === 401 || err?.status === 403) {
+        if (isInvalidKeyError(err)) {
           break;
         }
-        const isQuota = err.isQuotaExceeded || err.status === 429 || /quota|resource_exhausted|429/i.test(err.message || "");
-        markModelCooldown(apiKey, m, isQuota ? 3600000 : 120000);
+        const isQuotaOrBilling =
+          err.isQuotaExceeded ||
+          isBillingRequiredError(err) ||
+          err.status === 429 ||
+          /quota|resource_exhausted|429/i.test(err.message || "");
+        markModelCooldown(apiKey, m, isQuotaOrBilling ? 3600000 : 120000);
       }
     }
     if (lastErr) throw lastErr;
@@ -572,7 +597,12 @@ Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
   function orderGeminiCandidates(candidates, apiKey, preferredModel = "auto") {
     const ordered = [];
     const sticky = lastWorkingModelByKey.get(apiKey);
-    if (preferredModel && preferredModel !== "auto" && candidates.includes(preferredModel)) {
+    if (
+      preferredModel &&
+      preferredModel !== "auto" &&
+      scoreGeminiModel(preferredModel) > 0 &&
+      !isModelInCooldown(apiKey, preferredModel)
+    ) {
       ordered.push(preferredModel);
     } else if (sticky && candidates.includes(sticky) && !isModelInCooldown(apiKey, sticky)) {
       ordered.push(sticky);
@@ -638,8 +668,9 @@ Trả về DUY NHẤT JSON hợp lệ (không markdown):
         return { ok: true, regions: parsed.regions, modelUsed: m };
       } catch (err) {
         lastErr = err;
-        if (err?.status === 401 || err?.status === 403) break;
-        markModelCooldown(apiKey, m, /quota|429/i.test(err.message || "") ? 3600000 : 120000);
+        if (isInvalidKeyError(err)) break;
+        const isQuotaOrBilling = err.isQuotaExceeded || isBillingRequiredError(err) || /quota|429/i.test(err.message || "");
+        markModelCooldown(apiKey, m, isQuotaOrBilling ? 3600000 : 120000);
       }
     }
     throw lastErr || new Error("Không thể dịch manga bằng Gemini.");
@@ -690,8 +721,12 @@ CRITICAL DETECTION & TRANSLATION RULES:
         };
       } catch (err) {
         lastErr = err;
-        if (err?.status === 401 || err?.status === 403) break;
-        const isQuota = err.isQuotaExceeded || err.status === 429 || /quota|resource_exhausted|429/i.test(err.message || "");
+        if (isInvalidKeyError(err)) break;
+        const isQuota =
+          err.isQuotaExceeded ||
+          isBillingRequiredError(err) ||
+          err.status === 429 ||
+          /quota|resource_exhausted|429/i.test(err.message || "");
         markModelCooldown(apiKey, m, isQuota ? 3600000 : 120000);
       }
     }
@@ -769,6 +804,8 @@ Trả về JSON duy nhất (không bọc code block markdown):
     lookupWordWithGemini,
     explainSceneWithGemini,
     translateMangaRegions,
-    looksLikeRefusal
+    looksLikeRefusal,
+    isBillingRequiredError,
+    orderGeminiCandidates
   };
 })(typeof self !== "undefined" ? self : this);
