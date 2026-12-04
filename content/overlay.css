@@ -916,6 +916,21 @@
 }
 .vie-manga-toolbar button:hover { background: #344158; }
 .vie-manga-toolbar button.primary { background: #eab308; color: #16130a; }
+.vie-manga-notice {
+  position: fixed;
+  right: 18px;
+  bottom: 70px;
+  max-width: 390px;
+  z-index: 2147483646;
+  padding: 9px 13px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.95);
+  color: #fef08a;
+  font: 600 12px/1.4 "Segoe UI", sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+}
 .vie-manga-wrapper {
   position: relative;
   box-sizing: border-box;

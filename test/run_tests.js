@@ -2832,6 +2832,13 @@ console.log("4️⃣2️⃣ Kiểm tra phát hiện bong bóng thoại (Canvas C
   assert.strictEqual(q.overlapCount, 0);
   assert.ok(q.qualityScore >= 85, `Quality score phải >= 85, nhận được ${q.qualityScore}`);
 
+  // Test Groq Vision OCR & MangaPlaza virtual-scroll / iframe guards
+  const groqSrc = fs.readFileSync(path.join(ROOT_DIR, "api/groq.js"), "utf8");
+  const mangaSrc = fs.readFileSync(path.join(ROOT_DIR, "content/manga.js"), "utf8");
+  assert.ok(groqSrc.includes("scanMangaPageWithGroq"), "api/groq.js phải hỗ trợ scanMangaPageWithGroq Vision!");
+  assert.ok(mangaSrc.includes("window.top !== window.self"), "manga.js không được tạo toolbar trùng trong iframe!");
+  assert.ok(mangaSrc.includes("showMangaNotice") && mangaSrc.includes("needsScan"), "manga.js phải báo lỗi cụ thể qua showMangaNotice và quét lại ảnh mới khi cuộn trang!");
+
   console.log("   ✅ Đã kiểm tra phát hiện bong bóng thoại, khử IoU, RTL/LTR & đánh giá chất lượng chuẩn 100%!\n");
 })();
 

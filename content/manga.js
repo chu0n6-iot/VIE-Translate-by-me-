@@ -80,19 +80,21 @@
         if (element.classList?.contains("vie-manga-inpaint-canvas")) return false;
         return element.width >= 240 && element.height >= 300;
       }
-      const hasSource = Boolean(getImageSrc(element));
+      const src = getImageSrc(element);
+      const hasSource = Boolean(src);
       const isMangaPlazaPage =
         location.hostname === "reader.mangaplaza.com" &&
-        String(element.src || "").startsWith("blob:") &&
-        element.naturalWidth >= 500 &&
-        element.naturalHeight >= 300;
+        src.startsWith("blob:") &&
+        element.naturalWidth >= 400 &&
+        element.naturalHeight >= 220;
       if (isMangaPlazaPage) return true;
-      if (r.width < 220 || r.height < 280) {
-        if ((element.naturalWidth || 0) >= 400 && (element.naturalHeight || 0) >= 450 && hasSource) {
+      if (r.width < 220 || r.height < 200) {
+        if ((element.naturalWidth || 0) >= 400 && (element.naturalHeight || 0) >= 350 && hasSource) {
           return true;
         }
         return false;
       }
+      if (r.height < 280 && (element.naturalWidth || 0) < 600) return false;
       return hasSource || Boolean(element.naturalWidth || element.width);
     });
   }
@@ -751,10 +753,16 @@
     if (!wrapper) {
       wrapper = document.createElement("div");
       wrapper.className = "vie-manga-wrapper";
+      const imgStyle = typeof getComputedStyle === "function" ? getComputedStyle(img) : null;
       const rect = img.getBoundingClientRect();
       wrapper.style.width = `${rect.width || img.width || img.naturalWidth}px`;
       wrapper.style.height = `${rect.height || img.height || img.naturalHeight}px`;
       wrapper.style.display = "block";
+      if (imgStyle && imgStyle.position === "absolute") {
+        wrapper.style.position = "absolute";
+        wrapper.style.top = imgStyle.top && imgStyle.top !== "auto" ? imgStyle.top : "0px";
+        wrapper.style.left = imgStyle.left && imgStyle.left !== "auto" ? imgStyle.left : "0px";
+      }
       img.parentElement?.insertBefore(wrapper, img);
       wrapper.appendChild(img);
       if (typeof ResizeObserver !== "undefined") {
@@ -1074,6 +1082,7 @@
   }
 
   async function revealLazyChapter() {
+    if (location.hostname === "reader.mangaplaza.com") return;
     const originalScroll = { x: scrollX, y: scrollY };
     const scrollers = collectAcrossShadowRoots("*").filter((element) => {
       const style = getComputedStyle(element);
@@ -1159,66 +1168,95 @@
     state.textShowing = false;
   }
 
+  function showMangaNotice(message, durationMs = 7000) {
+    if (!document.body || !message) return;
+    let notice = document.getElementById("vie-manga-notice");
+    if (!notice) {
+      notice = document.createElement("div");
+      notice.id = "vie-manga-notice";
+      notice.className = "vie-manga-notice";
+      document.body.appendChild(notice);
+    }
+    notice.textContent = message;
+    notice.style.display = "block";
+    if (notice._timer) clearTimeout(notice._timer);
+    notice._timer = setTimeout(() => {
+      notice.style.display = "none";
+    }, durationMs);
+  }
+
+  function isImageReadyForScan(img) {
+    const src = getImageSrc(img);
+    if (location.hostname === "reader.mangaplaza.com" && src.startsWith("blob:") && (img.naturalWidth || 0) >= 400) {
+      return true;
+    }
+    const r = img.getBoundingClientRect();
+    return (r.width >= 220 && r.height >= 200) || ((img.naturalWidth || 0) >= 400 && (img.naturalHeight || 0) >= 350);
+  }
+
+  function needsScan(img) {
+    const cached = state.cachedOcr.get(img);
+    if (!cached) return true;
+    const curSrc = getImageSrc(img);
+    if (curSrc && cached._src && cached._src !== curSrc) return true;
+    return false;
+  }
+
   async function scanVisiblePages() {
     ensureToolbar();
     state.active = true;
     state.showingTranslations = true;
-    if (state.preflightDone) {
-      for (const [img, ocr] of state.cachedOcr) await renderRegions(img, ocr);
-      showTextTranslations();
-      const toolbar = ensureToolbar();
-      const regionCount = [...state.cachedOcr.values()].reduce((sum, ocr) =>
-        sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length, 0);
-      if (toolbar) {
-        toolbar.querySelector('[data-action="scan"]').textContent =
-          regionCount ? `✅ ${regionCount} vùng đã dịch` : "⚠️ Chưa dịch được vùng nào";
-      }
-      return;
-    }
     await revealLazyChapter();
 
     let images = [];
     for (let attempt = 0; attempt < 6 && !images.length; attempt++) {
-      images = findPageImages().filter((img) => {
-        const r = img.getBoundingClientRect();
-        return (r.width >= 220 && r.height >= 280) || ((img.naturalWidth || 0) >= 400 && (img.naturalHeight || 0) >= 450);
-      }).slice(0, 100);
+      images = findPageImages().filter(isImageReadyForScan).slice(0, 100);
       if (!images.length) await new Promise((resolve) => setTimeout(resolve, 500));
     }
     if (!images.length) {
       const toolbar = ensureToolbar();
       if (toolbar) toolbar.querySelector('[data-action="scan"]').textContent = "⚠️ Chưa thấy trang";
+      showMangaNotice("⚠️ Chưa thấy ảnh truyện đang hiển thị. Hãy cuộn tới trang truyện rồi bấm Quét lại.");
       console.warn("[VIE Manga] Không tìm thấy ảnh/canvas truyện đang hiển thị.");
       return;
     }
     const toolbar = ensureToolbar();
-    if (toolbar) toolbar.querySelector('[data-action="scan"]').textContent = "⏳ Đang quét";
-    const pending = images.filter((img) => !state.cachedOcr.has(img));
+    const pending = images.filter(needsScan);
+    if (pending.length) {
+      if (toolbar) toolbar.querySelector('[data-action="scan"]').textContent = "⏳ Đang quét";
+    }
+    let lastError = "";
     for (let offset = 0; offset < pending.length; offset += 3) {
       await Promise.all(pending.slice(offset, offset + 3).map(async (img) => {
         try {
           const ocr = await scanImage(img);
+          ocr._src = getImageSrc(img);
           const texts = (ocr.regions || []).map((r) => r.text).filter(Boolean);
           if (texts.length) {
             ocr.translations = await translateMangaOcr(ocr);
           }
           state.cachedOcr.set(img, ocr);
         } catch (err) {
+          lastError = err?.message || lastError;
           console.warn("[VIE Manga]", err);
         }
       }));
     }
     for (const [img, ocr] of state.cachedOcr) {
+      if (!img.isConnected) continue;
       await renderRegions(img, ocr);
       state.scannedImages.add(img);
     }
     showTextTranslations();
     state.preflightDone = true;
-    const scannedCount = [...state.cachedOcr.values()].reduce((sum, ocr) =>
-      sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length, 0);
+    const scannedCount = [...state.cachedOcr.entries()].reduce((sum, [img, ocr]) =>
+      img.isConnected ? sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length : sum, 0);
     if (toolbar) {
       toolbar.querySelector('[data-action="scan"]').textContent =
-        scannedCount ? `Xem bản dịch (${scannedCount} vùng)` : "⚠️ Chưa dịch được vùng nào";
+        scannedCount ? `✅ ${scannedCount} vùng đã dịch` : "⚠️ Chưa dịch được vùng nào";
+    }
+    if (!scannedCount && lastError) {
+      showMangaNotice(`⚠️ ${lastError}`);
     }
   }
 
@@ -1228,22 +1266,21 @@
     toolbar.querySelector('[data-action="scan"]').textContent = "⏳ Đang quét ngầm";
     await revealLazyChapter();
 
-    const images = findPageImages().filter((img) => {
-      const r = img.getBoundingClientRect();
-      return (r.width >= 220 && r.height >= 280) || ((img.naturalWidth || 0) >= 400 && (img.naturalHeight || 0) >= 450);
-    }).slice(0, 100);
-
-    const pending = images.filter((img) => !state.cachedOcr.has(img));
+    const images = findPageImages().filter(isImageReadyForScan).slice(0, 100);
+    const pending = images.filter(needsScan);
+    let lastError = "";
     for (let offset = 0; offset < pending.length; offset += 3) {
       await Promise.all(pending.slice(offset, offset + 3).map(async (img) => {
         try {
           const ocr = await scanImage(img);
+          ocr._src = getImageSrc(img);
           const texts = (ocr.regions || []).map((r) => r.text).filter(Boolean);
           if (texts.length) {
             ocr.translations = await translateMangaOcr(ocr);
           }
           state.cachedOcr.set(img, ocr);
         } catch (err) {
+          lastError = err?.message || lastError;
           console.warn("[VIE Manga preflight]", err);
         }
       }));
@@ -1259,6 +1296,9 @@
       toolbar.querySelector('[data-action="scan"]').textContent = `Xem bản dịch (${state.textTranslations.size})`;
     } else {
       toolbar.querySelector('[data-action="scan"]').textContent = "⟳ Quét lại";
+      if (lastError && images.length) {
+        showMangaNotice(`⚠️ ${lastError}`);
+      }
     }
   }
 
@@ -1376,6 +1416,9 @@
   }
 
   function init() {
+    if (typeof window !== "undefined" && window.top && window.top !== window.self) {
+      return;
+    }
     if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
       chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         if (msg?.type === "TOGGLE_MANGA_TRANSLATE") {

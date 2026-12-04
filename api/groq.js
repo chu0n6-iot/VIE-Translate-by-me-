@@ -294,6 +294,97 @@
     return await callGroqJson(prompt, apiKey, 1200, 9000);
   }
 
+  async function scanMangaPageWithGroq({
+    imageBase64,
+    mimeType = "image/jpeg",
+    apiKey,
+    targetLang = "vi",
+    previousLines = [],
+    glossary = [],
+    translationStyle = "natural",
+    pronounStyle = "auto"
+  }) {
+    if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
+    const cleanKey = (apiKey || "").trim();
+    if (!cleanKey) throw new Error("Chưa có Groq API Key.");
+
+    const visionFallbacks = [
+      "meta-llama/llama-4-scout-17b-16e-instruct",
+      "meta-llama/llama-4-maverick-17b-128e-instruct",
+      "llama-3.2-90b-vision-preview",
+      "llama-3.2-11b-vision-preview"
+    ];
+    let discovered = [];
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3000);
+      const res = await fetch("https://api.groq.com/openai/v1/models", {
+        signal: ctrl.signal,
+        headers: { Authorization: `Bearer ${cleanKey}` }
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        discovered = (data?.data || [])
+          .map((m) => m.id)
+          .filter((id) => /llama-4|vision/i.test(id || ""));
+      }
+    } catch {}
+
+    const candidates = [];
+    for (const m of [...discovered, ...visionFallbacks]) {
+      if (m && !candidates.includes(m)) candidates.push(m);
+    }
+
+    const glossaryHint = Array.isArray(glossary) && glossary.length
+      ? `\nGlossary: ${glossary.filter((g) => g && g.enabled !== false && g.src && g.target).slice(0, 15).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
+      : "";
+    const prevHint = Array.isArray(previousLines) && previousLines.length
+      ? `\nPrevious lines: ${previousLines.slice(-4).join(" | ")}`
+      : "";
+
+    const prompt = `Analyze this manga/comic page and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
+Return ONLY valid JSON:
+{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
+Coordinates (x,y,w,h) must be percentages (0-100) tightly enclosing each bubble. Style: ${translationStyle}, pronoun: ${pronounStyle}.${prevHint}${glossaryHint}`;
+
+    let lastErr = null;
+    for (const m of candidates.slice(0, 3)) {
+      if (isModelInCooldown(cleanKey, m)) continue;
+      try {
+        const raw = await callGroqChat({
+          model: m,
+          apiKey: cleanKey,
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: prompt },
+                { type: "image_url", image_url: { url: `data:${mimeType};base64,${imageBase64}` } }
+              ]
+            }
+          ],
+          temperature: 0.1,
+          maxTokens: 2400,
+          timeoutMs: 22000
+        });
+        const parsed = root.VieStorage?.parseJsonSafe
+          ? root.VieStorage.parseJsonSafe(raw)
+          : JSON.parse(String(raw).replace(/```json|```/g, "").trim());
+        if (parsed && Array.isArray(parsed.regions)) {
+          return { ok: true, ...parsed, modelUsed: m };
+        }
+        throw new Error("Groq Vision OCR trả về JSON không hợp lệ.");
+      } catch (err) {
+        lastErr = err;
+        if (err?.status === 401 || err?.status === 403) break;
+        const isQuota = err?.isQuotaExceeded || err?.status === 429 || /rate_limit|quota|429/i.test(err?.message || "");
+        markModelCooldown(cleanKey, m, isQuota ? 600000 : 120000);
+      }
+    }
+    throw lastErr || new Error("Groq Vision OCR failed.");
+  }
+
   async function explainSceneWithGroq({ sentence, vi, focusWord, apiKey, targetLang = "vi" }) {
     const prompt = root.VieStorage?.buildExplainScenePrompt
       ? root.VieStorage.buildExplainScenePrompt(sentence, vi, focusWord, targetLang)
@@ -308,6 +399,7 @@
     translateWithGroqAuto,
     transcribeWithGroqWhisper,
     lookupWordWithGroq,
-    explainSceneWithGroq
+    explainSceneWithGroq,
+    scanMangaPageWithGroq
   };
 })(typeof self !== "undefined" ? self : this);

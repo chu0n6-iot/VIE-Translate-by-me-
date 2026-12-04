@@ -1258,6 +1258,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const geminiKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "").filter(
         (k) => self.VieStorage.detectProviderFromKey(k) === "gemini" && (keyCooldown.get(k) || 0) <= Date.now()
       );
+      const groqKeys = buildKeyPool(s, s.groqApiKey || s.apiKey || "").filter(
+        (k) => self.VieStorage.detectProviderFromKey(k) === "groq" && (keyCooldown.get(k) || 0) <= Date.now()
+      );
+      let lastErrMsg = "";
+      let sawQuotaErr = false;
       const tryGemini = async () => {
         for (const apiKey of geminiKeys) {
           try {
@@ -1276,7 +1281,41 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
             return res;
           } catch (err) {
-            if (isQuotaError(err)) keyCooldown.set(apiKey, Date.now() + KEY_COOLDOWN_MS);
+            lastErrMsg = err?.message || lastErrMsg;
+            if (isQuotaError(err)) {
+              sawQuotaErr = true;
+              keyCooldown.set(apiKey, Date.now() + KEY_COOLDOWN_MS);
+            }
+          }
+        }
+        return null;
+      };
+      const tryGroqVision = async () => {
+        if (!self.VieGroq?.scanMangaPageWithGroq) return null;
+        for (const apiKey of groqKeys) {
+          try {
+            const res = await self.VieGroq.scanMangaPageWithGroq({
+              imageBase64: msg.imageBase64,
+              mimeType: msg.mimeType || "image/jpeg",
+              apiKey,
+              targetLang,
+              previousLines,
+              glossary,
+              translationStyle: s.translationStyle || "natural",
+              pronounStyle: s.pronounStyle || "auto"
+            });
+            if (Array.isArray(res?.regions)) {
+              engineStats.aiCalls++;
+              engineStats.lastProvider = "groq";
+              if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+              return res;
+            }
+          } catch (err) {
+            lastErrMsg = err?.message || lastErrMsg;
+            if (isQuotaError(err)) {
+              sawQuotaErr = true;
+              keyCooldown.set(apiKey, Date.now() + KEY_COOLDOWN_MS);
+            }
           }
         }
         return null;
@@ -1302,7 +1341,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
             return res;
           }
-        } catch {}
+        } catch (err) {
+          lastErrMsg = err?.message || lastErrMsg;
+          if (isQuotaError(err)) sawQuotaErr = true;
+        }
         return null;
       };
       const tryOllamaVision = async () => {
@@ -1324,25 +1366,37 @@ Return ONLY valid JSON:
             if (localRes?.modelUsed) engineStats.lastModel = localRes.modelUsed;
             return localRes;
           }
-        } catch {}
+        } catch (err) {
+          if (s.provider === "ollama") lastErrMsg = err?.message || lastErrMsg;
+        }
         return null;
       };
 
       const order = s.provider === "ollama"
-        ? [tryOllamaVision, tryGemini, tryOpenAiVision]
+        ? [tryOllamaVision, tryGemini, tryOpenAiVision, tryGroqVision]
         : s.provider === "openai"
-        ? [tryOpenAiVision, tryGemini, tryOllamaVision]
-        : [tryGemini, tryOpenAiVision, tryOllamaVision];
+        ? [tryOpenAiVision, tryGemini, tryGroqVision, tryOllamaVision]
+        : s.provider === "groq"
+        ? [tryGroqVision, tryGemini, tryOpenAiVision, tryOllamaVision]
+        : [tryGemini, tryOpenAiVision, tryGroqVision, tryOllamaVision];
 
       for (const fn of order) {
         const res = await fn();
         if (res) return res;
       }
 
+      if (sawQuotaErr) {
+        return {
+          ok: false,
+          error: "QUOTA_EXCEEDED",
+          message: `API Key đã hết lượt (429): ${lastErrMsg || "Vào Popup bấm Reset Cooldown hoặc thêm Key dự phòng."}`
+        };
+      }
+
       return {
         ok: false,
         error: "NO_KEY",
-        message: "OCR truyện hiện cần key Gemini, OpenRouter Vision hoặc Vision Model cục bộ (Qwen2.5-VL / Gemma 3 trên Ollama/LM Studio)."
+        message: lastErrMsg || "OCR truyện hiện cần key Gemini, Groq Vision, OpenRouter Vision hoặc Vision Model cục bộ (Qwen2.5-VL / Gemma 3 trên Ollama/LM Studio)."
       };
     })()
       .then(sendResponse)
