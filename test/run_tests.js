@@ -3259,7 +3259,7 @@ console.log("4️⃣9️⃣ Kiểm tra Vị trí phụ đề 2 chiều (1%-86%),
   const popupHtml = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
 
   assert.ok(cssSrc.includes("width: fit-content") && cssSrc.includes('data-box-fit="fixed"'), "Overlay mặc định phải ôm gọn chữ (fit-content) và hỗ trợ chế độ fixed!");
-  assert.ok(cssSrc.includes(".html5-video-player:not(.ytp-autohide)") && cssSrc.includes("52px"), "YouTube autohide phải nâng nhẹ bằng px thay vì % để không đẩy sub lên giữa video 21:9!");
+  assert.ok(cssSrc.includes(".html5-video-player:not(.ytp-autohide)") && cssSrc.includes("--vie-yt-controls-px, 76px"), "YouTube autohide phải nâng bằng px chuẩn trên vùng timestamp & thanh tua!");
   assert.ok(
     domSrc.includes("vie-move-grip") &&
       domSrc.includes("vie-resize-se") &&
@@ -3312,7 +3312,7 @@ console.log("4️⃣9️⃣ Kiểm tra Vị trí phụ đề 2 chiều (1%-86%),
     customSubPos: true
   });
 
-  assert.strictEqual(cssVars["--vie-bottom"], "3%", "Phải giữ đúng vị trí sát đáy 3% do người dùng đặt trên YouTube, không được tự ý đẩy lên cao!");
+  assert.strictEqual(cssVars["--vie-bottom"], "3%", "Phải giữ đúng vị trí sát đáy 3% do người dùng đặt khi thanh điều khiển ẩn!");
   assert.strictEqual(cssVars["--vie-left"], "45%", "Phải áp dụng đúng vị trí ngang --vie-left!");
   assert.strictEqual(cssVars["--vie-w"], "58%");
   assert.strictEqual(attrs["data-box-fit"], "auto");
@@ -3323,7 +3323,62 @@ console.log("4️⃣9️⃣ Kiểm tra Vị trí phụ đề 2 chiều (1%-86%),
   console.log("   ✅ Đã kiểm tra xong Vị trí 2 chiều, Khung tự ôm chữ, Ultrawide 21:9 & Tay nắm co giãn!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 49 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 50. Test Subtitle Never Covers Video Timestamp, Progress Bar or Hover Preview ---
+console.log("5️⃣0️⃣ Kiểm tra chống che Timestamp, Thanh tua (Progress Bar) & Nút học từ không bị cắt lề...");
+(() => {
+  const cssSrc = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+
+  assert.ok(
+    !cssSrc.includes(':not([data-custom-pos="1"])'),
+    "Không được tắt tự nâng tránh timestamp khi người dùng đặt customSubPos sát đáy!"
+  );
+  assert.ok(
+    cssSrc.includes(".html5-video-player:not(.ytp-autohide):not(.ytp-hide-controls) .vie-overlay:not(.vie-is-manipulating)") &&
+      cssSrc.includes(".html5-video-player.vie-player-paused:not(.ytp-hide-controls) .vie-overlay:not(.vie-is-manipulating)"),
+    "Phải luôn nâng phụ đề khỏi vùng timestamp & thanh tua khi điều khiển hiện hoặc khi video tạm dừng!"
+  );
+  assert.ok(
+    cssSrc.includes("z-index: 58"),
+    "Overlay trong YouTube player khi không hover phải có z-index: 58 để không đè lên .ytp-tooltip timestamp preview & menu cài đặt!"
+  );
+  assert.ok(
+    /\.vie-learn-bar\s*\{[\s\S]*?flex-wrap:\s*wrap/.test(cssSrc),
+    "Thanh .vie-learn-bar phải dùng flex-wrap: wrap để không bị cắt mất nút ở mép trái!"
+  );
+
+  // Mô phỏng giao diện YouTube mới (floating pill timestamp + progress bar nằm ở 68px từ đáy player 556px)
+  const vars = {};
+  const ytPlayerMock = {
+    getBoundingClientRect: () => ({ top: 0, bottom: 556, width: 988, height: 556 }),
+    querySelectorAll: () => [
+      // Pill timestamp (0:35 / 4:12)
+      { getBoundingClientRect: () => ({ top: 508, bottom: 544, width: 110, height: 36 }) },
+      // Thanh đỏ progress bar nằm phía trên timestamp
+      { getBoundingClientRect: () => ({ top: 488, bottom: 494, width: 964, height: 6 }) }
+    ]
+  };
+  const ovMock = {
+    style: { setProperty: (k, v) => { vars[k] = v; } },
+    parentElement: ytPlayerMock,
+    closest: () => ytPlayerMock
+  };
+
+  const domCtx = createSandbox({
+    location: { hostname: "www.youtube.com" },
+    window: { speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} } },
+    document: { addEventListener: () => {}, querySelectorAll: () => [] }
+  });
+  loadModule(domCtx, "utils/storage.js");
+  loadModule(domCtx, "content/dom.js");
+
+  domCtx.VieDOM.updateOverlayControlSafeZone(ovMock);
+  // 556 - 488 = 68px + 10px khoảng thở = 78px (cao hơn hoàn toàn cả timestamp 48px lẫn thanh đỏ 68px!)
+  assert.strictEqual(vars["--vie-yt-controls-px"], "78px", "Phải đo chính xác đỉnh cao nhất của progress bar + timestamp từ đáy player cộng 10px khoảng thở!");
+
+  console.log("   ✅ Đã kiểm tra xong chống che Timestamp, Progress Bar, Hover Tooltip & Thanh nút gọn gàng!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 50 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 

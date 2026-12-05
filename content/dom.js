@@ -633,7 +633,10 @@
       try {
         const ro = new ResizeObserver(() => {
           const ov = container.querySelector(":scope > .vie-overlay");
-          if (ov && ov._vieSettings) updateOverlayAspectDamping(ov);
+          if (ov && ov._vieSettings) {
+            updateOverlayAspectDamping(ov);
+            updateOverlayControlSafeZone(ov);
+          }
         });
         ro.observe(container);
         container._vieAspectObserver = ro;
@@ -664,6 +667,57 @@
     }
   }
 
+  const BOTTOM_CONTROLS_SELECTORS = [
+    ".ytp-progress-bar-container",
+    ".ytp-chrome-bottom",
+    ".ytp-chrome-controls",
+    ".ytp-time-display",
+    ".ytp-time-wrapper",
+    ".vjs-control-bar",
+    ".plyr__controls",
+    ".jw-controlbar",
+    ".shaka-bottom-controls",
+    ".bpx-player-control-wrap",
+    ".art-bottom",
+    ".dplayer-controller"
+  ].join(", ");
+
+  function updateOverlayControlSafeZone(overlay) {
+    if (!overlay || !overlay.style) return;
+    const isYt = typeof location !== "undefined" && location.hostname.includes("youtube.com");
+    const fallbackPx = isYt ? 76 : 64;
+    let finalSafePx = fallbackPx;
+
+    try {
+      const player = overlay.closest?.(PLAYER_WRAPPER_SELECTORS) || overlay.parentElement;
+      const playerRect = player?.getBoundingClientRect?.();
+      if (player && playerRect && playerRect.width > 0 && playerRect.height > 0) {
+        let maxFromBottom = 0;
+        const nodes = player.querySelectorAll?.(BOTTOM_CONTROLS_SELECTORS) || [];
+        for (const node of nodes) {
+          const r = node.getBoundingClientRect?.();
+          if (!r || r.height <= 0 || r.width <= 0) continue;
+          if (r.top < playerRect.top + playerRect.height * 0.45) continue;
+          if (r.top >= playerRect.bottom) continue;
+          const dist = playerRect.bottom - r.top;
+          if (dist > maxFromBottom) maxFromBottom = dist;
+        }
+        if (maxFromBottom === 0 && isYt) {
+          const chromeBottom = player.querySelector?.(".ytp-chrome-bottom");
+          const chromeRect = chromeBottom?.getBoundingClientRect?.();
+          if (chromeRect && chromeRect.height > 0) {
+            maxFromBottom = Math.max(chromeRect.height + 16, playerRect.bottom - chromeRect.top);
+          }
+        }
+        const rawSafePx = maxFromBottom > 0 ? Math.round(maxFromBottom + 10) : fallbackPx;
+        const maxAllowedPx = Math.max(74, Math.round(playerRect.height * 0.34));
+        finalSafePx = Math.max(isYt ? 72 : 56, Math.min(maxAllowedPx, rawSafePx));
+      }
+    } catch {}
+
+    overlay.style.setProperty("--vie-yt-controls-px", `${finalSafePx}px`);
+  }
+
   function applyOverlayVisualStyle(overlay, settings) {
     if (!overlay || !settings) return;
     overlay._vieSettings = settings;
@@ -677,23 +731,10 @@
     const boxFit = settings.subBoxFit === "fixed" ? "fixed" : "auto";
     const padCfg = BOX_PADDING_MAP[settings.subBoxPadding] || BOX_PADDING_MAP.compact;
 
-    let ytControlsPx = 52;
-    try {
-      if (typeof location !== "undefined" && location.hostname.includes("youtube.com")) {
-        const player = overlay.closest?.(".html5-video-player") || overlay.parentElement;
-        const chromeBottom = player?.querySelector?.(".ytp-chrome-bottom");
-        const chromeRect = chromeBottom?.getBoundingClientRect?.();
-        if (chromeRect && chromeRect.height > 0) {
-          ytControlsPx = Math.max(44, Math.min(68, Math.round(chromeRect.height + 6)));
-        }
-      }
-    } catch {}
-
     overlay.style.setProperty("--vie-font-family", fontStack);
     overlay.style.setProperty("--vie-scale", String(scale));
     overlay.style.setProperty("--vie-w", `${widthPct}%`);
     overlay.style.setProperty("--vie-bottom", `${safeBottom}%`);
-    overlay.style.setProperty("--vie-yt-controls-px", `${ytControlsPx}px`);
     overlay.style.setProperty("--vie-left", `${leftPos}%`);
     overlay.style.setProperty("--vie-pad-y", `${padCfg.y}px`);
     overlay.style.setProperty("--vie-pad-x", `${padCfg.x}px`);
@@ -713,6 +754,7 @@
     }
 
     updateOverlayAspectDamping(overlay);
+    updateOverlayControlSafeZone(overlay);
     overlay.style.setProperty("--vie-primary-color", settings.subColor || "#fef08a");
     overlay.style.setProperty("--vie-second-color", settings.subSecondColor || "#e2e8f0");
     overlay.setAttribute?.("data-bg-style", settings.subBgStyle || "toad");
@@ -732,6 +774,7 @@
       if (container) {
         container.classList.toggle("vie-player-paused", Boolean(video.paused || video.ended));
       }
+      updateOverlayControlSafeZone(overlay);
     };
     syncPausedClass();
     if (!video._viePausedStateBound) {
@@ -740,6 +783,41 @@
       video.addEventListener("play", syncPausedClass);
       video.addEventListener("playing", syncPausedClass);
       video.addEventListener("ended", syncPausedClass);
+    }
+
+    const hostContainer = getContainer(video);
+    if (hostContainer && !hostContainer._vieControlsHoverBound) {
+      hostContainer._vieControlsHoverBound = true;
+      let lastMeasureAt = 0;
+      let controlsIdleTimer = null;
+      const isYtPlayer = hostContainer.classList?.contains("html5-video-player");
+      const onPlayerPointerActivity = () => {
+        const now = Date.now();
+        if (now - lastMeasureAt > 500) {
+          lastMeasureAt = now;
+          const ov = video._vieOverlay || hostContainer.querySelector?.(":scope > .vie-overlay");
+          if (ov) updateOverlayControlSafeZone(ov);
+        }
+        if (!isYtPlayer) {
+          hostContainer.classList.add("vie-controls-visible");
+          if (controlsIdleTimer) clearTimeout(controlsIdleTimer);
+          controlsIdleTimer = setTimeout(() => {
+            if (!video.paused && !video.ended) {
+              hostContainer.classList.remove("vie-controls-visible");
+            }
+          }, 2400);
+        }
+      };
+      hostContainer.addEventListener("pointerenter", onPlayerPointerActivity, { passive: true });
+      hostContainer.addEventListener("pointermove", onPlayerPointerActivity, { passive: true });
+      if (!isYtPlayer) {
+        hostContainer.addEventListener("pointerleave", () => {
+          if (controlsIdleTimer) clearTimeout(controlsIdleTimer);
+          if (!video.paused && !video.ended) {
+            hostContainer.classList.remove("vie-controls-visible");
+          }
+        });
+      }
     }
 
     viEl?.addEventListener("click", (e) => {
@@ -963,8 +1041,6 @@
         e.stopPropagation();
         e.preventDefault();
         dragging = true;
-        overlay.classList.add("vie-is-manipulating");
-        try { handleEl.setPointerCapture?.(e.pointerId); } catch {}
         startX = e.clientX;
         startY = e.clientY;
         const container = getContainer(video);
@@ -979,6 +1055,10 @@
           : 50;
         lastBottomPct = Math.max(1, Math.min(86, Math.round(origBottomPct * 10) / 10));
         lastLeftPct = Math.max(12, Math.min(88, Math.round(origLeftPct * 10) / 10));
+        overlay.style.setProperty("--vie-bottom", `${lastBottomPct}%`);
+        overlay.style.setProperty("--vie-left", `${lastLeftPct}%`);
+        overlay.classList.add("vie-is-manipulating");
+        try { handleEl.setPointerCapture?.(e.pointerId); } catch {}
         showLayoutHud(`📍 Đáy: ${Math.round(lastBottomPct)}% • Ngang: ${Math.round(lastLeftPct)}%`, true);
       });
 
@@ -1003,9 +1083,13 @@
         dragging = false;
         overlay.classList.remove("vie-is-manipulating");
         try { handleEl.releasePointerCapture?.(e.pointerId); } catch {}
-        hideLayoutHudSoon();
         const b = Math.round(lastBottomPct);
         const l = Math.round(lastLeftPct);
+        if (b <= 12) {
+          showLayoutHud(`📍 Đã đặt đáy ${b}% (tự nhường timestamp khi hiện thanh tua)`);
+        } else {
+          hideLayoutHudSoon();
+        }
         overlay._vieSettings = {
           ...(overlay._vieSettings || {}),
           subBottomPos: String(b),
@@ -1973,6 +2057,7 @@
     renderStableViText,
     getOrCreateOverlay,
     applyOverlayVisualStyle,
+    updateOverlayControlSafeZone,
     hideOverlay,
     openWordLookup,
     openSceneExplanation,

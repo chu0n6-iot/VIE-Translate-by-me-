@@ -42,9 +42,14 @@
 }
 
 .vie-overlay:hover,
-.vie-player-paused .vie-overlay,
 .vie-overlay.vie-dict-open {
-  max-width: min(max(var(--vie-w, 72%), 500px), 96%);
+  max-width: min(max(var(--vie-w, 72%), 520px), 96%);
+}
+
+@media (hover: none) {
+  .vie-player-paused .vie-overlay {
+    max-width: min(max(var(--vie-w, 72%), 500px), 96%);
+  }
 }
 
 .vie-overlay.vie-is-manipulating {
@@ -52,9 +57,21 @@
   outline: 1.5px dashed rgba(251, 191, 36, 0.85);
 }
 
-/* Khi thanh tua YouTube đang hiện (chưa autohide) và người dùng chưa ghim vị trí riêng, nâng nhẹ theo px thay vì % để không vọt lên giữa màn hình 21:9 */
-.html5-video-player:not(.ytp-autohide) .vie-overlay:not([data-custom-pos="1"]) {
-  bottom: max(var(--vie-bottom, 6%), var(--vie-yt-controls-px, 52px));
+/* Giữ z-index hợp lý trong YouTube player để không đè lên preview timestamp (.ytp-tooltip), menu cài đặt (.ytp-settings-menu) và cụm timestamp/progress (.ytp-chrome-bottom) */
+.html5-video-player > .vie-overlay:not(:hover):not(.vie-dict-open):not(.vie-is-manipulating) {
+  z-index: 58;
+}
+
+/* Khi thanh tua & timestamp đang hiển thị (chưa autohide hoặc đang tạm dừng), luôn nâng phụ đề lên trên vùng timestamp & progress bar (kể cả khi người dùng đặt vị trí sát đáy) */
+.html5-video-player:not(.ytp-autohide):not(.ytp-hide-controls) .vie-overlay:not(.vie-is-manipulating),
+.html5-video-player.paused-mode:not(.ytp-hide-controls) .vie-overlay:not(.vie-is-manipulating),
+.html5-video-player.vie-player-paused:not(.ytp-hide-controls) .vie-overlay:not(.vie-is-manipulating),
+.video-js.vjs-user-active .vie-overlay:not(.vie-is-manipulating),
+.video-js.vjs-paused .vie-overlay:not(.vie-is-manipulating),
+.plyr:not(.plyr--hide-controls) .vie-overlay:not(.vie-is-manipulating),
+.jwplayer:not(.jw-flag-user-inactive) .vie-overlay:not(.vie-is-manipulating),
+.vie-player-active.vie-controls-visible .vie-overlay:not(.vie-is-manipulating) {
+  bottom: max(var(--vie-bottom, 6%), var(--vie-yt-controls-px, 76px));
 }
 
 /* Các kiểu khung nền tùy chọn */
@@ -1032,48 +1049,50 @@
   margin-top: 2px;
 }
 
-/* Thanh nút "Xem thêm ngữ cảnh & Từ điển" hiện ngay dưới câu phụ đề khi di chuột hoặc tạm dừng */
+/* Thanh nút học từ & điều chỉnh nhanh hiện dưới câu phụ đề khi rê chuột vào phụ đề (hoặc tạm dừng trên màn hình cảm ứng) */
 .vie-learn-bar {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: nowrap;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px;
   max-width: 100%;
   max-height: 0;
   opacity: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
   margin-top: 0;
   transition: max-height 0.18s ease, opacity 0.18s ease, margin-top 0.18s ease;
   pointer-events: none;
 }
-.vie-learn-bar::-webkit-scrollbar {
-  display: none;
-}
 
 .vie-overlay:hover .vie-learn-bar,
-.vie-player-paused .vie-overlay .vie-learn-bar,
 .vie-overlay.vie-dict-open .vie-learn-bar {
-  max-height: 36px;
+  max-height: 84px;
   opacity: 1;
   margin-top: 5px;
   pointer-events: auto;
+}
+
+@media (hover: none) {
+  .vie-player-paused .vie-overlay .vie-learn-bar {
+    max-height: 84px;
+    opacity: 1;
+    margin-top: 5px;
+    pointer-events: auto;
+  }
 }
 
 .vie-learn-btn {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 4px;
-  padding: 2.5px 9px;
+  gap: 3px;
+  padding: 2px 7.5px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.88);
+  background: rgba(15, 23, 42, 0.9);
   border: 1px solid rgba(251, 191, 36, 0.55);
   color: #fef08a;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.14s ease;
@@ -1086,7 +1105,10 @@
 }
 
 .vie-learn-tip {
-  font-size: 10.5px;
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1.25;
   color: #cbd5e1;
   opacity: 0.85;
 }
