@@ -445,41 +445,38 @@
   async function lookupWordWithGemini(word, sentence, apiKey, targetLang = "vi") {
     const prompt = root.VieStorage?.buildLookupPrompt
       ? root.VieStorage.buildLookupPrompt(word, sentence, targetLang)
-      : `Phân tích từ vựng '${word}' trong ngữ cảnh câu: "${sentence}".
-Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
-{
-  "word": "${word}",
-  "pron": "/phiên âm IPA/",
-  "pos": "Động từ (Verb) / Danh từ (Noun)...",
-  "cefr": "A1/A2/B1/B2/C1/C2",
-  "meaning": "nghĩa tiếng Việt ngắn gọn, đúng nhất trong ngữ cảnh này",
-  "note": "giải thích ngắn vì sao trong câu này từ đó có nghĩa như vậy",
-  "posVariants": [
-    {"pos": "Danh từ", "desc": "nghĩa và cách dùng khác khi là danh từ"},
-    {"pos": "Động từ", "desc": "nghĩa và cách dùng khác khi là động từ"}
-  ],
-  "examples": [
-    {"orig": "Example sentence 1", "trans": "Bản dịch ví dụ 1"},
-    {"orig": "Example sentence 2", "trans": "Bản dịch ví dụ 2"}
-  ],
-  "collocations": ["Cụm từ hay gặp 1", "Cụm từ 2"],
-  "funFact": "Một điểm thú vị hoặc sắc thái văn hóa khi dùng từ này (nếu có)"
-}`;
-
-    const body = {
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 1400,
-        responseMimeType: "application/json"
-      }
-    };
+      : `Phân tích từ vựng '${word}' trong ngữ cảnh câu: "${sentence}". Trả về JSON hợp lệ.`;
 
     const candidates = await discoverGeminiModels(apiKey);
+    const ordered = [];
+    const sticky = lastWorkingModelByKey.get(apiKey);
+    if (sticky && candidates.includes(sticky) && !isModelInCooldown(apiKey, sticky)) {
+      ordered.push(sticky);
+    }
     for (const m of candidates) {
+      if (!ordered.includes(m)) ordered.push(m);
+    }
+
+    for (const m of ordered) {
       if (isModelInCooldown(apiKey, m)) continue;
+      const isGemma = m.toLowerCase().startsWith("gemma");
+      const genConfig = {
+        temperature: 0.2,
+        maxOutputTokens: 1600
+      };
+      if (!isGemma) {
+        genConfig.responseMimeType = "application/json";
+        if (/gemini-2\.5/i.test(m)) {
+          genConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+      }
+      const body = {
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: genConfig
+      };
+
       try {
-        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 9000 });
+        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 9500 });
         let parsed = root.VieStorage?.parseJsonSafe ? root.VieStorage.parseJsonSafe(raw) : null;
         if (!parsed) {
           const clean = String(raw).replace(/```json|```/g, "").trim();
@@ -488,9 +485,14 @@ Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
           const pm = clean.match(/"pos"\s*:\s*"([^"]+)"/);
           parsed = { word, meaning: mm[1], pos: pm ? pm[1] : "" };
         }
-        return { ok: true, ...parsed };
+        lastWorkingModelByKey.set(apiKey, m);
+        const out = { ok: true, ...parsed, provider: "gemini", modelUsed: m };
+        return root.VieStorage?.normalizeLookupResult
+          ? root.VieStorage.normalizeLookupResult(out, word, sentence)
+          : out;
       } catch (err) {
-        if (err && err.isQuotaExceeded) markModelCooldown(apiKey, m, 3600000);
+        if (isInvalidKeyError(err)) break;
+        if (err && (err.isQuotaExceeded || isBillingRequiredError(err))) markModelCooldown(apiKey, m, 3600000);
         else if (!/bad json|JSON/i.test(String(err && err.message))) markModelCooldown(apiKey, m, 60000);
       }
     }
@@ -500,40 +502,48 @@ Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
   async function explainSceneWithGemini({ sentence, vi, focusWord, apiKey, targetLang = "vi" }) {
     const prompt = root.VieStorage?.buildExplainScenePrompt
       ? root.VieStorage.buildExplainScenePrompt(sentence, vi, focusWord, targetLang)
-      : `Phân tích phụ đề và hướng dẫn học ngoại ngữ:
-Câu gốc: "${sentence}"
-Dịch: "${vi}"
-${focusWord ? `Từ trọng tâm: "${focusWord}"` : ""}
-
-Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
-{
-  "literal": "Dịch sát từng từ cấu trúc câu gốc",
-  "nuance": "Sắc thái cảm xúc, ngữ cảnh hội thoại, giọng điệu nhân vật",
-  "realLife": "Cách người bản xứ thường dùng cấu trúc/từ này trong đời thực",
-  "keyPoints": ["Điểm ngữ pháp/từ vựng nổi bật 1", "Điểm nổi bật 2"]
-}`;
-
-    const body = {
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 750,
-        responseMimeType: "application/json"
-      }
-    };
+      : `Phân tích phụ đề: "${sentence}" -> "${vi}". Trả về JSON hợp lệ.`;
 
     const candidates = await discoverGeminiModels(apiKey);
+    const ordered = [];
+    const sticky = lastWorkingModelByKey.get(apiKey);
+    if (sticky && candidates.includes(sticky) && !isModelInCooldown(apiKey, sticky)) {
+      ordered.push(sticky);
+    }
     for (const m of candidates) {
+      if (!ordered.includes(m)) ordered.push(m);
+    }
+
+    for (const m of ordered) {
       if (isModelInCooldown(apiKey, m)) continue;
+      const isGemma = m.toLowerCase().startsWith("gemma");
+      const genConfig = {
+        temperature: 0.2,
+        maxOutputTokens: 900
+      };
+      if (!isGemma) {
+        genConfig.responseMimeType = "application/json";
+        if (/gemini-2\.5/i.test(m)) {
+          genConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+      }
+      const body = {
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: genConfig
+      };
+
       try {
-        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 7000 });
+        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 8000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
         if (!parsed) throw new Error("bad json");
-        return { ok: true, ...parsed };
-      } catch {
-        markModelCooldown(apiKey, m, 120000);
+        lastWorkingModelByKey.set(apiKey, m);
+        return { ok: true, ...parsed, provider: "gemini", modelUsed: m };
+      } catch (err) {
+        if (isInvalidKeyError(err)) break;
+        if (err && (err.isQuotaExceeded || isBillingRequiredError(err))) markModelCooldown(apiKey, m, 3600000);
+        else markModelCooldown(apiKey, m, 120000);
       }
     }
     throw new Error("Không thể phân tích ngữ cảnh lúc này.");

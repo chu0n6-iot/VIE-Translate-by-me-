@@ -1047,6 +1047,67 @@
       color: #fef08a;
     }
 
+    .vocab-quick-lookup-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .vocab-quick-lookup-input {
+      flex: 1;
+      padding: 6px 9px;
+      font-size: 11.5px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #f8fafc;
+    }
+
+    .vocab-quick-lookup-input:focus {
+      outline: none;
+      border-color: #fbbf24;
+      box-shadow: 0 0 8px rgba(251, 191, 36, 0.25);
+    }
+
+    .vocab-quick-lookup-box {
+      margin-bottom: 8px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, rgba(15, 23, 42, 0.92) 0%, rgba(23, 37, 68, 0.88) 100%);
+      border: 1.5px solid rgba(251, 191, 36, 0.55);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+      font-size: 11.8px;
+    }
+
+    .vocab-lang-pill {
+      font-size: 9.8px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #e2e8f0;
+    }
+
+    .vocab-baseform {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px dashed rgba(56, 189, 248, 0.45);
+      color: #bae6fd;
+    }
+
+    .vocab-cefr-pill {
+      font-size: 9.8px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+    }
+
     .vocab-meaning {
       color: #f8fafc;
       font-weight: 700;
@@ -1063,6 +1124,56 @@
       border-radius: 6px;
       border-left: 2px solid #38bdf8;
       margin-bottom: 4px;
+    }
+
+    .vocab-meanings-box {
+      margin-top: 4px;
+      margin-bottom: 4px;
+      padding: 5px 8px;
+      background: rgba(15, 23, 42, 0.62);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      border-left: 2.5px solid #38bdf8;
+      border-radius: 6px;
+    }
+
+    .vocab-meaning-sense-row {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 5px;
+      font-size: 11.2px;
+      line-height: 1.38;
+      margin-top: 2px;
+    }
+
+    .vocab-sense-idx {
+      color: #94a3b8;
+      font-weight: 700;
+      font-size: 10.5px;
+    }
+
+    .vocab-sense-gloss {
+      color: #f1f5f9;
+      font-weight: 600;
+    }
+
+    .vocab-sense-sample {
+      color: #94a3b8;
+      font-size: 10.5px;
+      font-style: italic;
+    }
+
+    .vocab-usage-box {
+      margin-top: 4px;
+      margin-bottom: 4px;
+      padding: 5px 8px;
+      background: rgba(30, 41, 59, 0.55);
+      border: 1px solid rgba(251, 191, 36, 0.32);
+      border-left: 2.5px solid #fbbf24;
+      border-radius: 6px;
+      font-size: 11.2px;
+      line-height: 1.4;
+      color: #fde68a;
     }
 
     .vocab-examples-box {
@@ -1098,6 +1209,12 @@
 
     .vocab-ex-orig:hover {
       color: #fef08a;
+    }
+
+    .vocab-ex-pron {
+      color: #7dd3fc;
+      font-size: 10.6px;
+      margin-left: 5px;
     }
 
     .vocab-ex-trans {

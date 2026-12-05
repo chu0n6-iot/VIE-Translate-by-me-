@@ -88,11 +88,478 @@
     return allResults;
   }
 
+  function normText(s) {
+    if (!s) return "";
+    if (root.VieStorage?.normalizeUnicodeText) {
+      return root.VieStorage.normalizeUnicodeText(s);
+    }
+    const fixed = String(s).replace(/\u0340/g, "\u0300").replace(/\u0341/g, "\u0301");
+    return typeof fixed.normalize === "function" ? fixed.normalize("NFC") : fixed;
+  }
+
+  function normPos(rawPos) {
+    if (root.VieStorage?.normalizePosInfo) {
+      return root.VieStorage.normalizePosInfo(rawPos);
+    }
+    const clean = normText(rawPos || "").trim();
+    return { category: "other", label: clean || "Từ vựng", shortLabel: clean || "Vocab" };
+  }
+
+  function normLang(rawLang, sample = "") {
+    if (root.VieStorage?.normalizeSourceLangCode) {
+      return root.VieStorage.normalizeSourceLangCode(rawLang, sample);
+    }
+    return String(rawLang || "").trim();
+  }
+
+  async function fetchRichGtxPayload(word, targetLang = "vi", timeoutMs = 4000) {
+    const clean = String(word || "").trim();
+    if (!clean) return null;
+    const url =
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto` +
+      `&tl=${encodeURIComponent(targetLang)}&hl=${encodeURIComponent(targetLang)}` +
+      `&dt=t&dt=bd&dt=rm&dt=md&dt=ex&dt=ss&dt=at&dj=1&q=${encodeURIComponent(clean)}`;
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) throw new Error(`GTX HTTP ${res.status}`);
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        const legacyTrans = Array.isArray(data[0])
+          ? data[0].map((item) => item?.[0] || "").join("").trim()
+          : "";
+        return {
+          sentences: [{ trans: legacyTrans, orig: clean }],
+          src: typeof data[2] === "string" ? data[2] : ""
+        };
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function buildSmartUsageGuide(word, posCategory, sentence = "", sourceLang = "", targetLang = "vi") {
+    const isVi = (targetLang || "vi") === "vi";
+    const s = String(sentence || "").trim();
+    const tips = [];
+
+    const posGuidesVi = {
+      noun: "Danh từ: thường làm chủ ngữ, tân ngữ hoặc đi sau mạo từ/lượng từ/tính từ sở hữu.",
+      verb: "Động từ: đóng vai trò vị ngữ chính; chú ý chia thì/thể hoặc tân ngữ/giới từ đi kèm.",
+      adj: "Tính từ: đứng bổ nghĩa cho danh từ hoặc đi sau động từ nối (be/seem/trở nên...).",
+      adv: "Trạng từ: bổ nghĩa cho động từ, tính từ hoặc cả câu; nếu đứng đầu câu thường ngăn cách bằng dấu phẩy (,).",
+      pronoun: "Đại từ: dùng thay thế danh từ đã nhắc tới để tránh lặp từ trong câu.",
+      prep: "Giới từ: đứng trước cụm danh từ/V-ing để chỉ quan hệ thời gian, vị trí, mục đích.",
+      conj: "Liên từ: nối hai vế câu/mệnh đề; chú ý dấu phẩy (,) hoặc chấm phẩy (;) giữa các mệnh đề.",
+      interj: "Thán từ: biểu thị cảm xúc trực tiếp, thường đứng đầu câu kèm dấu chấm than (!) hoặc dấu phẩy (,).",
+      particle: "Trợ từ / Lượng từ: gắn sau từ/cuối câu để đánh dấu chức năng ngữ pháp hoặc sắc thái ngữ điệu.",
+      idiom: "Cụm cố định / Thành ngữ: dùng nguyên cụm theo ngữ cảnh giao tiếp thay vì tách nghĩa từng từ rời."
+    };
+
+    const posGuidesEn = {
+      noun: "Noun: functions as subject/object or follows determiners, possessives, and prepositions.",
+      verb: "Verb: core predicate; pay attention to tense, aspect, conjugation, and following prepositions.",
+      adj: "Adjective: modifies a noun or follows linking verbs.",
+      adv: "Adverb: modifies verbs, adjectives, or whole clauses (often followed by a comma when sentence-initial).",
+      conj: "Conjunction: links clauses/phrases; note comma or semicolon placement between clauses.",
+      particle: "Particle / Classifier: marks grammatical role, counting unit, or sentence-final nuance."
+    };
+
+    const guideMap = isVi ? posGuidesVi : posGuidesEn;
+    if (guideMap[posCategory]) {
+      tips.push(guideMap[posCategory]);
+    }
+
+    if (s && s !== word) {
+      if (/[?？]$/.test(s)) {
+        tips.push(
+          isVi
+            ? "Ngữ điệu & dấu câu: Dùng trong câu hỏi ('?') — lên giọng cuối câu hoặc nhấn mạnh sắc thái nghi vấn/tu từ."
+            : "Punctuation & tone: Used in an interrogative/rhetorical question ('?')."
+        );
+      } else if (/[!！]$/.test(s)) {
+        tips.push(
+          isVi
+            ? "Ngữ điệu & dấu câu: Câu cảm thán/nhấn mạnh ('!') — thể hiện cảm xúc mạnh hoặc lời khẳng định dứt khoát."
+            : "Punctuation & tone: Exclamatory sentence ('!') conveying strong emotion or emphasis."
+        );
+      } else if (/(\.{3}|…)/.test(s)) {
+        tips.push(
+          isVi
+            ? "Dấu câu ('...'): Tạo nhịp ngập ngừng, bỏ lửng ý hoặc chuyển mạch cảm xúc tự nhiên trong hội thoại."
+            : "Ellipsis ('...'): Indicates hesitation, trailing thought, or dramatic pause."
+        );
+      } else if (/[,，;；—–]/.test(s)) {
+        tips.push(
+          isVi
+            ? "Cấu trúc ngắt câu: Có dấu ngắt mệnh đề (',' / ';') giúp tách ý nền và làm nổi bật mệnh đề chứa từ vựng."
+            : "Clause punctuation: Uses comma/semicolon pauses to separate clauses clearly."
+        );
+      }
+    }
+
+    if (isVi && (sourceLang === "zh-CN" || sourceLang === "zh-TW" || sourceLang === "ja")) {
+      tips.push("Lưu ý ngôn ngữ: Tiếng Trung/Nhật viết liền không dấu cách và dùng dấu chấm tròn '。', dấu phẩy '，'/'、' khi ngắt câu.");
+    } else if (isVi && sourceLang === "ko") {
+      tips.push("Lưu ý tiếng Hàn: Chú ý tiểu từ (은/는, 이/가, 을/를) gắn liền ngay sau danh từ và đuôi câu thể lịch sự (-요/-습니다).");
+    } else if (isVi && sourceLang === "fr") {
+      tips.push("Lưu ý tiếng Pháp: Chú ý giống đực/cái (le/la), hiện tượng lược âm với dấu nháy đơn (l', d', qu') và khoảng trắng trước dấu '!' / '?'.");
+    }
+
+    return tips.join(" ");
+  }
+
+  async function lookupWordWithGoogleFree(word, sentence = "", targetLang = "vi") {
+    const cleanWord = String(word || "").trim();
+    if (!cleanWord) throw new Error("Từ cần tra trống.");
+
+    const hasDistinctSentence = Boolean(sentence && String(sentence).trim() && String(sentence).trim() !== cleanWord);
+    const [primaryData, ctxTrans] = await Promise.all([
+      fetchRichGtxPayload(cleanWord, targetLang, 4200),
+      hasDistinctSentence ? translateWithGoogleFree(sentence, targetLang, 3500).catch(() => "") : Promise.resolve("")
+    ]);
+
+    const rawTrans = normText(
+      (primaryData?.sentences || [])
+        .map((s) => s?.trans || "")
+        .join("")
+        .trim()
+    );
+    const rawTranslit = normText(
+      (primaryData?.sentences || []).map((s) => s?.src_translit || "").find(Boolean) || ""
+    );
+    const sourceLang = normLang(primaryData?.src || "", cleanWord || sentence);
+
+    const hasTargetDict = Array.isArray(primaryData?.dict) && primaryData.dict.length > 0;
+    let enBridgeData = null;
+    if (!hasTargetDict && targetLang !== "en" && sourceLang !== "en") {
+      try {
+        enBridgeData = await fetchRichGtxPayload(cleanWord, "en", 3200);
+      } catch {}
+    }
+
+    const activeDict = hasTargetDict
+      ? primaryData.dict
+      : Array.isArray(enBridgeData?.dict)
+      ? enBridgeData.dict
+      : [];
+    const dictNeedsTargetTranslate = !hasTargetDict && activeDict.length > 0 && targetLang !== "en";
+
+    const defsSource =
+      Array.isArray(primaryData?.definitions) && primaryData.definitions.length
+        ? primaryData.definitions
+        : Array.isArray(enBridgeData?.definitions)
+        ? enBridgeData.definitions
+        : [];
+
+    const primaryPosRaw =
+      activeDict[0]?.pos ||
+      defsSource[0]?.pos ||
+      (cleanWord.trim().split(/\s+/).length >= 2 ? "Phrase (Cụm từ)" : "");
+    const posInfo = normPos(primaryPosRaw);
+
+    const baseFormCandidate = normText(
+      activeDict[0]?.base_form || primaryData?.dict?.[0]?.base_form || ""
+    ).trim();
+    const baseForm =
+      baseFormCandidate && baseFormCandidate.toLowerCase() !== cleanWord.toLowerCase()
+        ? baseFormCandidate
+        : "";
+
+    const altList = (primaryData?.alternative_translations?.[0]?.alternative || [])
+      .map((a) => normText(a?.word_postproc || "").trim())
+      .filter((t) => t && t.toLowerCase() !== cleanWord.toLowerCase());
+    const uniqueAlts = [...new Set(altList)];
+
+    // Collect raw example sentences from dictionary definitions + examples corpus
+    const rawExampleTexts = [];
+    for (const defGroup of defsSource) {
+      for (const entry of defGroup?.entry || []) {
+        if (entry?.example) {
+          const cleanEx = normText(String(entry.example).replace(/<\/?b>/gi, "")).trim();
+          if (cleanEx && !rawExampleTexts.includes(cleanEx)) rawExampleTexts.push(cleanEx);
+        }
+        if (rawExampleTexts.length >= 2) break;
+      }
+      if (rawExampleTexts.length >= 2) break;
+    }
+    const exCorpus = primaryData?.examples?.example || enBridgeData?.examples?.example || [];
+    for (const ex of exCorpus) {
+      if (rawExampleTexts.length >= 2) break;
+      const cleanEx = normText(String(ex?.text || "").replace(/<\/?b>/gi, "")).trim();
+      if (cleanEx && !rawExampleTexts.includes(cleanEx)) rawExampleTexts.push(cleanEx);
+    }
+
+    // Batch translate English bridge sense clusters + example sentences in a single request
+    const bridgeSenseGroups = dictNeedsTargetTranslate
+      ? activeDict.slice(0, 4).map((d) => (d.terms || []).slice(0, 4).join(", "))
+      : [];
+    const batchInputs = [...bridgeSenseGroups, ...rawExampleTexts];
+    let batchTranslated = [];
+    if (batchInputs.length > 0) {
+      try {
+        batchTranslated = await translateBatchWithGoogleFree(batchInputs, targetLang, 4200);
+      } catch {
+        batchTranslated = [];
+      }
+    }
+
+    const dedupCommaTerms = (str) => {
+      const seen = new Set();
+      return normText(str || "")
+        .split(/,\s*/)
+        .map((t) => t.trim())
+        .filter((t) => {
+          const k = t.toLowerCase();
+          if (!k || seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        })
+        .join(", ");
+    };
+
+    const translatedBridgeGroups = bridgeSenseGroups.map((_, i) =>
+      dedupCommaTerms(batchTranslated[i] || bridgeSenseGroups[i] || "")
+    );
+    const translatedExamples = rawExampleTexts.map((orig, idx) => ({
+      orig,
+      pron: "",
+      trans: normText(batchTranslated[bridgeSenseGroups.length + idx] || "").trim()
+    }));
+
+    if (hasDistinctSentence && translatedExamples.length < 3) {
+      const cleanSent = normText(sentence).trim();
+      if (!translatedExamples.some((e) => e.orig.toLowerCase() === cleanSent.toLowerCase())) {
+        translatedExamples.unshift({
+          orig: cleanSent,
+          pron: "",
+          trans: normText(ctxTrans || "").trim()
+        });
+      }
+    }
+
+    // Build structured multi-sense meanings + POS variants
+    const meanings = [];
+    const posVariants = [];
+    const lowerCtxTrans = normText(ctxTrans || "").toLowerCase();
+
+    if (activeDict.length > 0) {
+      activeDict.slice(0, 4).forEach((d, dIdx) => {
+        const dPos = normPos(d.pos).label;
+        if (dictNeedsTargetTranslate) {
+          const gloss = translatedBridgeGroups[dIdx] || dedupCommaTerms((d.terms || []).slice(0, 4).join(", "));
+          const enClue = (d.terms || []).slice(0, 3).join(", ");
+          if (gloss) {
+            posVariants.push({ pos: dPos, desc: gloss });
+            const matchedBridge = Boolean(
+              lowerCtxTrans &&
+                gloss
+                  .split(/,\s*/)
+                  .some((part) => part.length >= 2 && lowerCtxTrans.includes(part.toLowerCase()))
+            );
+            meanings.push({
+              pos: dPos,
+              gloss,
+              sample: enClue && enClue.toLowerCase() !== gloss.toLowerCase() ? `(${enClue})` : "",
+              inContext: matchedBridge
+            });
+          }
+        } else {
+          const cleanTerms = (d.terms || []).map((t) => normText(t).trim()).filter(Boolean);
+          if (cleanTerms.length) {
+            posVariants.push({ pos: dPos, desc: cleanTerms.slice(0, 6).join(", ") });
+          }
+          const fullEntries = Array.isArray(d.entry) && d.entry.length
+            ? d.entry
+            : cleanTerms.map((w) => ({ word: w, reverse_translation: [] }));
+          // Prioritize entries whose Vietnamese gloss appears in the translated context sentence
+          const sortedEntries = [...fullEntries].sort((a, b) => {
+            const aw = normText(a?.word || "").trim().toLowerCase();
+            const bw = normText(b?.word || "").trim().toLowerCase();
+            const aHit = lowerCtxTrans && aw.length >= 2 && lowerCtxTrans.includes(aw) ? 1 : 0;
+            const bHit = lowerCtxTrans && bw.length >= 2 && lowerCtxTrans.includes(bw) ? 1 : 0;
+            return bHit - aHit;
+          });
+          for (const ent of sortedEntries.slice(0, dIdx === 0 ? 3 : 2)) {
+            const wVi = normText(ent.word || "").trim();
+            if (!wVi) continue;
+            const rev = (ent.reverse_translation || [])
+              .map((r) => normText(r).trim())
+              .filter((r) => r && r.toLowerCase() !== cleanWord.toLowerCase())
+              .slice(0, 3)
+              .join(", ");
+            const matchedCtx = Boolean(lowerCtxTrans && wVi.length >= 2 && lowerCtxTrans.includes(wVi.toLowerCase()));
+            meanings.push({
+              pos: dPos,
+              gloss: wVi,
+              sample: rev ? `≈ ${rev}` : "",
+              inContext: matchedCtx
+            });
+          }
+        }
+      });
+    }
+
+    // Add direct translation & context-verified alternatives without pivot-noise
+    const candidateAlts = activeDict.length > 0 ? uniqueAlts.slice(0, 2) : uniqueAlts.slice(0, 4);
+    if (rawTrans && !candidateAlts.some((a) => a.toLowerCase() === rawTrans.toLowerCase())) {
+      candidateAlts.unshift(rawTrans);
+    }
+    for (const alt of candidateAlts) {
+      if (!alt) continue;
+      if (!meanings.some((m) => m.gloss.toLowerCase() === alt.toLowerCase())) {
+        const matchedCtx = Boolean(lowerCtxTrans && alt.length >= 2 && lowerCtxTrans.includes(alt.toLowerCase()));
+        meanings.unshift({
+          pos: posInfo.label,
+          gloss: alt,
+          sample: "",
+          inContext: matchedCtx
+        });
+      }
+    }
+
+    // Pick best contextual meaning
+    const exactCtxSense = meanings.find((m) => m.inContext);
+    if (!exactCtxSense && meanings.length > 0) {
+      meanings[0].inContext = true;
+    }
+    const primaryMeaning =
+      exactCtxSense?.gloss ||
+      rawTrans ||
+      uniqueAlts[0] ||
+      meanings[0]?.gloss ||
+      cleanWord;
+
+    // Sort meanings so contextual sense comes first, max 5
+    meanings.sort((a, b) => Number(b.inContext) - Number(a.inContext));
+    const finalMeanings = meanings.slice(0, 5);
+
+    // Extract collocations / synonyms from synsets or reverse translations
+    const collocations = [];
+    const synsets = primaryData?.synsets || enBridgeData?.synsets || [];
+    for (const sg of synsets) {
+      for (const se of sg?.entry || []) {
+        for (const syn of se?.synonym || []) {
+          const cleanSyn = normText(syn).trim();
+          if (
+            cleanSyn &&
+            cleanSyn.toLowerCase() !== cleanWord.toLowerCase() &&
+            !collocations.includes(cleanSyn)
+          ) {
+            collocations.push(cleanSyn);
+          }
+          if (collocations.length >= 5) break;
+        }
+        if (collocations.length >= 5) break;
+      }
+      if (collocations.length >= 5) break;
+    }
+
+    const pron =
+      rawTranslit && rawTranslit.toLowerCase() !== cleanWord.toLowerCase() ? rawTranslit : "";
+    const usage = buildSmartUsageGuide(cleanWord, posInfo.category, sentence, sourceLang, targetLang);
+    const note =
+      hasDistinctSentence && ctxTrans
+        ? `Cả câu: "${normText(ctxTrans)}"`
+        : defsSource[0]?.entry?.[0]?.gloss
+        ? `Định nghĩa gốc: ${normText(defsSource[0].entry[0].gloss)}`
+        : "";
+
+    const rawResult = {
+      ok: true,
+      word: cleanWord,
+      baseForm,
+      sourceLang,
+      pron,
+      pos: posInfo.label,
+      posCategory: posInfo.category,
+      meaning: primaryMeaning,
+      meanings: finalMeanings,
+      posVariants: posVariants.length > 1 ? posVariants : [],
+      usage,
+      examples: translatedExamples.slice(0, 3),
+      collocations,
+      note,
+      provider: "gtx"
+    };
+
+    return root.VieStorage?.normalizeLookupResult
+      ? root.VieStorage.normalizeLookupResult(rawResult, cleanWord, sentence)
+      : rawResult;
+  }
+
+  async function explainSceneWithGoogleFree({ sentence = "", vi = "", focusWord = "", targetLang = "vi" } = {}) {
+    const cleanSent = normText(sentence).trim();
+    if (!cleanSent) throw new Error("Câu phân tích trống.");
+    const finalVi = vi && vi.trim() ? normText(vi).trim() : await translateWithGoogleFree(cleanSent, targetLang, 3500).catch(() => "");
+
+    const candidateFocus =
+      (focusWord && focusWord.trim()) ||
+      cleanSent
+        .split(/[\s,.;:!?()"“”«»。，！？]+/)
+        .filter((w) => w.length >= 4)[0] ||
+      "";
+
+    let wordInfo = null;
+    if (candidateFocus) {
+      try {
+        wordInfo = await lookupWordWithGoogleFree(candidateFocus, cleanSent, targetLang);
+      } catch {}
+    }
+
+    const srcLang = normLang(wordInfo?.sourceLang || "", cleanSent);
+    const usageNote = buildSmartUsageGuide(
+      candidateFocus || cleanSent,
+      wordInfo?.posCategory || "other",
+      cleanSent,
+      srcLang,
+      targetLang
+    );
+
+    const keyPoints = [];
+    if (wordInfo?.word && wordInfo?.meaning) {
+      const extraSenses = (wordInfo.meanings || [])
+        .map((m) => m.gloss)
+        .filter((g) => g && g !== wordInfo.meaning)
+        .slice(0, 3);
+      keyPoints.push(
+        `Từ trọng tâm "${wordInfo.word}" [${wordInfo.pos || "Từ vựng"}]: nghĩa trong câu là "${wordInfo.meaning}"${
+          extraSenses.length ? ` (các nghĩa khác: ${extraSenses.join(", ")})` : ""
+        }.`
+      );
+    }
+    if (usageNote) keyPoints.push(usageNote);
+    keyPoints.push("💡 Mẹo: Kết nối thêm Gemini / Groq / OpenRouter miễn phí trong Popup để mở khóa phân tích chuyên sâu sắc thái nhân vật bằng AI!");
+
+    return {
+      ok: true,
+      literal: finalVi || cleanSent,
+      nuance: usageNote || "Câu hội thoại theo ngữ cảnh trực tiếp của cảnh phim.",
+      realLife:
+        wordInfo?.examples?.[0]?.orig && wordInfo.examples[0].orig !== cleanSent
+          ? `Mẫu câu tương tự: "${wordInfo.examples[0].orig}"${
+              wordInfo.examples[0].trans ? ` ➔ ${wordInfo.examples[0].trans}` : ""
+            }`
+          : `Có thể áp dụng trực tiếp cấu trúc "${cleanSent}" trong hội thoại tương đương.`,
+      keyPoints,
+      provider: "gtx",
+      fallback: true
+    };
+  }
+
   root.VieGTX = {
     translate: translateWithGoogleFree,
     translateWithGoogleFree,
     translateBatch: translateBatchWithGoogleFree,
-    translateBatchWithGoogleFree
+    translateBatchWithGoogleFree,
+    lookupWord: lookupWordWithGoogleFree,
+    lookupWordWithGoogleFree,
+    explainScene: explainSceneWithGoogleFree,
+    explainSceneWithGoogleFree
   };
   root.VieGtx = root.VieGTX;
 })(typeof self !== "undefined" ? self : this);
+

@@ -16,12 +16,24 @@
 
   function getPosClass(posText) {
     const p = (posText || "").toLowerCase().trim();
-    if (p.includes("noun") || p.includes("danh từ") || p === "n." || p === "n") return "vie-pos-noun";
-    if (p.includes("verb") || p.includes("động từ") || p === "v." || p === "v") return "vie-pos-verb";
-    if (p.includes("adj") || p.includes("tính từ")) return "vie-pos-adj";
-    if (p.includes("adv") || p.includes("phó từ") || p.includes("trạng từ")) return "vie-pos-adv";
-    if (p.includes("idiom") || p.includes("thành ngữ")) return "vie-pos-idiom";
+    if (/phrasal|cụm động từ|idiom|thành ngữ|slang|lóng|cụm từ|phrase/.test(p)) return "vie-pos-idiom";
+    if (p.includes("adv") || p.includes("phó từ") || p.includes("trạng từ") || /부사|副詞|副词/.test(p)) return "vie-pos-adv";
+    if (p.includes("adj") || p.includes("tính từ") || /형용사|形容詞|形容词/.test(p)) return "vie-pos-adj";
+    if (p.includes("pron") || p.includes("đại từ")) return "vie-pos-pron";
+    if (p.includes("prep") || p.includes("giới từ") || p.includes("conj") || p.includes("liên từ")) return "vie-pos-prep";
+    if (p.includes("particle") || p.includes("trợ từ") || p.includes("lượng từ") || p.includes("classifier")) return "vie-pos-particle";
+    if (p.includes("verb") || p.includes("động từ") || p === "v." || p === "v" || /동사|動詞|动词/.test(p)) return "vie-pos-verb";
+    if (p.includes("noun") || p.includes("danh từ") || p === "n." || p === "n" || /명사|名詞|名词/.test(p)) return "vie-pos-noun";
     return "vie-pos-other";
+  }
+
+  function formatPronDisplay(pron, sourceLang = "") {
+    const clean = String(pron || "").replace(/^\/+|\/+$/g, "").replace(/^\[+|\]+$/g, "").trim();
+    if (!clean) return "";
+    if (sourceLang === "zh-CN" || sourceLang === "zh-TW" || sourceLang === "ja" || sourceLang === "ko") {
+      return `[${clean}]`;
+    }
+    return `/${clean}/`;
   }
 
   function formatSubtitleDecorations(origText, viText, isLyricsTrack = false) {
@@ -77,17 +89,31 @@
   }
 
   function detectLanguageForSpeech(text, langHint = "") {
-    if (langHint && langHint !== "orig" && langHint !== "none") return langHint;
+    if (langHint && langHint !== "orig" && langHint !== "none" && langHint !== "all") {
+      const bcpMap = root.VieStorage?.LANG_BCP47_MAP || {};
+      if (bcpMap[langHint]) return bcpMap[langHint];
+      if (langHint.includes("-")) return langHint;
+      const norm = root.VieStorage?.normalizeSourceLangCode?.(langHint, "");
+      if (norm && bcpMap[norm]) return bcpMap[norm];
+    }
     const s = (text || "").trim();
     if (/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(s)) {
-      return /[\u3040-\u309f\u30a0-\u30ff]/.test(s) ? "ja-JP" : "zh-CN";
+      if (/[\u3040-\u309f\u30a0-\u30ff]/.test(s)) return "ja-JP";
+      return /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東]/.test(s) ? "zh-TW" : "zh-CN";
     }
-    if (/[\uac00-\ud7af]/.test(s)) return "ko-KR";
+    if (/[\uac00-\ud7af\u1100-\u11ff]/.test(s)) return "ko-KR";
     if (/[\u0e00-\u0e7f]/.test(s)) return "th-TH";
-    if (/[\u0400-\u04ff]/.test(s)) return "ru-RU";
-    if (/[àâçéèêëîïôûùüÿœæ]/i.test(s)) return "fr-FR";
+    if (/[\u0400-\u04ff]/.test(s)) return /[іїєґ]/i.test(s) ? "uk-UA" : "ru-RU";
+    if (/[\u0600-\u06ff]/.test(s)) return "ar-SA";
+    if (/[\u0900-\u097f]/.test(s)) return "hi-IN";
+    if (/[\u0980-\u09ff]/.test(s)) return "bn-BD";
+    if (/[\u0370-\u03ff]/.test(s)) return "el-GR";
+    if (/[\u0590-\u05ff]/.test(s)) return "he-IL";
+    if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]/.test(s)) return "vi-VN";
+    if (/[àâçéèêëîïôûùüÿœæ]|(?:\b(?:l'|d'|j'|qu'|c'est|n'est)\w*)/i.test(s)) return "fr-FR";
     if (/[äöüß]/i.test(s)) return "de-DE";
     if (/[áéíóúñ¿¡]/i.test(s)) return "es-ES";
+    if (/[ãõ]/i.test(s)) return "pt-PT";
     return "en-US";
   }
 
@@ -184,25 +210,41 @@
       const stored = await chrome.storage.local.get({ savedVocab: [], learningLang: "all" });
       const list = Array.isArray(stored.savedVocab) ? stored.savedVocab : [];
       const wordKey = (item.word || "").toLowerCase();
-      const allowedLearningLanguages = ["zh-CN", "zh-TW", "ja", "ko"];
+      const allowedLearningLanguages = Array.isArray(root.VieStorage?.SUPPORTED_LANGUAGES)
+        ? root.VieStorage.SUPPORTED_LANGUAGES.map((l) => l.code)
+        : ["en", "zh-CN", "zh-TW", "ja", "ko", "fr", "de", "es", "ru", "th", "it", "pt", "vi"];
       const detectScriptLang = (txt) => {
         if (/[\u3040-\u30ff]/.test(txt)) return "ja";
         if (/[\uac00-\ud7af\u1100-\u11ff]/.test(txt)) return "ko";
-        if (/[\u4e00-\u9fff]/.test(txt)) return "zh-CN";
-        return "";
+        if (/[\u4e00-\u9fff]/.test(txt)) {
+          return /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東]/.test(txt) ? "zh-TW" : "zh-CN";
+        }
+        if (root.VieStorage?.normalizeSourceLangCode) {
+          return root.VieStorage.normalizeSourceLangCode("", txt);
+        }
+        return /[a-zA-Z]/.test(txt) ? "en" : "";
       };
-      const lang = allowedLearningLanguages.includes(stored.learningLang)
-        ? stored.learningLang
-        : detectScriptLang(item.word || item.sentence || "");
+      const detectedFromLookup = root.VieStorage?.normalizeSourceLangCode
+        ? root.VieStorage.normalizeSourceLangCode(item.sourceLang || item.lang || "", "")
+        : (item.sourceLang || item.lang || "");
+      const lang =
+        (detectedFromLookup && allowedLearningLanguages.includes(detectedFromLookup) ? detectedFromLookup : "") ||
+        (allowedLearningLanguages.includes(stored.learningLang) ? stored.learningLang : "") ||
+        detectScriptLang(item.word || item.sentence || "");
       const existsIdx = list.findIndex(
         (x) => (x.word || "").toLowerCase() === wordKey && (x.lang || "") === lang
       );
       const entry = {
         word: item.word,
+        baseForm: item.baseForm || "",
         lang,
         pron: item.pron || "",
         pos: item.pos || "Từ vựng",
+        posCategory: item.posCategory || "",
         meaning: item.meaning || "",
+        meanings: Array.isArray(item.meanings) ? item.meanings : [],
+        usage: item.usage || "",
+        note: item.note || "",
         sentence: item.sentence || "",
         cefr: item.cefr || "",
         posVariants: Array.isArray(item.posVariants) ? item.posVariants : [],
@@ -223,6 +265,67 @@
         }, 1600);
       }
     } catch {}
+  }
+
+  const _wordSegmenters = new Map();
+  function getWordSegmenter(locale) {
+    if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return null;
+    if (!_wordSegmenters.has(locale)) {
+      try {
+        _wordSegmenters.set(locale, new Intl.Segmenter(locale, { granularity: "word" }));
+      } catch {
+        _wordSegmenters.set(locale, null);
+      }
+    }
+    return _wordSegmenters.get(locale);
+  }
+
+  const SPACELESS_SCRIPT_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u0e00-\u0e7f]/;
+  const TRIM_PUNCT_RE =
+    /^[.,!?;:"“”'‘’«»¿¡()\[\]{}<>…\-–—。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+|[.,!?;:"“”'‘’«»¿¡()\[\]{}<>…\-–—。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+$/g;
+
+  function appendInteractiveTokens(parentEl, textLine) {
+    const str = String(textLine || "");
+    if (!str) return;
+
+    if (SPACELESS_SCRIPT_RE.test(str)) {
+      const segLocale = /[\u3040-\u30ff]/.test(str) ? "ja" : /[\u0e00-\u0e7f]/.test(str) ? "th" : "zh";
+      const segmenter = getWordSegmenter(segLocale);
+      if (segmenter) {
+        for (const part of segmenter.segment(str)) {
+          const seg = part.segment;
+          const cleanWord = seg.replace(TRIM_PUNCT_RE, "").trim();
+          if (part.isWordLike && cleanWord) {
+            const span = document.createElement("span");
+            span.className = "vie-word";
+            span.dataset.word = cleanWord;
+            span.textContent = seg;
+            parentEl.appendChild(span);
+          } else {
+            parentEl.appendChild(document.createTextNode(seg));
+          }
+        }
+        return;
+      }
+    }
+
+    const tokens = str.split(/(\s+)/).filter(Boolean);
+    for (const tok of tokens) {
+      if (/^\s+$/.test(tok)) {
+        parentEl.appendChild(document.createTextNode(tok));
+        continue;
+      }
+      const cleanWord = tok.replace(TRIM_PUNCT_RE, "");
+      if (!cleanWord) {
+        parentEl.appendChild(document.createTextNode(tok));
+        continue;
+      }
+      const span = document.createElement("span");
+      span.className = "vie-word";
+      span.dataset.word = cleanWord;
+      span.textContent = tok;
+      parentEl.appendChild(span);
+    }
   }
 
   function renderInteractiveWords(origEl, text) {
@@ -247,43 +350,11 @@
         lineWrap.appendChild(dashSpan);
 
         const cleanLine = line.replace(/^[-–—]\s*/, "");
-        const tokens = cleanLine.split(/(\s+)/).filter(Boolean);
-        for (const tok of tokens) {
-          if (/^\s+$/.test(tok)) {
-            lineWrap.appendChild(document.createTextNode(tok));
-            continue;
-          }
-          const cleanWord = tok.replace(/^[.,!?;:"“”'‘’()\[\]{}<>…\-♪♫♬]+|[.,!?;:"“”'‘’()\[\]{}<>…\-♪♫♬]+$/g, "");
-          if (!cleanWord) {
-            lineWrap.appendChild(document.createTextNode(tok));
-            continue;
-          }
-          const span = document.createElement("span");
-          span.className = "vie-word";
-          span.dataset.word = cleanWord;
-          span.textContent = tok;
-          lineWrap.appendChild(span);
-        }
+        appendInteractiveTokens(lineWrap, cleanLine);
         origEl.appendChild(lineWrap);
       });
     } else {
-      const tokens = raw.split(/(\s+)/).filter(Boolean);
-      for (const tok of tokens) {
-        if (/^\s+$/.test(tok)) {
-          origEl.appendChild(document.createTextNode(tok));
-          continue;
-        }
-        const cleanWord = tok.replace(/^[.,!?;:"“”'‘’()\[\]{}<>…\-♪♫♬]+|[.,!?;:"“”'‘’()\[\]{}<>…\-♪♫♬]+$/g, "");
-        if (!cleanWord) {
-          origEl.appendChild(document.createTextNode(tok));
-          continue;
-        }
-        const span = document.createElement("span");
-        span.className = "vie-word";
-        span.dataset.word = cleanWord;
-        span.textContent = tok;
-        origEl.appendChild(span);
-      }
+      appendInteractiveTokens(origEl, raw);
     }
   }
 
@@ -1062,10 +1133,18 @@
         return;
       }
 
+      const srcLang = res.sourceLang || res.lang || "";
+      const langBadge = srcLang
+        ? (root.VieStorage?.LANGUAGE_SHORT_BADGES?.[srcLang] || srcLang.toUpperCase())
+        : "";
+      const pronDisplay = formatPronDisplay(res.pron, srcLang);
       const posClass = getPosClass(res.pos);
+      const meaningsList = Array.isArray(res.meanings)
+        ? res.meanings.filter((m) => m && (m.gloss || typeof m === "string"))
+        : [];
       const posVariants = Array.isArray(res.posVariants) ? res.posVariants : [];
       const examplesList = Array.isArray(res.examples)
-        ? res.examples.map((ex) => (typeof ex === "string" ? { orig: ex, trans: "" } : ex))
+        ? res.examples.map((ex) => (typeof ex === "string" ? { orig: ex, pron: "", trans: "" } : ex))
         : [];
       const collocationsList = Array.isArray(res.collocations)
         ? res.collocations.filter(Boolean)
@@ -1079,10 +1158,12 @@
         <div class="vie-dict-header">
           <div class="vie-dict-title">
             <span class="vie-dict-word">${escapeHtml(res.word || word)}</span>
-            ${res.pron ? `<span class="vie-dict-pron">/${escapeHtml(res.pron.replace(/^\/|\/$/g, ""))}/</span>` : ""}
+            ${res.baseForm ? `<span class="vie-dict-baseform" title="Dạng nguyên mẫu / từ điển">gốc: ${escapeHtml(res.baseForm)}</span>` : ""}
+            ${langBadge ? `<span class="vie-dict-lang-badge">${escapeHtml(langBadge)}</span>` : ""}
+            ${pronDisplay ? `<span class="vie-dict-pron">${escapeHtml(pronDisplay)}</span>` : ""}
             ${res.pos ? `<span class="vie-dict-pos ${posClass}">${escapeHtml(res.pos)}</span>` : ""}
             ${res.cefr ? `<span class="vie-dict-cefr">${escapeHtml(res.cefr)}</span>` : ""}
-            <button type="button" class="vie-dict-speak" title="Nghe phát âm">🔊</button>
+            <button type="button" class="vie-dict-speak" title="Nghe phát âm bản xứ">🔊</button>
           </div>
           <div class="vie-dict-actions">
             <button type="button" class="vie-dict-save" title="Lưu vào Sổ từ vựng">⭐ Lưu từ</button>
@@ -1090,6 +1171,32 @@
           </div>
         </div>
         <div class="vie-dict-meaning">🎯 ${escapeHtml(res.meaning || "")}</div>
+        ${
+          meaningsList.length > 1
+            ? `
+        <div class="vie-dict-meanings-box">
+          <div class="vie-dict-meanings-title">📚 Các nghĩa của từ (Đa nghĩa &amp; Từ loại):</div>
+          <div class="vie-dict-meanings-list">
+            ${meaningsList
+              .map((m, idx) => {
+                const gloss = typeof m === "string" ? m : m.gloss || "";
+                const mPos = typeof m === "object" && m.pos ? m.pos : "";
+                const sample = typeof m === "object" && m.sample ? m.sample : "";
+                const inCtx = typeof m === "object" && m.inContext;
+                return `
+              <div class="vie-dict-meaning-row ${inCtx ? "is-context" : ""}">
+                <span class="vie-dict-sense-num">${idx + 1}.</span>
+                ${mPos ? `<span class="vie-dict-pos-mini vie-dict-pos ${getPosClass(mPos)}">${escapeHtml(mPos)}</span>` : ""}
+                <span class="vie-dict-sense-gloss">${escapeHtml(gloss)}</span>
+                ${sample ? `<span class="vie-dict-sense-sample">${escapeHtml(sample)}</span>` : ""}
+                ${inCtx ? `<span class="vie-dict-ctx-pill">Ngữ cảnh này</span>` : ""}
+              </div>`;
+              })
+              .join("")}
+          </div>
+        </div>`
+            : ""
+        }
         ${
           posVariants.length > 0
             ? `
@@ -1100,7 +1207,7 @@
               .map(
                 (v) => `
               <div class="vie-dict-multipos-item">
-                <span class="vie-dict-pos-mini ${getPosClass(v.pos)}">${escapeHtml(v.pos)}</span>
+                <span class="vie-dict-pos-mini vie-dict-pos ${getPosClass(v.pos)}">${escapeHtml(v.pos)}</span>
                 <span class="vie-dict-multipos-desc">${escapeHtml(v.desc)}</span>
               </div>`
               )
@@ -1110,10 +1217,19 @@
             : ""
         }
         ${
+          res.usage
+            ? `
+        <div class="vie-dict-usage-box">
+          <div class="vie-dict-usage-title">✍️ Cách dùng, Mẫu câu &amp; Dấu câu:</div>
+          <div class="vie-dict-usage-text">${escapeHtml(res.usage)}</div>
+        </div>`
+            : ""
+        }
+        ${
           examplesList.length > 0
             ? `
         <div class="vie-dict-section">
-          <div class="vie-dict-section-title">🗣️ Ví dụ thực tế khác ngoài đời:</div>
+          <div class="vie-dict-section-title">🗣️ Ví dụ đặt câu &amp; Ngữ cảnh thực tế:</div>
           <div class="vie-dict-examples-list">
             ${examplesList
               .map(
@@ -1123,6 +1239,7 @@
                   <button type="button" class="vie-dict-mini-speak" data-text="${escapeHtml(ex.orig || "")}" title="Nghe câu ví dụ">🔊</button>
                   <span>${escapeHtml(ex.orig || "")}</span>
                 </div>
+                ${ex.pron ? `<div class="vie-dict-example-pron">${escapeHtml(ex.pron)}</div>` : ""}
                 ${ex.trans ? `<div class="vie-dict-example-trans">➔ ${escapeHtml(ex.trans)}</div>` : ""}
               </div>`
               )
@@ -1135,9 +1252,14 @@
           collocationsList.length > 0
             ? `
         <div class="vie-dict-synonyms-box">
-          <span class="vie-dict-syn-label">🧩 Cụm đi kèm:</span>
+          <span class="vie-dict-syn-label">🧩 Cụm đi kèm / Đồng nghĩa:</span>
           <span class="vie-dict-syn-tags">
-            ${collocationsList.map((c) => `<span class="vie-dict-syn-tag">${escapeHtml(c)}</span>`).join("")}
+            ${collocationsList
+              .map(
+                (c) =>
+                  `<span class="vie-dict-syn-tag" data-colloc="${escapeHtml(String(c).replace(/\s*\(.*?\)\s*$/, ""))}" title="Bấm để nghe phát âm cụm này">${escapeHtml(c)}</span>`
+              )
+              .join("")}
           </span>
         </div>`
             : ""
@@ -1153,13 +1275,21 @@
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
           const t = btn.dataset.text;
-          if (t) speakWord(t);
+          if (t) speakWord(t, srcLang);
+        });
+      });
+
+      dictCard.querySelectorAll(".vie-dict-syn-tag").forEach((tag) => {
+        tag.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const phrase = tag.dataset.colloc;
+          if (phrase) speakWord(phrase, srcLang);
         });
       });
 
       dictCard.querySelector(".vie-dict-speak")?.addEventListener("click", (e) => {
         e.stopPropagation();
-        speakWord(res.word || word);
+        speakWord(res.word || word, srcLang);
       });
 
       const saveBtn = dictCard.querySelector(".vie-dict-save");
@@ -1321,8 +1451,12 @@
       gtx: "Google Free"
     };
     const provLabel = result?.provider ? (provMap[result.provider] || result.provider) : "";
-    const wordCount = String(text || "").trim().split(/\s+/).length;
-    const showDictBtn = Boolean(result?.isSingleWord || wordCount <= 3) && !transText.startsWith("⏳");
+    const cleanSel = String(text || "").trim();
+    const wordCount = cleanSel.split(/\s+/).length;
+    const isShortLookupable = SPACELESS_SCRIPT_RE.test(cleanSel)
+      ? cleanSel.length <= 12
+      : wordCount <= 4;
+    const showDictBtn = Boolean(result?.isSingleWord || isShortLookupable) && !transText.startsWith("⏳");
 
     el.innerHTML = `
       <div class="vie-quick-popup">
@@ -1341,7 +1475,7 @@
         <div class="vie-quick-trans">${escapeHtml(transText)}</div>
         ${showDictBtn ? `
           <div class="vie-quick-actions">
-            <button type="button" class="vie-quick-dict-btn">📖 Tra từ điển chi tiết</button>
+            <button type="button" class="vie-quick-dict-btn">📖 Tra từ điển chi tiết (Từ loại • Đa nghĩa • Mẫu câu)</button>
           </div>
           <div class="vie-quick-dict-box" style="display:none;"></div>
         ` : ""}
@@ -1349,7 +1483,7 @@
     `;
 
     el.classList.remove("vie-bubble-hidden");
-    positionSelectionBubble(el, coords, 290, 175);
+    positionSelectionBubble(el, coords, 310, 175);
 
     el.querySelector(".vie-quick-close")?.addEventListener("click", () => {
       hideSelectionBubble();
@@ -1376,8 +1510,8 @@
       e.stopPropagation();
       if (!dictBox) return;
       dictBtn.disabled = true;
-      dictBtn.textContent = "⏳ Đang tra...";
-      chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word: text.trim(), sentence: text.trim() }, (res) => {
+      dictBtn.textContent = "⏳ Đang phân tích từ loại & đa nghĩa...";
+      chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word: cleanSel, sentence: cleanSel }, (res) => {
         if (chrome.runtime.lastError || !res?.ok) {
           dictBtn.textContent = "📖 Thử lại";
           dictBtn.disabled = false;
@@ -1385,23 +1519,56 @@
         }
         dictBtn.style.display = "none";
         dictBox.style.display = "block";
+        const srcLang = res.sourceLang || res.lang || "";
+        const langBadge = srcLang
+          ? (root.VieStorage?.LANGUAGE_SHORT_BADGES?.[srcLang] || srcLang.toUpperCase())
+          : "";
+        const pronDisp = formatPronDisplay(res.pron, srcLang);
         const exList = Array.isArray(res.examples) ? res.examples.slice(0, 2) : [];
+        const extraMeanings = (Array.isArray(res.meanings) ? res.meanings : []).slice(0, 4);
         dictBox.innerHTML = `
           <div class="vie-quick-dict-meta">
-            ${res.pron ? `<span>/${escapeHtml(res.pron.replace(/^\/|\/$/g, ""))}/</span>` : ""}
+            ${langBadge ? `<span class="vie-dict-lang-badge">${escapeHtml(langBadge)}</span>` : ""}
+            ${pronDisp ? `<span class="vie-dict-pron">${escapeHtml(pronDisp)}</span>` : ""}
             ${res.pos ? `<span class="vie-dict-pos ${getPosClass(res.pos)}">${escapeHtml(res.pos)}</span>` : ""}
             ${res.cefr ? `<span class="vie-dict-cefr">${escapeHtml(res.cefr)}</span>` : ""}
           </div>
-          <div style="margin-top:4px;font-weight:600;color:#fef08a;">🎯 ${escapeHtml(res.meaning || transText)}</div>
-          ${res.note ? `<div style="margin-top:4px;font-size:11.5px;color:#cbd5e1;">💡 ${escapeHtml(res.note)}</div>` : ""}
-          ${exList.length ? `<div style="margin-top:5px;font-size:11.5px;color:#93c5fd;">${exList.map((ex) => `• ${escapeHtml(typeof ex === "string" ? ex : ex.orig || "")}`).join("<br>")}</div>` : ""}
+          <div style="margin-top:5px;font-weight:700;color:#fef08a;">🎯 ${escapeHtml(res.meaning || transText)}</div>
+          ${
+            extraMeanings.length > 1
+              ? `<div style="margin-top:5px;padding:5px 7px;background:rgba(15,23,42,0.55);border-radius:6px;font-size:11.3px;line-height:1.4;">
+                  <div style="font-weight:700;color:#7dd3fc;margin-bottom:2px;">📚 Các nghĩa phổ biến:</div>
+                  ${extraMeanings
+                    .map(
+                      (m, idx) =>
+                        `<div>${idx + 1}. ${m.pos ? `<b style="color:#a5f3fc;">[${escapeHtml(m.pos)}]</b> ` : ""}${escapeHtml(m.gloss || "")}</div>`
+                    )
+                    .join("")}
+                </div>`
+              : ""
+          }
+          ${res.usage ? `<div style="margin-top:5px;font-size:11.3px;color:#fde68a;line-height:1.38;">✍️ <b>Cách dùng &amp; Dấu câu:</b> ${escapeHtml(res.usage)}</div>` : ""}
+          ${res.note ? `<div style="margin-top:4px;font-size:11.3px;color:#cbd5e1;">💡 ${escapeHtml(res.note)}</div>` : ""}
+          ${
+            exList.length
+              ? `<div style="margin-top:5px;font-size:11.4px;color:#93c5fd;line-height:1.4;">
+                  ${exList
+                    .map((ex) => {
+                      const o = typeof ex === "string" ? ex : ex.orig || "";
+                      const tr = typeof ex === "object" && ex.trans ? ` <span style="color:#cbd5e1;">➔ ${escapeHtml(ex.trans)}</span>` : "";
+                      return `<div>• ${escapeHtml(o)}${tr}</div>`;
+                    })
+                    .join("")}
+                </div>`
+              : ""
+          }
           <button type="button" class="vie-dict-save" style="margin-top:6px;">⭐ Lưu từ</button>
         `;
-        positionSelectionBubble(el, coords, 290, 220);
+        positionSelectionBubble(el, coords, 320, 260);
         const saveBtn = dictBox.querySelector(".vie-dict-save");
         saveBtn?.addEventListener("click", (ev) => {
           ev.stopPropagation();
-          saveWordToVocab({ ...res, word: res.word || text.trim(), sentence: text.trim() }, saveBtn);
+          saveWordToVocab({ ...res, word: res.word || cleanSel, sentence: cleanSel }, saveBtn);
         });
       });
     });
@@ -1412,6 +1579,7 @@
     findBestVideoContainer,
     escapeHtml,
     getPosClass,
+    formatPronDisplay,
     formatSubtitleDecorations,
     detectLanguageForSpeech,
     getBestVoiceForLang,

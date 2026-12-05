@@ -3085,6 +3085,173 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong xử lý 403 Billing Required (endpoint/model failover & AIza priority)!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 47 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 48. Test Rich Multilingual Dictionary (POS, Polysemy, Usage/Punctuation, GTX Bridge, CJK Segmenter & 29-Lang Vocab) ---
+console.log("4️⃣8️⃣ Kiểm tra Từ điển đa nghĩa, Từ loại (Noun/Verb/Adj/Adv), Mẫu câu/Dấu câu, CJK Segmenter & Sổ từ 29 ngôn ngữ...");
+await (async () => {
+  // 48A: VieStorage POS normalizer, NFD fix, sourceLang normalizer & lookup prompt
+  const sCtx = createSandbox({});
+  loadModule(sCtx, "utils/storage.js");
+  const VS = sCtx.VieStorage;
+
+  assert.strictEqual(VS.normalizeUnicodeText("châ\u0341m"), "chấm", "Phải chuẩn hóa dấu NFD \u0341/\u0340 của Google GTX!");
+  assert.strictEqual(VS.normalizePosInfo("danh tư\u0340").category, "noun");
+  assert.strictEqual(VS.normalizePosInfo("Adverb (Trạng từ)").category, "adv");
+  assert.strictEqual(VS.normalizePosInfo("형용사").category, "adj");
+  assert.strictEqual(VS.normalizePosInfo("動詞").category, "verb");
+  assert.strictEqual(VS.normalizePosInfo("助詞").category, "particle");
+  assert.strictEqual(VS.normalizeSourceLangCode("zh", ""), "zh-CN");
+  assert.strictEqual(VS.normalizeSourceLangCode("", "今日は素晴らしい"), "ja");
+  assert.strictEqual(VS.normalizeSourceLangCode("", "사랑해요"), "ko");
+  assert.strictEqual(VS.normalizeSourceLangCode("", "C'est l'amour"), "fr");
+
+  const lookupPrompt = VS.buildLookupPrompt("point", "What's even the point?", "vi");
+  assert.ok(
+    lookupPrompt.includes('"meanings"') &&
+      lookupPrompt.includes('"usage"') &&
+      lookupPrompt.includes('"sourceLang"') &&
+      lookupPrompt.includes("DẤU CÂU"),
+    "buildLookupPrompt phải yêu cầu từ loại, đa nghĩa (meanings), cách dùng & dấu câu (usage), và ngôn ngữ nguồn!"
+  );
+
+  // 48B: VieGTX.lookupWord & explainScene (English direct dict + CJK/French tl=en bridge)
+  const gtxMockFetch = async (url) => {
+    const u = String(url);
+    if (u.includes("dj=1") && u.includes("q=point")) {
+      return {
+        ok: true,
+        json: async () => ({
+          src: "en",
+          sentences: [{ trans: "điểm", orig: "point" }, { src_translit: "point" }],
+          dict: [
+            {
+              pos: "danh tư\u0340",
+              base_form: "point",
+              terms: ["châ\u0341m", "điểm", "vâ\u0341n đê\u0340", "quan điểm"],
+              entry: [
+                { word: "điểm", reverse_translation: ["point", "mark"] },
+                { word: "vâ\u0341n đê\u0340", reverse_translation: ["problem", "point"] },
+                { word: "quan điểm", reverse_translation: ["viewpoint", "point"] }
+              ]
+            },
+            {
+              pos: "động tư\u0340",
+              base_form: "point",
+              terms: ["chỉ trỏ", "nhă\u0341m"],
+              entry: [{ word: "chỉ trỏ", reverse_translation: ["point"] }]
+            }
+          ],
+          definitions: [
+            { pos: "danh tư\u0340", entry: [{ gloss: "crucial matter", example: "get to the <b>point</b>" }] }
+          ],
+          synsets: [{ pos: "danh tư\u0340", entry: [{ synonym: ["crux", "essence", "gist"] }] }]
+        })
+      };
+    }
+    if (u.includes("dj=1") && u.includes("tl=vi") && u.includes(encodeURIComponent("意思"))) {
+      return {
+        ok: true,
+        json: async () => ({
+          src: "zh-CN",
+          sentences: [{ trans: "nghĩa là", orig: "意思" }, { src_translit: "Yìsi" }],
+          dict: [],
+          alternative_translations: [{ alternative: [{ word_postproc: "nghĩa là" }, { word_postproc: "ý nghĩa" }] }]
+        })
+      };
+    }
+    if (u.includes("dj=1") && u.includes("tl=en") && u.includes(encodeURIComponent("意思"))) {
+      return {
+        ok: true,
+        json: async () => ({
+          src: "zh-CN",
+          sentences: [{ trans: "meaning", orig: "意思" }],
+          dict: [{ pos: "noun", terms: ["meaning", "sense", "opinion"] }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      json: async () => [[["Ôi Chúa ơi, vấn đề là gì?", "Oh god, what's the point?"]]]
+    };
+  };
+
+  const gCtx = createSandbox({ fetch: gtxMockFetch });
+  loadModule(gCtx, "utils/storage.js");
+  loadModule(gCtx, "api/gtx.js");
+
+  const pointRes = await gCtx.VieGTX.lookupWord("point", "Oh god, what's the point?", "vi");
+  assert.strictEqual(pointRes.ok, true);
+  assert.strictEqual(pointRes.sourceLang, "en");
+  assert.ok(pointRes.pos.includes("Noun"), "point phải nhận diện đúng từ loại Noun!");
+  assert.strictEqual(pointRes.meaning, "vấn đề", "Phải ưu tiên nghĩa khớp câu dịch ngữ cảnh ('vấn đề') thay vì dịch mù 1 từ!");
+  assert.ok(pointRes.meanings.length >= 2, "Phải trả về danh sách đa nghĩa (meanings)!");
+  assert.ok(pointRes.posVariants.length >= 2, "Phải phân biệt danh từ & động từ trong posVariants!");
+  assert.ok(pointRes.usage.includes("?"), "Mục usage phải giải thích ngữ điệu/dấu câu '?' của câu gốc!");
+  assert.ok(pointRes.examples.some((e) => e.orig === "get to the point"), "Phải trích xuất câu ví dụ sạch thẻ <b>!");
+
+  const zhRes = await gCtx.VieGTX.lookupWord("意思", "你这是什么意思？", "vi");
+  assert.strictEqual(zhRes.sourceLang, "zh-CN");
+  assert.strictEqual(zhRes.pron, "Yìsi", "Từ tiếng Trung phải có phiên âm Pinyin!");
+  assert.ok(zhRes.pos.includes("Noun"), "Từ tiếng Trung phải lấy được từ loại Noun qua cầu nối tl=en!");
+
+  const sceneFallback = await gCtx.VieGTX.explainScene({
+    sentence: "Oh god, what's the point?",
+    vi: "Ôi Chúa ơi, vấn đề là gì?",
+    focusWord: "point",
+    targetLang: "vi"
+  });
+  assert.strictEqual(sceneFallback.ok, true, "explainScene fallback không cần key vẫn phải hoạt động mượt!");
+  assert.ok(Array.isArray(sceneFallback.keyPoints) && sceneFallback.keyPoints.length >= 2);
+
+  // 48C: CJK & Thai interactive word segmentation in dom.js via Intl.Segmenter
+  const makeFakeContainer = () => {
+    const children = [];
+    return {
+      dataset: {},
+      childNodes: children,
+      set innerHTML(_v) { children.length = 0; },
+      appendChild: (node) => children.push(node)
+    };
+  };
+  const domSandbox = createSandbox({
+    Intl,
+    window: { speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} } },
+    document: {
+      addEventListener: () => {},
+      querySelectorAll: () => [],
+      createElement: (tag) => ({ tagName: tag, className: "", dataset: {}, textContent: "", appendChild: () => {} }),
+      createTextNode: (txt) => ({ nodeType: 3, textContent: txt })
+    }
+  });
+  loadModule(domSandbox, "utils/storage.js");
+  loadModule(domSandbox, "content/dom.js");
+
+  const jaBox = makeFakeContainer();
+  domSandbox.VieDOM.renderInteractiveWords(jaBox, "今日は素晴らしい映画です。");
+  const jaWords = jaBox.childNodes.filter((n) => n.className === "vie-word").map((n) => n.dataset.word);
+  assert.ok(jaWords.length >= 3 && jaWords.includes("今日"), "Phụ đề tiếng Nhật không khoảng trắng phải được tách thành từng từ bấm được!");
+
+  const zhBox = makeFakeContainer();
+  domSandbox.VieDOM.renderInteractiveWords(zhBox, "欢迎回来！今天很好。");
+  const zhWords = zhBox.childNodes.filter((n) => n.className === "vie-word").map((n) => n.dataset.word);
+  assert.ok(zhWords.length >= 3, "Phụ đề tiếng Trung không khoảng trắng phải được tách từ bấm tra được!");
+
+  // 48D: Popup Studio Adverb filter, Quick Lookup bar & multi-language support
+  const popupHtml = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
+  const popupJs = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
+  assert.ok(
+    ["en", "zh-CN", "zh-TW", "ja", "ko", "fr", "de", "es", "ru", "th"].every((c) => popupHtml.includes(`value="${c}"`)),
+    "learningLang trong popup.html phải mở rộng cho Anh, Trung, Nhật, Hàn, Pháp, Đức, TBN, Nga, Thái..."
+  );
+  assert.ok(popupHtml.includes('data-pos="adv"') && popupHtml.includes("vocabQuickLookupInput"), "Popup Từ vựng phải có chip lọc Adv và thanh Tra từ nhanh!");
+  const fnMatch = popupJs.match(/function categorizeVocabPos\(posText\)\s*\{[\s\S]*?\n\s*\}/);
+  const categorizeFn = vm.runInNewContext(`(${fnMatch[0]})`);
+  assert.strictEqual(categorizeFn("Adverb (Trạng từ)"), "adv", "categorizeVocabPos phải phân loại chuẩn Adverb vào nhóm adv!");
+  assert.strictEqual(categorizeFn("부사"), "adv", "categorizeVocabPos phải nhận diện trạng từ tiếng Hàn!");
+
+  console.log("   ✅ Đã kiểm tra xong Từ điển đa nghĩa, Từ loại, Mẫu câu/Dấu câu, CJK Segmenter & Sổ từ 29 ngôn ngữ!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 48 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
+

@@ -1021,11 +1021,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const s = await self.VieStorage.getSettings();
       const targetLang = s.targetLang || "vi";
-      const dictCacheKey = `dict:${targetLang}:${(msg.word || "").toLowerCase()}:${(msg.sentence || "").slice(0, 80)}`;
+      const dictCacheKey = `dict:v2:${targetLang}:${(msg.word || "").toLowerCase()}:${(msg.sentence || "").slice(0, 80)}`;
       const cachedDict = getCached(dictCacheKey);
       if (cachedDict) return cachedDict;
 
       const gtxFallback = async () => {
+        if (typeof self.VieGTX?.lookupWord === "function") {
+          try {
+            const rich = await self.VieGTX.lookupWord(msg.word, msg.sentence || "", targetLang);
+            if (rich?.ok) {
+              setCached(dictCacheKey, rich);
+              return rich;
+            }
+          } catch {}
+        }
         let vi = "";
         try { vi = await self.VieGTX.translate(msg.word, targetLang); } catch {}
         let ctx = "";
@@ -1045,7 +1054,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           res = await self.VieOllama.lookupWordWithOllama(msg.word, msg.sentence || "", s.ollamaBaseUrl, s.ollamaModel, targetLang);
         } else if (provider === "openai" && rawKey) {
           res = await self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", s.openaiBaseUrl, rawKey, s.openaiModel || s.model, targetLang);
-        } else {
+        } else if (provider !== "gtx") {
           const pool = buildKeyPool(s, rawKey || s.geminiApiKey || s.groqApiKey || "");
           if (pool.length > 0) {
             res = await withKeyPool(s, rawKey || pool[0], (key, prov) =>
@@ -1056,8 +1065,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
         }
         if (res?.ok && !res.fallback) {
-          setCached(dictCacheKey, res);
-          return res;
+          const normalized = self.VieStorage?.normalizeLookupResult
+            ? self.VieStorage.normalizeLookupResult(res, msg.word, msg.sentence || "")
+            : res;
+          engineStats.aiCalls++;
+          setCached(dictCacheKey, normalized);
+          return normalized;
         }
       } catch {}
       return await gtxFallback();
@@ -1073,27 +1086,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const targetLang = s.targetLang || "vi";
       const { provider, rawKey } = resolveProviderConfig(s);
 
-      if (provider === "ollama") {
-        return await self.VieOllama.explainSceneWithOllama({
-          sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord,
-          baseUrl: s.ollamaBaseUrl, preferredModel: s.ollamaModel, targetLang
+      try {
+        if (provider === "ollama") {
+          return await self.VieOllama.explainSceneWithOllama({
+            sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord,
+            baseUrl: s.ollamaBaseUrl, preferredModel: s.ollamaModel, targetLang
+          });
+        }
+        if (provider === "openai" && rawKey) {
+          return await self.VieOpenAI.explainSceneWithOpenAI({
+            sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord,
+            baseUrl: s.openaiBaseUrl, apiKey: rawKey, preferredModel: s.openaiModel || s.model, targetLang
+          });
+        }
+        const pool = buildKeyPool(s, rawKey || s.geminiApiKey || s.groqApiKey || "");
+        if (pool.length > 0 && provider !== "gtx") {
+          return await withKeyPool(s, rawKey || pool[0], (key, prov) =>
+            prov === "groq"
+              ? self.VieGroq.explainSceneWithGroq({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, apiKey: key, targetLang })
+              : self.VieGemini.explainSceneWithGemini({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, apiKey: key, targetLang })
+          );
+        }
+      } catch (err) {
+        if (s.fallbackToFree === false) throw err;
+      }
+
+      if (s.fallbackToFree !== false && typeof self.VieGTX?.explainScene === "function") {
+        return await self.VieGTX.explainScene({
+          sentence: msg.sentence,
+          vi: msg.vi,
+          focusWord: msg.focusWord,
+          targetLang
         });
       }
-      if (provider === "openai" && rawKey) {
-        return await self.VieOpenAI.explainSceneWithOpenAI({
-          sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord,
-          baseUrl: s.openaiBaseUrl, apiKey: rawKey, preferredModel: s.openaiModel || s.model, targetLang
-        });
-      }
-      const pool = buildKeyPool(s, rawKey || s.geminiApiKey || s.groqApiKey || "");
-      if (!pool.length) {
-        throw new Error("Cần kết nối Gemini, Groq, OpenRouter hoặc Local AI (Ollama/LM Studio) để dùng tính năng này.");
-      }
-      return await withKeyPool(s, rawKey || pool[0], (key, prov) =>
-        prov === "groq"
-          ? self.VieGroq.explainSceneWithGroq({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, apiKey: key, targetLang })
-          : self.VieGemini.explainSceneWithGemini({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, apiKey: key, targetLang })
-      );
+      throw new Error("Cần kết nối Gemini, Groq, OpenRouter hoặc Local AI (Ollama/LM Studio) để dùng tính năng này.");
     })()
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err.message }));

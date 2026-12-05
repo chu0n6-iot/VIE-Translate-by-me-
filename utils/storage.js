@@ -473,11 +473,251 @@
   }
   ensureCacheListener();
 
+  const LANG_BCP47_MAP = {
+    vi: "vi-VN",
+    en: "en-US",
+    fr: "fr-FR",
+    ja: "ja-JP",
+    ko: "ko-KR",
+    "zh-CN": "zh-CN",
+    "zh-TW": "zh-TW",
+    de: "de-DE",
+    es: "es-ES",
+    ru: "ru-RU",
+    th: "th-TH",
+    it: "it-IT",
+    pt: "pt-PT",
+    "pt-BR": "pt-BR",
+    nl: "nl-NL",
+    ar: "ar-SA",
+    hi: "hi-IN",
+    id: "id-ID",
+    tr: "tr-TR",
+    pl: "pl-PL",
+    uk: "uk-UA",
+    sv: "sv-SE",
+    da: "da-DK",
+    no: "nb-NO",
+    el: "el-GR",
+    he: "he-IL",
+    ms: "ms-MY",
+    fil: "fil-PH",
+    bn: "bn-BD"
+  };
+
+  const LANGUAGE_SHORT_BADGES = Object.fromEntries(
+    SUPPORTED_LANGUAGES.map((l) => {
+      const flagMatch = String(l.label || "").match(/^(\S+)\s+/);
+      const flag = flagMatch ? flagMatch[1] : "🌐";
+      return [l.code, `${flag} ${l.code.toUpperCase()}`];
+    })
+  );
+
+  function normalizeUnicodeText(str) {
+    if (!str) return "";
+    const fixed = String(str)
+      .replace(/\u0340/g, "\u0300")
+      .replace(/\u0341/g, "\u0301");
+    return typeof fixed.normalize === "function" ? fixed.normalize("NFC") : fixed;
+  }
+
+  function normalizeSourceLangCode(rawLang = "", sampleText = "") {
+    const raw = String(rawLang || "").trim().replace(/_/g, "-");
+    const lower = raw.toLowerCase();
+    if (lower) {
+      if (lower === "zh" || lower === "zh-cn" || lower === "zh-sg" || lower.includes("hans") || lower === "cmn") {
+        return "zh-CN";
+      }
+      if (lower === "zh-tw" || lower === "zh-hk" || lower === "zh-mo" || lower.includes("hant")) {
+        return "zh-TW";
+      }
+      if (lower === "pt-br") return "pt-BR";
+      if (lower === "iw") return "he";
+      if (lower === "tl") return "fil";
+      if (lower === "in" || lower === "jw") return "id";
+      if (lower === "nb" || lower === "nn") return "no";
+      const exact = SUPPORTED_LANGUAGES.find((l) => l.code.toLowerCase() === lower);
+      if (exact) return exact.code;
+      const primary = lower.split("-")[0];
+      const byPrimary = SUPPORTED_LANGUAGES.find((l) => l.code.toLowerCase() === primary);
+      if (byPrimary) return byPrimary.code;
+    }
+
+    const s = String(sampleText || "").trim();
+    if (!s) return "";
+    if (/[\u3040-\u30ff]/.test(s)) return "ja";
+    if (/[\uac00-\ud7af\u1100-\u11ff]/.test(s)) return "ko";
+    if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(s)) {
+      return /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東]/.test(s) ? "zh-TW" : "zh-CN";
+    }
+    if (/[\u0e00-\u0e7f]/.test(s)) return "th";
+    if (/[\u0400-\u04ff]/.test(s)) return /[іїєґ]/i.test(s) ? "uk" : "ru";
+    if (/[\u0600-\u06ff]/.test(s)) return "ar";
+    if (/[\u0900-\u097f]/.test(s)) return "hi";
+    if (/[\u0980-\u09ff]/.test(s)) return "bn";
+    if (/[\u0370-\u03ff]/.test(s)) return "el";
+    if (/[\u0590-\u05ff]/.test(s)) return "he";
+    if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]/.test(s)) {
+      return "vi";
+    }
+    if (/[œæç]|(?:\b(?:l'|d'|j'|qu'|c'est|n'est|aujourd'hui)\w*)/i.test(s) || /[èêëàâîïôûù]/i.test(s)) return "fr";
+    if (/[äöüß]/i.test(s)) return "de";
+    if (/[ñ¿¡]/i.test(s)) return "es";
+    if (/[ãõ]/i.test(s)) return "pt";
+    if (/[ğışçöü]/i.test(s) && /[ğış]/i.test(s)) return "tr";
+    if (/[ąćęłńśźż]/i.test(s)) return "pl";
+    if (/[a-zA-Z]/.test(s)) return "en";
+    return "";
+  }
+
+  function normalizePosInfo(rawPos) {
+    const clean = normalizeUnicodeText(rawPos || "").trim();
+    const p = clean.toLowerCase();
+    if (!p || p === "từ vựng" || p === "word" || p === "vocab") {
+      return { category: "other", label: clean || "Từ vựng", shortLabel: "Vocab" };
+    }
+    if (/phrasal|cụm động từ/.test(p)) {
+      return { category: "idiom", label: "Phrasal Verb (Cụm động từ)", shortLabel: "Phrasal Verb" };
+    }
+    if (/idiom|thành ngữ|tục ngữ|proverb|quán ngữ|성어|慣用句|成语/.test(p)) {
+      return { category: "idiom", label: "Idiom (Thành ngữ)", shortLabel: "Idiom" };
+    }
+    if (/slang|lóng|khẩu ngữ|colloquial/.test(p)) {
+      return { category: "idiom", label: "Slang (Từ lóng)", shortLabel: "Slang" };
+    }
+    if (/cụm từ|phrase|expression|locution/.test(p)) {
+      return { category: "idiom", label: "Phrase (Cụm từ)", shortLabel: "Phrase" };
+    }
+    if (/\badverb\b|\badv\.?\b|trạng từ|phó từ|adverbe|부사|副詞|副词/.test(p)) {
+      return { category: "adv", label: "Adverb (Trạng từ)", shortLabel: "Adverb" };
+    }
+    if (/\badjective\b|\badj\.?\b|tính từ|hình dung từ|adjectif|형용사|形容詞|形容词|形容動詞/.test(p)) {
+      return { category: "adj", label: "Adjective (Tính từ)", shortLabel: "Adjective" };
+    }
+    if (/\bpronoun\b|\bpron\.?\b|đại từ|pronom|대명사|代名詞|代词/.test(p)) {
+      return { category: "pronoun", label: "Pronoun (Đại từ)", shortLabel: "Pronoun" };
+    }
+    if (/\bverb\b|^v\.?$|động từ|verbe|동사|動詞|动词/.test(p)) {
+      return { category: "verb", label: "Verb (Động từ)", shortLabel: "Verb" };
+    }
+    if (/\bnoun\b|^n\.?$|danh từ|\bnom\b|substantif|명사|名詞|名词/.test(p)) {
+      return { category: "noun", label: "Noun (Danh từ)", shortLabel: "Noun" };
+    }
+    if (/\bpreposition\b|\bprep\.?\b|giới từ|préposition|전치사|前置詞|介词/.test(p)) {
+      return { category: "prep", label: "Preposition (Giới từ)", shortLabel: "Preposition" };
+    }
+    if (/\bconjunction\b|\bconj\.?\b|liên từ|conjonction|접속사|接続詞|连词/.test(p)) {
+      return { category: "conj", label: "Conjunction (Liên từ)", shortLabel: "Conjunction" };
+    }
+    if (/\binterjection\b|\binterj\.?\b|thán từ|감탄사|感動詞|叹词/.test(p)) {
+      return { category: "interj", label: "Interjection (Thán từ)", shortLabel: "Interjection" };
+    }
+    if (/particle|classifier|measure|trợ từ|lượng từ|조사|助詞|助词|量詞|量词|partikel/.test(p)) {
+      return { category: "particle", label: "Particle / Classifier (Trợ / Lượng từ)", shortLabel: "Particle" };
+    }
+    return { category: "other", label: clean, shortLabel: clean };
+  }
+
+  function normalizeLookupResult(raw, fallbackWord = "", sentence = "") {
+    if (!raw || typeof raw !== "object") return null;
+    const word = normalizeUnicodeText(raw.word || fallbackWord || "").trim();
+    const baseForm = normalizeUnicodeText(raw.baseForm || raw.lemma || "").trim();
+    const sourceLang = normalizeSourceLangCode(raw.sourceLang || raw.lang || raw.src || "", word || sentence);
+    const posInfo = normalizePosInfo(raw.pos || "");
+    const posLabel =
+      raw.pos && /[()]/.test(String(raw.pos))
+        ? normalizeUnicodeText(raw.pos).trim()
+        : posInfo.label;
+
+    const rawMeanings = Array.isArray(raw.meanings) ? raw.meanings : [];
+    const meanings = rawMeanings
+      .map((m) => {
+        if (!m) return null;
+        if (typeof m === "string") {
+          return { pos: posInfo.shortLabel, gloss: normalizeUnicodeText(m).trim(), sample: "", inContext: false };
+        }
+        const gloss = normalizeUnicodeText(m.gloss || m.meaning || m.desc || "").trim();
+        if (!gloss) return null;
+        const mPos = m.pos ? normalizePosInfo(m.pos).label : "";
+        return {
+          pos: mPos,
+          gloss,
+          sample: normalizeUnicodeText(m.sample || m.example || "").trim(),
+          inContext: Boolean(m.inContext || m.isContextMatch)
+        };
+      })
+      .filter(Boolean)
+      .slice(0, 6);
+
+    const posVariants = (Array.isArray(raw.posVariants) ? raw.posVariants : [])
+      .map((pv) => {
+        if (!pv || typeof pv !== "object") return null;
+        const desc = normalizeUnicodeText(pv.desc || pv.meaning || "").trim();
+        if (!desc) return null;
+        const pvPos = pv.pos ? normalizePosInfo(pv.pos).label : "Khác";
+        return { pos: pvPos, desc };
+      })
+      .filter(Boolean)
+      .slice(0, 5);
+
+    const examples = (Array.isArray(raw.examples) ? raw.examples : [])
+      .map((ex) => {
+        if (!ex) return null;
+        if (typeof ex === "string") {
+          const cleanOrig = normalizeUnicodeText(ex.replace(/<\/?b>/gi, "")).trim();
+          return cleanOrig ? { orig: cleanOrig, pron: "", trans: "" } : null;
+        }
+        const orig = normalizeUnicodeText(String(ex.orig || ex.text || "").replace(/<\/?b>/gi, "")).trim();
+        if (!orig) return null;
+        return {
+          orig,
+          pron: normalizeUnicodeText(ex.pron || ex.reading || ex.romaji || ex.pinyin || "").trim(),
+          trans: normalizeUnicodeText(ex.trans || ex.vi || "").trim()
+        };
+      })
+      .filter(Boolean)
+      .slice(0, 4);
+
+    const rawCollocations = Array.isArray(raw.collocations)
+      ? raw.collocations
+      : typeof raw.collocations === "string"
+      ? raw.collocations.split(/[,;•|]/).map((s) => s.trim())
+      : Array.isArray(raw.synonyms)
+      ? raw.synonyms
+      : [];
+    const collocations = rawCollocations
+      .map((c) => normalizeUnicodeText(c).trim())
+      .filter(Boolean)
+      .slice(0, 6);
+
+    return {
+      ...raw,
+      ok: raw.ok !== false,
+      word,
+      baseForm: baseForm && baseForm.toLowerCase() !== word.toLowerCase() ? baseForm : "",
+      sourceLang,
+      pron: normalizeUnicodeText(raw.pron || "").trim(),
+      pos: posLabel,
+      posCategory: posInfo.category,
+      cefr: normalizeUnicodeText(raw.cefr || raw.level || "").trim(),
+      meaning: normalizeUnicodeText(raw.meaning || meanings[0]?.gloss || "").trim(),
+      meanings,
+      posVariants,
+      usage: normalizeUnicodeText(raw.usage || raw.grammar || raw.punctuationNote || "").trim(),
+      examples,
+      collocations,
+      note: normalizeUnicodeText(raw.note || "").trim(),
+      funFact: normalizeUnicodeText(raw.funFact || raw.fact || "").trim()
+    };
+  }
+
   const VieStorage = {
     FONT_FAMILY_MAP,
     SUPPORTED_LANGUAGES,
     LANGUAGE_NAMES,
     LANGUAGE_SAMPLES,
+    LANG_BCP47_MAP,
+    LANGUAGE_SHORT_BADGES,
     STYLE_INSTRUCTIONS,
     PRONOUN_INSTRUCTIONS,
     PERSONA_INSTRUCTIONS,
@@ -492,6 +732,10 @@
     getGlossaryHash,
     filterRelevantGlossary,
     buildTranslationPrompts,
+    normalizeUnicodeText,
+    normalizeSourceLangCode,
+    normalizePosInfo,
+    normalizeLookupResult,
     parseJsonSafe(rawText) {
       if (!rawText) return null;
       const cleaned = stripAiThinkingAndFences(rawText).trim();
@@ -511,41 +755,54 @@
     },
     buildLookupPrompt(word, sentence, targetLang = "vi") {
       const langName = LANGUAGE_NAMES[targetLang] || targetLang || "Tiếng Việt";
-      return `Phân tích từ vựng '${word}' trong ngữ cảnh câu: "${sentence}".
-Dịch nghĩa & giải thích sang ngôn ngữ đích: ${langName}.
-Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
+      return `Phân tích từ vựng chuyên sâu '${word}'${sentence && sentence !== word ? ` trong ngữ cảnh câu: "${sentence}"` : ""}.
+Hỗ trợ mọi ngôn ngữ nguồn (Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Nga, Thái...). Giải thích sang ngôn ngữ đích: ${langName}.
+YÊU CẦU QUAN TRỌNG:
+1. Chỉ rõ TỪ LOẠI chuẩn xác (Noun/Danh từ, Verb/Động từ, Adjective/Tính từ, Adverb/Trạng từ, Preposition/Giới từ, Conjunction/Liên từ, Particle/Trợ từ, Classifier/Lượng từ, Phrasal Verb, Idiom...).
+2. Nếu là từ ĐA NGHĨA, liệt kê đầy đủ các lớp nghĩa phổ biến trong "meanings" (đánh dấu "inContext": true cho nghĩa khớp câu hiện tại) và phân biệt khi đổi từ loại trong "posVariants".
+3. Phiên âm "pron": dùng IPA cho Anh/Pháp/Đức/TBN, Pinyin có dấu thanh cho tiếng Trung, Hiragana + Romaji cho tiếng Nhật, Hangul gốc + Romanization cho tiếng Hàn. Nếu từ đang chia biến thể (quá khứ, giống/số Pháp, thể lịch sự Nhật/Hàn), ghi dạng nguyên mẫu vào "baseForm".
+4. Mục "usage": giải thích rõ CÁCH DÙNG, CẤU TRÚC MẪU CÂU đi kèm (giới từ/trợ từ), văn phong (trang trọng/thân mật) VÀ quy tắc DẤU CÂU / vị trí ngắt câu / ngữ điệu khi đặt câu (VD: đứng đầu câu trước dấu phẩy, câu hỏi tu từ với '?', sau dấu chấm phẩy, trợ từ cuối câu...).
+Trả về DUY NHẤT JSON hợp lệ (không markdown, không codeblock):
 {
   "word": "${word}",
-  "pron": "/phiên âm IPA/",
-  "pos": "Động từ (Verb) / Danh từ (Noun)...",
-  "cefr": "A1/A2/B1/B2/C1/C2",
-  "meaning": "nghĩa ngắn gọn, đúng nhất trong ngữ cảnh này",
-  "note": "giải thích ngắn vì sao trong câu này từ đó có nghĩa như vậy",
+  "baseForm": "dạng nguyên mẫu/từ điển (để trống nếu trùng word)",
+  "sourceLang": "mã ngôn ngữ nguồn của từ: en/zh-CN/zh-TW/ja/ko/fr/de/es/ru/th/...",
+  "pron": "IPA / Pinyin / Hiragana • Romaji / Romanization",
+  "pos": "Noun (Danh từ) / Verb (Động từ) / Adjective (Tính từ) / Adverb (Trạng từ)...",
+  "cefr": "A1-C2 (kèm HSK 1-6 / JLPT N5-N1 / TOPIK 1-6 nếu là Trung/Nhật/Hàn)",
+  "meaning": "nghĩa chuẩn xác & tự nhiên nhất trong ngữ cảnh câu này",
+  "meanings": [
+    {"pos": "Noun (Danh từ)", "gloss": "nghĩa 1 (khớp ngữ cảnh hiện tại)", "sample": "cụm/câu ngắn minh họa", "inContext": true},
+    {"pos": "Noun (Danh từ)", "gloss": "nghĩa phổ biến thứ 2 (nếu từ đa nghĩa)", "sample": "cụm/câu ngắn minh họa", "inContext": false},
+    {"pos": "Verb (Động từ)", "gloss": "nghĩa khi đóng vai trò động từ/từ loại khác", "sample": "cụm/câu ngắn minh họa", "inContext": false}
+  ],
   "posVariants": [
-    {"pos": "Danh từ", "desc": "nghĩa và cách dùng khác khi là danh từ"},
-    {"pos": "Động từ", "desc": "nghĩa và cách dùng khác khi là động từ"}
+    {"pos": "Noun (Danh từ)", "desc": "nghĩa & vị trí khi dùng làm danh từ"},
+    {"pos": "Verb (Động từ)", "desc": "nghĩa & cấu trúc khi dùng làm động từ"}
   ],
+  "usage": "Cấu trúc mẫu câu, cách kết hợp giới từ/trợ từ, sắc thái giao tiếp & lưu ý dấu câu / vị trí trong câu",
+  "note": "giải thích ngắn vì sao trong câu gốc từ này mang nghĩa như vậy",
   "examples": [
-    {"orig": "Example sentence 1", "trans": "Bản dịch ví dụ 1"},
-    {"orig": "Example sentence 2", "trans": "Bản dịch ví dụ 2"}
+    {"orig": "Câu ví dụ tự nhiên 1 bằng ngôn ngữ gốc", "pron": "Pinyin/Romaji nếu là chữ Trung/Nhật/Hàn, ngược lại để trống", "trans": "Bản dịch sang ${langName}"},
+    {"orig": "Câu ví dụ tự nhiên 2 (khác sắc thái/dấu câu)", "pron": "", "trans": "Bản dịch sang ${langName}"}
   ],
-  "collocations": ["Cụm từ hay gặp 1", "Cụm từ 2"],
-  "funFact": "Một điểm thú vị hoặc sắc thái văn hóa khi dùng từ này (nếu có)"
+  "collocations": ["cụm từ đi kèm 1 (nghĩa ngắn)", "cụm từ 2 (nghĩa ngắn)", "cụm từ 3 (nghĩa ngắn)"],
+  "funFact": "Mẹo nhớ nhanh, chiết tự Hán tự/Kanji hoặc lưu ý lỗi hay nhầm"
 }`;
     },
     buildExplainScenePrompt(sentence, vi, focusWord = "", targetLang = "vi") {
       const langName = LANGUAGE_NAMES[targetLang] || targetLang || "Tiếng Việt";
-      return `Phân tích phụ đề và hướng dẫn học ngoại ngữ (giải thích bằng ${langName}):
+      return `Phân tích phụ đề đa ngôn ngữ và hướng dẫn học ngoại ngữ (giải thích bằng ${langName}):
 Câu gốc: "${sentence}"
 Dịch: "${vi}"
 ${focusWord ? `Từ trọng tâm: "${focusWord}"` : ""}
 
 Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
 {
-  "literal": "Dịch sát từng từ cấu trúc câu gốc",
-  "nuance": "Sắc thái cảm xúc, ngữ cảnh hội thoại, giọng điệu nhân vật",
-  "realLife": "Cách người bản xứ thường dùng cấu trúc/từ này trong đời thực",
-  "keyPoints": ["Điểm ngữ pháp/từ vựng nổi bật 1", "Điểm nổi bật 2"]
+  "literal": "Dịch sát từng thành phần & chỉ rõ cấu trúc ngữ pháp của câu gốc",
+  "nuance": "Sắc thái cảm xúc, ngữ điệu dấu câu (?, !, ..., dấu phẩy/trợ từ cuối câu) & giọng điệu nhân vật",
+  "realLife": "Cách người bản xứ áp dụng mẫu câu/từ này trong giao tiếp thực tế kèm 1-2 biến thể câu",
+  "keyPoints": ["Từ loại & nghĩa ngữ cảnh của từ khóa chính", "Cấu trúc câu / dấu câu / ngữ pháp đáng nhớ"]
 }`;
     },
 

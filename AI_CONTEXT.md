@@ -14,12 +14,12 @@
 - [api/ollama.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/ollama.js): Local AI tùy chọn qua Ollama / LM Studio (localhost:11434 / 1234), tra từ, phân tích ngữ cảnh & Vision OCR local, concurrency cap 2 request, lỗi ➔ fallback GTX. UI: `popup/ollama.js`.
 - [api/openai.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/openai.js): Universal OpenAI-Compatible client (OpenRouter `:free`, DeepSeek, Cerebras, Mistral & Custom URL), auto model discovery, từ điển & giải thích ngữ cảnh. UI: `popup/openai.js`.
 - [api/whisper.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/whisper.js): Whisper local (CPU/GPU, luân phiên/dự phòng) cho AI Nghe; server mẫu `tools/whisper_server.py`; UI `popup/whisper.js`.
-- [api/gtx.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/gtx.js): Bộ máy dự phòng Google Translate miễn phí tức thì (0ms latency, không cần Key).
+- [api/gtx.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/gtx.js): Bộ máy dự phòng Google Translate miễn phí tức thì + tra từ điển đa nghĩa/từ loại không cần Key (`lookupWord`, `explainScene`, cầu nối `tl=en` cho CJK/Pháp/Đức...).
 - [api/lyrics.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/lyrics.js): Tìm kiếm và parse lời bài hát đồng bộ thời gian (LRC) từ LRCLIB.
 - [api/updater.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/updater.js): Kiểm tra cập nhật tự động trên GitHub (semver `manifest.json` + diff SHA-1 blob cây mã nguồn `main`) và đồng bộ badge thông báo.
 - [background/background.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/background/background.js): Service worker: điều phối, nhận diện Persona, định dạng Multi-Speaker, ép Glossary & khóa xưng hô.
 - [content/content.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/content.js): Entry point mỏng nhẹ điều phối phụ đề, giữ preview 0ms & smart boundary debounce.
-- [content/dom.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/dom.js): Tạo & render phụ đề (phân tách dòng riêng biệt cho từng giọng nói A/B), thẻ từ điển & coach.
+- [content/dom.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/dom.js): Tạo & render phụ đề (tách từ CJK/Thái bằng `Intl.Segmenter`), thẻ từ điển đa nghĩa (từ loại, đa nghĩa, mẫu câu/dấu câu) & coach.
 - [content/selection.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/selection.js): Bắt sự kiện bôi đen văn bản trên trang web và hiển thị bubble dịch nhanh.
 - [content/captions.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/captions.js): Nhận diện video, tách lượt thoại Multi-Speaker, ghép câu ASR dở dang, sync lyrics.
 - [content/youtube-hook.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/youtube-hook.js): Hook MAIN-world bắt thụ động `/api/timedtext` của YouTube (hỗ trợ PO Token) & metadata player.
@@ -27,7 +27,7 @@
 - [content/webpage.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/webpage.js): Dịch song ngữ toàn trang web theo viewport (`IntersectionObserver`), chèn bản dịch gọn dưới đoạn văn bản gốc kèm pill điều khiển nổi.
 - [content/chat-translate.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/chat-translate.js): Dịch tin nhắn chat song ngữ bằng thẻ `.vie-chat-bilingual-card` không phá DOM gốc + nút `🐸 Dịch ô nhập` hỗ trợ trả lời nhanh.
 - [content/overlay.css](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/overlay.css): CSS responsive (`cqw` + `@container` / `@media`), mobile dock, popup từ điển, chat card & trang web song ngữ.
-- [popup/popup.html](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.html): Giao diện Studio v2.0.0 hợp nhất (6 Quick Action buttons, Toad XP/Streak, API, Ngôn ngữ, Giao diện, Sổ từ & Flashcard SRS).
+- [popup/popup.html](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.html): Giao diện Studio v2.0.0 hợp nhất (6 Quick Action buttons, Toad XP/Streak, API, Ngôn ngữ, Giao diện, Sổ từ 29 ngôn ngữ, Tra từ nhanh & Flashcard SRS).
 - [popup/popup.css](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.css): Phong cách giao diện cài đặt (dark theme, glassmorphism, micro-animations).
 - [popup/popup.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.js): Điều khiển cài đặt API Key, Persona, Smart Boundary, Multi-Speaker, Sổ từ & Glossary.
 - [popup/sfx.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/sfx.js): Âm thanh tương tác WebAudio (tiếng cóc ộp, pop giọt nước, hợp âm lưu cài đặt).
@@ -44,7 +44,7 @@
 4. Ghi chú kiến trúc v2.0.0 (Mobile & Interactive Learning Studio Release):
 - Hợp nhất popup & ngôn ngữ: `popup/enhanced.html` và `popup/language-options.js` đã được gỡ bỏ; 29 ngôn ngữ & câu mẫu đặt tập trung tại `VieStorage.SUPPORTED_LANGUAGES` / `LANGUAGE_SAMPLES` (`utils/storage.js`) và nạp động vào `popup/popup.js`.
 - Tương thích Mobile & Video UX: `.vie-overlay` giữ `pointer-events: none` còn chữ/từ bật `pointer-events: auto`; cỡ chữ `cqw` + container queries; `.vie-player-paused` đồng bộ từ `<video>`; `resyncActiveCaptions` chạy khi seek; `#vie-mobile-dock` cung cấp menu nổi cho thiết bị cảm ứng; `selection.js` hỗ trợ `touchend`/`selectionchange`.
-- Học ngoại ngữ tương tác: Shadowing Loop A-B & Auto-Pause (`dom.js`/`content.js`), tự nhận diện chữ Nhật/Hàn/Trung khi lưu từ, Flashcard SRS (SM-2 lite) + Toad XP/Streak (`popup.js`).
+- Học ngoại ngữ đa ngôn ngữ (29 ngôn ngữ): Tách từ thông minh cho chữ Trung/Nhật/Thái (`Intl.Segmenter`), từ điển giàu ngữ nghĩa (Từ loại Noun/Verb/Adj/Adv/Particle..., Đa nghĩa `meanings`, Mẫu câu & Dấu câu `usage`, Pinyin/Romaji/IPA, hoạt động cả khi có Key AI lẫn Free GTX `lookupWord`), thanh Tra từ nhanh trong Popup, Shadowing Loop A-B & Auto-Pause (`dom.js`/`content.js`), Flashcard SRS (SM-2 lite) + Toad XP/Streak (`popup.js`).
 - Tự động báo cập nhật GitHub qua `api/updater.js` (`VieUpdater.checkForUpdates`, so sánh semver + Git blob SHA-1), banner Popup & toast video.
 - Tối ưu dịch thuật & telemetry: cache settings 0ms, LRU cache 2500 mục, `engineStats`, `thinkingBudget: 0` cho Gemini 2.5+, lọc non-text & thinking parts, OpenRouter/DeepSeek (`api/openai.js`), Key Pool đa provider.
 - Local AI qua Ollama/LM Studio (`api/ollama.js`: concurrency cap 2, dictionary, scene coach, Local Vision OCR) và Whisper local (`api/whisper.js`, `tools/whisper_server.py`).
