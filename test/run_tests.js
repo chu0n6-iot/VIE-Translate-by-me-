@@ -3251,7 +3251,79 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Từ điển đa nghĩa, Từ loại, Mẫu câu/Dấu câu, CJK Segmenter & Sổ từ 29 ngôn ngữ!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 48 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 49. Test Subtitle 2D Position, Auto-Fit Frame, Ultrawide 21:9 Damping & Direct Resize Grips ---
+console.log("4️⃣9️⃣ Kiểm tra Vị trí phụ đề 2 chiều (1%-86%), Khung tự ôm chữ (fit-content), Ultrawide 21:9 & Tay nắm kéo/co giãn...");
+(() => {
+  const cssSrc = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+  const domSrc = fs.readFileSync(path.join(ROOT_DIR, "content/dom.js"), "utf8");
+  const popupHtml = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
+
+  assert.ok(cssSrc.includes("width: fit-content") && cssSrc.includes('data-box-fit="fixed"'), "Overlay mặc định phải ôm gọn chữ (fit-content) và hỗ trợ chế độ fixed!");
+  assert.ok(cssSrc.includes(".html5-video-player:not(.ytp-autohide)") && cssSrc.includes("52px"), "YouTube autohide phải nâng nhẹ bằng px thay vì % để không đẩy sub lên giữa video 21:9!");
+  assert.ok(
+    domSrc.includes("vie-move-grip") &&
+      domSrc.includes("vie-resize-se") &&
+      domSrc.includes("vie-resize-w") &&
+      domSrc.includes("vie-scale-down-btn") &&
+      domSrc.includes("vie-pos-preset-btn"),
+    "dom.js phải có tay nắm di chuyển, tay nắm co giãn cạnh/góc và nút A-/A+/Đáy!"
+  );
+  assert.ok(
+    popupHtml.includes('id="subBoxFit"') &&
+      popupHtml.includes('id="subBoxPadding"') &&
+      popupHtml.includes('id="subLeftPos"') &&
+      popupHtml.includes("pos-quick-chip"),
+    "Popup Giao diện phải có chọn kiểu khung, đệm khung, vị trí ngang và chip vị trí nhanh!"
+  );
+
+  // Test applyOverlayVisualStyle on 21:9 ultrawide container (1000x418) on youtube.com
+  const cssVars = {};
+  const attrs = {};
+  const mockOverlay = {
+    dataset: {},
+    style: {
+      setProperty: (k, v) => { cssVars[k] = v; },
+      getPropertyValue: (k) => cssVars[k] || "",
+      left: ""
+    },
+    parentElement: {
+      getBoundingClientRect: () => ({ width: 1000, height: 418 })
+    },
+    setAttribute: (k, v) => { attrs[k] = v; },
+    removeAttribute: (k) => { delete attrs[k]; },
+    querySelector: () => null
+  };
+
+  const domCtx = createSandbox({
+    location: { hostname: "www.youtube.com" },
+    window: { speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} } },
+    document: { addEventListener: () => {}, querySelectorAll: () => [] }
+  });
+  loadModule(domCtx, "utils/storage.js");
+  loadModule(domCtx, "content/dom.js");
+
+  domCtx.VieDOM.applyOverlayVisualStyle(mockOverlay, {
+    subBottomPos: "3",
+    subLeftPos: "45",
+    overlayWidth: 58,
+    subSize: "90",
+    subBoxFit: "auto",
+    subBoxPadding: "minimal",
+    customSubPos: true
+  });
+
+  assert.strictEqual(cssVars["--vie-bottom"], "3%", "Phải giữ đúng vị trí sát đáy 3% do người dùng đặt trên YouTube, không được tự ý đẩy lên cao!");
+  assert.strictEqual(cssVars["--vie-left"], "45%", "Phải áp dụng đúng vị trí ngang --vie-left!");
+  assert.strictEqual(cssVars["--vie-w"], "58%");
+  assert.strictEqual(attrs["data-box-fit"], "auto");
+  assert.strictEqual(attrs["data-custom-pos"], "1");
+  const damp = parseFloat(cssVars["--vie-aspect-damp"]);
+  assert.ok(damp < 0.85 && damp >= 0.72, `Video ultrawide 21:9 (1000x418) phải tự giảm tỷ lệ chữ --vie-aspect-damp (thực tế: ${damp})!`);
+
+  console.log("   ✅ Đã kiểm tra xong Vị trí 2 chiều, Khung tự ôm chữ, Ultrawide 21:9 & Tay nắm co giãn!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 49 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 

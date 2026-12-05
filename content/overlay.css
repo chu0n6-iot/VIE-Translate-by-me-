@@ -2,19 +2,23 @@
 #vie-overlay {
   --vie-font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --vie-scale: 1;
+  --vie-aspect-damp: 1;
   --vie-w: 72%;
-  --vie-bottom: 11%;
+  --vie-bottom: 6%;
+  --vie-left: 50%;
+  --vie-pad-y: 5px;
+  --vie-pad-x: 13px;
   --vie-primary-color: #fef08a;
   --vie-second-color: #e2e8f0;
 
   position: absolute;
-  left: 50%;
-  bottom: var(--vie-bottom, 11%);
+  left: var(--vie-left, 50%);
+  bottom: var(--vie-bottom, 6%);
   transform: translateX(-50%);
-  width: var(--vie-w, 72%);
-  max-width: 96%;
-  min-height: 3.4em;
-  padding: 9px 18px;
+  width: fit-content;
+  max-width: min(var(--vie-w, 72%), 96%);
+  min-height: 0;
+  padding: calc(var(--vie-pad-y, 5px) * var(--vie-scale, 1)) calc(var(--vie-pad-x, 13px) * var(--vie-scale, 1));
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -24,31 +28,51 @@
   color: #ffffff;
   font-family: var(--vie-font-family);
   text-align: center;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   z-index: 2147483647;
   pointer-events: none;
   box-sizing: border-box;
-  transition: opacity 0.12s ease;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  transition: opacity 0.12s ease, bottom 0.16s ease;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.vie-overlay[data-box-fit="fixed"] {
+  width: var(--vie-w, 72%);
+}
+
+.vie-overlay:hover,
+.vie-player-paused .vie-overlay,
+.vie-overlay.vie-dict-open {
+  max-width: min(max(var(--vie-w, 72%), 500px), 96%);
+}
+
+.vie-overlay.vie-is-manipulating {
+  transition: none !important;
+  outline: 1.5px dashed rgba(251, 191, 36, 0.85);
+}
+
+/* Khi thanh tua YouTube đang hiện (chưa autohide) và người dùng chưa ghim vị trí riêng, nâng nhẹ theo px thay vì % để không vọt lên giữa màn hình 21:9 */
+.html5-video-player:not(.ytp-autohide) .vie-overlay:not([data-custom-pos="1"]) {
+  bottom: max(var(--vie-bottom, 6%), var(--vie-yt-controls-px, 52px));
 }
 
 /* Các kiểu khung nền tùy chọn */
 .vie-overlay[data-bg-style="toad"] {
-  background: linear-gradient(135deg, rgba(12, 18, 34, 0.88) 0%, rgba(23, 37, 68, 0.88) 100%);
-  border: 1.5px solid rgba(251, 191, 36, 0.55);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 14px rgba(245, 158, 11, 0.18);
+  background: linear-gradient(135deg, rgba(12, 18, 34, 0.86) 0%, rgba(23, 37, 68, 0.86) 100%);
+  border: 1.5px solid rgba(251, 191, 36, 0.52);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5), 0 0 12px rgba(245, 158, 11, 0.15);
 }
 
 .vie-overlay[data-bg-style="glass"] {
-  background: rgba(12, 16, 26, 0.72);
+  background: rgba(12, 16, 26, 0.68);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .vie-overlay[data-bg-style="dark"] {
-  background: rgba(5, 7, 12, 0.94);
+  background: rgba(5, 7, 12, 0.92);
   backdrop-filter: none;
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -59,7 +83,7 @@
   -webkit-backdrop-filter: none !important;
   border: none !important;
   box-shadow: none !important;
-  padding: 4px 10px;
+  padding: 2px 8px;
 }
 
 .vie-overlay.vie-hidden {
@@ -78,10 +102,10 @@
 }
 
 .vie-overlay .vie-orig {
-  font-size: calc(clamp(10px, 2.0cqw, 16px) * var(--vie-scale, 1));
+  font-size: calc(clamp(10px, 1.85cqw, 15.5px) * var(--vie-scale, 1) * var(--vie-aspect-damp, 1));
   color: var(--vie-second-color, #e2e8f0);
-  margin-bottom: 4px;
-  line-height: 1.35;
+  margin-bottom: 2px;
+  line-height: 1.32;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 5px rgba(0, 0, 0, 0.85);
   white-space: pre-line;
   word-break: break-word;
@@ -98,10 +122,10 @@
 }
 
 .vie-overlay .vie-vi {
-  font-size: calc(clamp(12px, 3.1cqw, 26px) * var(--vie-scale, 1));
+  font-size: calc(clamp(12px, 2.7cqw, 23px) * var(--vie-scale, 1) * var(--vie-aspect-damp, 1));
   font-weight: 650;
   color: var(--vie-primary-color, #fef08a);
-  line-height: 1.4;
+  line-height: 1.35;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.75);
   white-space: pre-line;
   word-break: break-word;
@@ -110,6 +134,124 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   pointer-events: auto;
+}
+
+/* Tay nắm kéo di chuyển & co giãn kích thước khung phụ đề trực tiếp trên video */
+.vie-move-grip {
+  position: absolute;
+  top: -11px;
+  left: -11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid rgba(251, 191, 36, 0.8);
+  color: #fef08a;
+  font-size: 12px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  touch-action: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  z-index: 4;
+}
+
+.vie-move-grip:active {
+  cursor: grabbing;
+  transform: scale(1.12);
+}
+
+.vie-resize-handle {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  touch-action: none;
+  transition: opacity 0.15s ease, background 0.15s ease;
+  z-index: 4;
+}
+
+.vie-resize-w,
+.vie-resize-e {
+  top: 18%;
+  bottom: 18%;
+  width: 9px;
+  border-radius: 999px;
+  cursor: ew-resize;
+  background: rgba(251, 191, 36, 0.25);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+}
+
+.vie-resize-w {
+  left: -5px;
+}
+
+.vie-resize-e {
+  right: -5px;
+}
+
+.vie-resize-se {
+  right: -9px;
+  bottom: -9px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid rgba(56, 189, 248, 0.85);
+  color: #7dd3fc;
+  font-size: 11px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: nwse-resize;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.vie-overlay:hover .vie-move-grip,
+.vie-player-paused .vie-overlay .vie-move-grip,
+.vie-overlay.vie-is-manipulating .vie-move-grip,
+.vie-overlay:hover .vie-resize-handle,
+.vie-player-paused .vie-overlay .vie-resize-handle,
+.vie-overlay.vie-is-manipulating .vie-resize-handle {
+  opacity: 0.92;
+  pointer-events: auto;
+}
+
+.vie-resize-handle:hover,
+.vie-move-grip:hover {
+  opacity: 1 !important;
+  filter: brightness(1.15);
+}
+
+.vie-layout-hud {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(251, 191, 36, 0.75);
+  color: #fef08a;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  z-index: 5;
+}
+
+.vie-layout-hud.is-visible {
+  opacity: 1;
 }
 
 .vie-overlay[data-bg-style="outline"] .vie-vi {

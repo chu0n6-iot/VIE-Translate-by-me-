@@ -115,12 +115,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   const previewVi = document.getElementById("previewVi");
   const subBgStyleSelect = document.getElementById("subBgStyle");
   const subFontSelect = document.getElementById("subFont");
+  const subBoxFitSelect = document.getElementById("subBoxFit");
+  const subBoxPaddingSelect = document.getElementById("subBoxPadding");
   const overlayWidthInput = document.getElementById("overlayWidth");
   const overlayWidthVal = document.getElementById("overlayWidthVal");
   const subSizeInput = document.getElementById("subSize");
   const subSizeVal = document.getElementById("subSizeVal");
   const subBottomPosInput = document.getElementById("subBottomPos");
   const subBottomVal = document.getElementById("subBottomVal");
+  const subLeftPosInput = document.getElementById("subLeftPos");
+  const subLeftVal = document.getElementById("subLeftVal");
+  const posQuickChips = document.querySelectorAll(".pos-quick-chip");
   const subColorInput = document.getElementById("subColor");
   const subSecondColorInput = document.getElementById("subSecondColor");
   const resetStyleBtn = document.getElementById("resetStyleBtn");
@@ -366,25 +371,39 @@ document.addEventListener("DOMContentLoaded", async () => {
     const primaryColor = subColorInput.value || "#fef08a";
     const secondColor = subSecondColorInput.value || "#e2e8f0";
     const bgStyle = subBgStyleSelect.value || "toad";
+    const boxFit = subBoxFitSelect?.value === "fixed" ? "fixed" : "auto";
+    const padMode = subBoxPaddingSelect?.value || "compact";
+    const padMap = {
+      minimal: [2, 7],
+      compact: [4, 11],
+      normal: [6, 14],
+      spacious: [8, 18]
+    };
+    const [py, px] = padMap[padMode] || padMap.compact;
 
-    const widthPct = Math.max(35, Math.min(98, Number(overlayWidthInput?.value) || 72));
-    const bottomPct = Math.max(3, Math.min(45, Number(subBottomPosInput?.value) || 12));
+    const widthPct = Math.max(22, Math.min(98, Number(overlayWidthInput?.value) || 72));
+    const parsedB = subBottomPosInput?.value !== "" ? Number(subBottomPosInput?.value) : 6;
+    const bottomPct = Math.max(1, Math.min(86, Number.isFinite(parsedB) ? parsedB : 6));
+    const parsedL = subLeftPosInput?.value !== "" ? Number(subLeftPosInput?.value) : 50;
+    const leftPct = Math.max(12, Math.min(88, Number.isFinite(parsedL) ? parsedL : 50));
 
     if (overlayWidthVal) overlayWidthVal.textContent = `${widthPct}%`;
     subSizeVal.textContent = `${subSizeInput.value}%`;
     subBottomVal.textContent = `${bottomPct}%`;
+    if (subLeftVal) subLeftVal.textContent = `${leftPct}%`;
 
-    previewBox.style.width = `${widthPct}%`;
-    previewBox.style.maxWidth = "96%";
+    previewBox.style.width = boxFit === "fixed" ? `${widthPct}%` : "fit-content";
+    previewBox.style.maxWidth = `${Math.min(96, widthPct)}%`;
+    previewBox.style.padding = `${Math.round(py * scale)}px ${Math.round(px * scale)}px`;
     previewBox.style.position = "absolute";
-    previewBox.style.left = "50%";
+    previewBox.style.left = `${leftPct}%`;
     previewBox.style.transform = "translateX(-50%)";
-    previewBox.style.bottom = `${bottomPct}%`;
+    previewBox.style.bottom = `${Math.min(72, bottomPct)}%`;
     previewBox.style.fontFamily = fontStack;
     previewOrig.style.color = secondColor;
-    previewOrig.style.fontSize = `${Math.round(11 * scale)}px`;
+    previewOrig.style.fontSize = `${Math.round(10.5 * scale)}px`;
     previewVi.style.color = primaryColor;
-    previewVi.style.fontSize = `${Math.round(14 * scale)}px`;
+    previewVi.style.fontSize = `${Math.round(13.5 * scale)}px`;
 
     // Áp dụng kiểu khung nền cho Preview
     previewBox.style.backdropFilter = "none";
@@ -562,12 +581,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     pronounStyle: "auto",
     translationStyle: "natural",
     subFont: "default",
+    subBoxFit: "auto",
+    subBoxPadding: "compact",
+    customSubPos: false,
     overlayWidth: 72,
     subSize: "100",
     subColor: "#fef08a",
     subSecondColor: "#e2e8f0",
     subBgStyle: "toad",
-    subBottomPos: "12"
+    subBottomPos: "6",
+    subLeftPos: "50"
   });
 
   keysByProvider.groq =
@@ -609,9 +632,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   subBgStyleSelect.value = stored.subBgStyle || "toad";
   subFontSelect.value = stored.subFont || "default";
+  if (subBoxFitSelect) subBoxFitSelect.value = stored.subBoxFit || "auto";
+  if (subBoxPaddingSelect) subBoxPaddingSelect.value = stored.subBoxPadding || "compact";
   if (overlayWidthInput) overlayWidthInput.value = stored.overlayWidth || 72;
   subSizeInput.value = stored.subSize || "100";
-  subBottomPosInput.value = stored.subBottomPos || "12";
+  subBottomPosInput.value = stored.subBottomPos ?? "6";
+  if (subLeftPosInput) subLeftPosInput.value = stored.subLeftPos ?? "50";
   subColorInput.value = stored.subColor || "#fef08a";
   subSecondColorInput.value = stored.subSecondColor || "#e2e8f0";
 
@@ -1030,6 +1056,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   // Tự động áp dụng ngay mọi thay đổi về ngôn ngữ, xưng hô, phong cách, phông chữ, màu sắc
+  let userTouchedSubPos = Boolean(stored.customSubPos);
+
   function syncInstantPreferences() {
     updateLivePreview();
     chrome.storage.local.set({
@@ -1052,11 +1080,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       translationStyle: translationStyleSelect.value,
       subBgStyle: subBgStyleSelect.value,
       subFont: subFontSelect.value,
+      subBoxFit: subBoxFitSelect ? subBoxFitSelect.value : "auto",
+      subBoxPadding: subBoxPaddingSelect ? subBoxPaddingSelect.value : "compact",
+      customSubPos: userTouchedSubPos,
       overlayWidth: overlayWidthInput ? Number(overlayWidthInput.value) || 72 : 72,
       subSize: subSizeInput.value,
       overlayScale: Number(subSizeInput.value) || 100,
       subBottomPos: subBottomPosInput.value,
-      overlayBottom: Number(subBottomPosInput.value) || 12,
+      overlayBottom: Number(subBottomPosInput.value) || 6,
+      subLeftPos: subLeftPosInput ? subLeftPosInput.value : "50",
       subColor: subColorInput.value,
       subSecondColor: subSecondColorInput.value
     });
@@ -1093,7 +1125,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     pronounStyleSelect,
     translationStyleSelect,
     subBgStyleSelect,
-    subFontSelect
+    subFontSelect,
+    subBoxFitSelect,
+    subBoxPaddingSelect
   ]
     .filter(Boolean)
     .forEach((el) => {
@@ -1111,23 +1145,88 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
     });
 
-  [overlayWidthInput, subSizeInput, subBottomPosInput, subColorInput, subSecondColorInput]
+  [overlayWidthInput, subSizeInput, subBottomPosInput, subLeftPosInput, subColorInput, subSecondColorInput]
     .filter(Boolean)
     .forEach((el) => {
       el.addEventListener("input", () => {
+        if (el === subBottomPosInput || el === subLeftPosInput) {
+          userTouchedSubPos = true;
+        }
         syncInstantPreferences();
         flashPreviewStage();
       });
       el.addEventListener("change", () => {
+        if (el === subBottomPosInput || el === subLeftPosInput) {
+          userTouchedSubPos = true;
+        }
         syncInstantPreferences();
         if (el === subColorInput || el === subSecondColorInput) {
           triggerToadHop();
           triggerMicroToast(`🎨 Đã đổi màu ${el.value.toUpperCase()}`);
         } else {
-          triggerMicroToast("📐 Đã cập nhật kích thước!");
+          triggerMicroToast("📐 Đã cập nhật vị trí & kích thước!");
         }
       });
     });
+
+  posQuickChips.forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const b = chip.dataset.bottom || "6";
+      const l = chip.dataset.left || "50";
+      if (subBottomPosInput) subBottomPosInput.value = b;
+      if (subLeftPosInput) subLeftPosInput.value = l;
+      userTouchedSubPos = true;
+      syncInstantPreferences();
+      flashPreviewStage();
+      triggerToadHop();
+      triggerMicroToast(`📍 Đã đặt vị trí: ${chip.textContent.trim()}`);
+    });
+  });
+
+  // Cho phép kéo trực tiếp hộp phụ đề trong khung Xem trước của Popup
+  if (previewStage && previewBox) {
+    let pDragging = false;
+    let pStartX = 0;
+    let pStartY = 0;
+    let pOrigB = 6;
+    let pOrigL = 50;
+
+    previewBox.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      pDragging = true;
+      previewBox.style.cursor = "grabbing";
+      try { previewBox.setPointerCapture?.(e.pointerId); } catch {}
+      pStartX = e.clientX;
+      pStartY = e.clientY;
+      pOrigB = Number(subBottomPosInput?.value) || 6;
+      pOrigL = Number(subLeftPosInput?.value) || 50;
+    });
+
+    previewBox.addEventListener("pointermove", (e) => {
+      if (!pDragging) return;
+      const sRect = previewStage.getBoundingClientRect();
+      if (!sRect.width || !sRect.height) return;
+      const dy = ((pStartY - e.clientY) / sRect.height) * 100;
+      const dx = ((e.clientX - pStartX) / sRect.width) * 100;
+      const nextB = Math.max(1, Math.min(86, Math.round(pOrigB + dy)));
+      const nextL = Math.max(12, Math.min(88, Math.round(pOrigL + dx)));
+      if (subBottomPosInput) subBottomPosInput.value = String(nextB);
+      if (subLeftPosInput) subLeftPosInput.value = String(nextL);
+      userTouchedSubPos = true;
+      updateLivePreview();
+    });
+
+    const endPreviewDrag = (e) => {
+      if (!pDragging) return;
+      pDragging = false;
+      previewBox.style.cursor = "grab";
+      try { previewBox.releasePointerCapture?.(e.pointerId); } catch {}
+      syncInstantPreferences();
+      triggerMicroToast(`📍 Đáy ${subBottomPosInput?.value}% • Ngang ${subLeftPosInput?.value || 50}%`);
+    };
+    previewBox.addEventListener("pointerup", endPreviewDrag);
+    previewBox.addEventListener("pointercancel", endPreviewDrag);
+  }
 
   swatches.forEach((sw) => {
     sw.addEventListener("click", () => {
@@ -1145,16 +1244,20 @@ document.addEventListener("DOMContentLoaded", async () => {
   resetStyleBtn.addEventListener("click", () => {
     subBgStyleSelect.value = "toad";
     subFontSelect.value = "default";
+    if (subBoxFitSelect) subBoxFitSelect.value = "auto";
+    if (subBoxPaddingSelect) subBoxPaddingSelect.value = "compact";
     if (overlayWidthInput) overlayWidthInput.value = "72";
     subSizeInput.value = "100";
-    subBottomPosInput.value = "12";
+    subBottomPosInput.value = "6";
+    if (subLeftPosInput) subLeftPosInput.value = "50";
+    userTouchedSubPos = false;
     subColorInput.value = "#fef08a";
     subSecondColorInput.value = "#e2e8f0";
     syncInstantPreferences();
     flashPreviewStage();
     triggerToadHop();
     triggerMicroToast("↺ Đã khôi phục mặc định!");
-    showStatus("✓ Đã khôi phục giao diện phụ đề Translate Toad mặc định!", "ok");
+    showStatus("✓ Đã khôi phục giao diện phụ đề Translate Toad mặc định (ôm gọn chữ, đáy 6%)!", "ok");
   });
 
   modelSelect.addEventListener("change", async () => {
@@ -2287,6 +2390,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           subSecondColor: all.subSecondColor,
           subBgStyle: all.subBgStyle,
           subBottomPos: all.subBottomPos,
+          subLeftPos: all.subLeftPos,
+          subBoxFit: all.subBoxFit,
+          subBoxPadding: all.subBoxPadding,
+          customSubPos: all.customSubPos,
           overlayWidth: all.overlayWidth,
           softenProfanity: all.softenProfanity,
           hoverPauseDict: all.hoverPauseDict,
@@ -2333,9 +2440,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       if ("translationStyle" in s && translationStyleSelect && s.translationStyle) translationStyleSelect.value = s.translationStyle;
       if ("subBgStyle" in s && subBgStyleSelect && s.subBgStyle) subBgStyleSelect.value = s.subBgStyle;
       if ("subFont" in s && subFontSelect && s.subFont) subFontSelect.value = s.subFont;
+      if ("subBoxFit" in s && subBoxFitSelect && s.subBoxFit) subBoxFitSelect.value = s.subBoxFit;
+      if ("subBoxPadding" in s && subBoxPaddingSelect && s.subBoxPadding) subBoxPaddingSelect.value = s.subBoxPadding;
       if ("overlayWidth" in s && overlayWidthInput && s.overlayWidth != null) overlayWidthInput.value = String(s.overlayWidth);
       if ("subSize" in s && subSizeInput && s.subSize != null) subSizeInput.value = String(s.subSize);
       if ("subBottomPos" in s && subBottomPosInput && s.subBottomPos != null) subBottomPosInput.value = String(s.subBottomPos);
+      if ("subLeftPos" in s && subLeftPosInput && s.subLeftPos != null) subLeftPosInput.value = String(s.subLeftPos);
+      if ("customSubPos" in s) userTouchedSubPos = Boolean(s.customSubPos);
       if ("subColor" in s && subColorInput && s.subColor) subColorInput.value = s.subColor;
       if ("subSecondColor" in s && subSecondColorInput && s.subSecondColor) subSecondColorInput.value = s.subSecondColor;
       updateLivePreview();
@@ -2350,7 +2461,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const data = JSON.parse(raw);
         const updates = { ...(data.settings || {}) };
         if (updates.subSize != null) updates.overlayScale = Number(updates.subSize) || 100;
-        if (updates.subBottomPos != null) updates.overlayBottom = Number(updates.subBottomPos) || 12;
+        if (updates.subBottomPos != null) updates.overlayBottom = Number(updates.subBottomPos) || 6;
         if (Array.isArray(data.customGlossary)) updates.customGlossary = data.customGlossary;
         if (Array.isArray(data.savedVocab)) updates.savedVocab = data.savedVocab;
         await chrome.storage.local.set(updates);

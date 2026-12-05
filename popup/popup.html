@@ -340,11 +340,11 @@
 
   <!-- TAB 3: TÙY CHỈNH GIAO DIỆN PHỤ ĐỀ -->
   <div id="tab-style" class="tab-pane">
-    <div id="previewStage" class="preview-stage">
-      <span class="preview-stage-label">Xem trước</span>
-      <div id="previewBox" class="preview-sub-box">
-        <div id="previewOrig" class="preview-orig">Bonjour tout le monde, bienvenue !</div>
-        <div id="previewVi" class="preview-vi">Xin chào mọi người, chào mừng quay trở lại!</div>
+    <div id="previewStage" class="preview-stage" title="Giữ &amp; kéo hộp phụ đề trong khung xem trước để chỉnh nhanh vị trí!">
+      <span class="preview-stage-label">Xem trước (Kéo thử được!)</span>
+      <div id="previewBox" class="preview-sub-box" style="cursor:grab;">
+        <div id="previewOrig" class="preview-orig">Replace the bottles again</div>
+        <div id="previewVi" class="preview-vi">Thay thế các chai một lần nữa</div>
       </div>
     </div>
 
@@ -370,15 +370,66 @@
       </div>
     </div>
 
-    <div class="field" style="margin-bottom: 8px;">
-      <div class="label-row">
-        <label for="overlayWidth">Độ rộng khung: <b id="overlayWidthVal" style="color:#fef08a;">72%</b></label>
-        <span style="font-size: 11px; color: #cbd5e1;">Cỡ chữ: <b id="subSizeVal" style="color:#fef08a;">100%</b> • Đáy: <b id="subBottomVal" style="color:#fef08a;">12%</b></span>
+    <div class="grid-2" style="margin-top: 6px;">
+      <div>
+        <label for="subBoxFit">Kiểu khung sub:</label>
+        <select id="subBoxFit">
+          <option value="auto">▣ Tự ôm gọn chữ (Đỡ che phim)</option>
+          <option value="fixed">↔ Khung rộng cố định</option>
+        </select>
       </div>
-      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
-        <input type="range" id="overlayWidth" min="35" max="98" step="1" value="72" title="Độ rộng khung phụ đề">
-        <input type="range" id="subSize" min="70" max="170" step="5" value="100" title="Cỡ chữ">
-        <input type="range" id="subBottomPos" min="3" max="45" step="1" value="12" title="Khoảng cách từ đáy video">
+      <div>
+        <label for="subBoxPadding">Độ dày viền đệm:</label>
+        <select id="subBoxPadding">
+          <option value="minimal">Siêu gọn</option>
+          <option value="compact" selected>Gọn điện ảnh</option>
+          <option value="normal">Tiêu chuẩn</option>
+          <option value="spacious">Thoáng rộng</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:5px;margin:7px 0 6px;flex-wrap:wrap;">
+      <span style="font-size:11px;color:#94a3b8;">Vị trí nhanh:</span>
+      <button type="button" class="btn-toggle-key pos-quick-chip" data-bottom="2" data-left="50" style="padding:2px 7px;font-size:10.5px;">Sát đáy (2%)</button>
+      <button type="button" class="btn-toggle-key pos-quick-chip" data-bottom="6" data-left="50" style="padding:2px 7px;font-size:10.5px;">Đáy chuẩn (6%)</button>
+      <button type="button" class="btn-toggle-key pos-quick-chip" data-bottom="14" data-left="50" style="padding:2px 7px;font-size:10.5px;">Cao (14%)</button>
+      <button type="button" class="btn-toggle-key pos-quick-chip" data-bottom="82" data-left="50" style="padding:2px 7px;font-size:10.5px;">Đỉnh trên (82%)</button>
+    </div>
+
+    <div class="field" style="margin-bottom: 8px;">
+      <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 10px;">
+        <div>
+          <div class="label-row" style="margin-bottom:2px;">
+            <label for="overlayWidth" style="font-size:11px;">Rộng khung tối đa:</label>
+            <b id="overlayWidthVal" style="font-size:11px;color:#fef08a;">72%</b>
+          </div>
+          <input type="range" id="overlayWidth" min="22" max="98" step="1" value="72" title="Độ rộng khung phụ đề">
+        </div>
+        <div>
+          <div class="label-row" style="margin-bottom:2px;">
+            <label for="subSize" style="font-size:11px;">Cỡ chữ &amp; khung:</label>
+            <b id="subSizeVal" style="font-size:11px;color:#fef08a;">100%</b>
+          </div>
+          <input type="range" id="subSize" min="55" max="180" step="5" value="100" title="Cỡ chữ và khung phụ đề">
+        </div>
+        <div>
+          <div class="label-row" style="margin-bottom:2px;">
+            <label for="subBottomPos" style="font-size:11px;">Vị trí dọc (từ đáy):</label>
+            <b id="subBottomVal" style="font-size:11px;color:#fef08a;">6%</b>
+          </div>
+          <input type="range" id="subBottomPos" min="1" max="86" step="1" value="6" title="Khoảng cách từ đáy video (1% sát đáy -> 86% đỉnh trên)">
+        </div>
+        <div>
+          <div class="label-row" style="margin-bottom:2px;">
+            <label for="subLeftPos" style="font-size:11px;">Vị trí ngang:</label>
+            <b id="subLeftVal" style="font-size:11px;color:#fef08a;">50%</b>
+          </div>
+          <input type="range" id="subLeftPos" min="12" max="88" step="1" value="50" title="Vị trí ngang trái - giữa - phải (50% là chính giữa)">
+        </div>
+      </div>
+      <div style="margin-top:5px;font-size:10.5px;color:#94a3b8;">
+        💡 <b>Mẹo trên video:</b> Rê chuột vào phụ đề để kéo nút <b>✥</b> đổi vị trí hoặc kéo cạnh/góc <b>⤡</b> co giãn khung trực tiếp!
       </div>
     </div>
 

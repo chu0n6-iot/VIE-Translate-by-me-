@@ -525,6 +525,32 @@
         overlay = document.createElement("div");
         overlay.className = "vie-overlay vie-hidden";
 
+        const layoutHud = document.createElement("div");
+        layoutHud.className = "vie-layout-hud";
+        overlay.appendChild(layoutHud);
+
+        const moveGrip = document.createElement("div");
+        moveGrip.className = "vie-move-grip";
+        moveGrip.title = "Giữ & kéo để di chuyển vị trí phụ đề (Nháy đúp để đặt lại)";
+        moveGrip.textContent = "✥";
+        overlay.appendChild(moveGrip);
+
+        const resizeW = document.createElement("div");
+        resizeW.className = "vie-resize-handle vie-resize-w";
+        resizeW.title = "Kéo cạnh trái để chỉnh độ rộng khung phụ đề (Nháy đúp để tự ôm chữ)";
+        overlay.appendChild(resizeW);
+
+        const resizeE = document.createElement("div");
+        resizeE.className = "vie-resize-handle vie-resize-e";
+        resizeE.title = "Kéo cạnh phải để chỉnh độ rộng khung phụ đề (Nháy đúp để tự ôm chữ)";
+        overlay.appendChild(resizeE);
+
+        const resizeSE = document.createElement("div");
+        resizeSE.className = "vie-resize-handle vie-resize-se";
+        resizeSE.title = "Kéo góc để chỉnh cỡ chữ & kích thước khung phụ đề (Nháy đúp để đặt lại)";
+        resizeSE.textContent = "⤡";
+        overlay.appendChild(resizeSE);
+
         const dictCard = document.createElement("div");
         dictCard.className = "vie-dict-card vie-dict-hidden";
         overlay.appendChild(dictCard);
@@ -540,6 +566,18 @@
         learnBar.innerHTML = `
           <button type="button" class="vie-learn-btn vie-drag-handle" title="Giữ & kéo để đổi vị trí phụ đề (Double-click để đặt lại)">
             ⠿ Vị trí
+          </button>
+          <button type="button" class="vie-learn-btn vie-pos-preset-btn" title="Đổi nhanh vị trí đặt phụ đề (Sát đáy / Đáy chuẩn / Cao / Đỉnh trên)">
+            📍 Đáy
+          </button>
+          <button type="button" class="vie-learn-btn vie-scale-down-btn" title="Thu nhỏ cỡ chữ & khung phụ đề (-10%)">
+            A-
+          </button>
+          <button type="button" class="vie-learn-btn vie-scale-up-btn" title="Phóng to cỡ chữ & khung phụ đề (+10%)">
+            A+
+          </button>
+          <button type="button" class="vie-learn-btn vie-boxfit-btn" title="Chuyển đổi Khung ôm gọn chữ / Khung rộng cố định">
+            ▣ Ôm chữ
           </button>
           <button type="button" class="vie-learn-btn vie-learn-scene-btn" title="Xem giải thích ngữ cảnh, phân tích câu & cách dùng thực tế">
             🎓 Ngữ cảnh
@@ -570,7 +608,7 @@
             <button type="button" class="vie-sync-btn vie-sync-auto" title="Tự động đối chiếu âm thanh thực tế và lời bài hát để căn chuẩn nhịp">🎯 Tự căn</button>
             <button type="button" class="vie-sync-btn vie-sync-reset" title="Đặt lại độ lệch về 0s" style="display:none;">↺</button>
           </div>
-          <span class="vie-learn-tip" title="Vietsub mượt như hồi còn cày phim mới đêm khuya, nhặt trọn vào rổ phim của bạn 🍿">💡 Bấm từ bất kỳ để tra từ điển</span>
+          <span class="vie-learn-tip" title="Vietsub mượt như hồi còn cày phim mới đêm khuya, nhặt trọn vào rổ phim của bạn 🍿">💡 Bấm từ để tra • Kéo góc ⤡ để chỉnh khung</span>
         `;
 
         overlay.appendChild(origLine);
@@ -591,42 +629,93 @@
       }
     });
 
+    if (typeof ResizeObserver === "function" && container && !container._vieAspectObserver) {
+      try {
+        const ro = new ResizeObserver(() => {
+          const ov = container.querySelector(":scope > .vie-overlay");
+          if (ov && ov._vieSettings) updateOverlayAspectDamping(ov);
+        });
+        ro.observe(container);
+        container._vieAspectObserver = ro;
+      } catch {}
+    }
+
     applyOverlayVisualStyle(overlay, settings);
     return overlay;
+  }
+
+  const BOX_PADDING_MAP = {
+    minimal: { y: 3, x: 8 },
+    compact: { y: 5, x: 13 },
+    normal: { y: 8, x: 16 },
+    spacious: { y: 11, x: 22 }
+  };
+
+  function updateOverlayAspectDamping(overlay) {
+    if (!overlay) return;
+    const parent = overlay.parentElement;
+    if (!parent || typeof parent.getBoundingClientRect !== "function") return;
+    const rect = parent.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      const aspect = rect.width / rect.height;
+      // Với định dạng điện ảnh siêu rộng (21:9 / 2.39:1), giảm tỷ lệ cqw tương ứng chiều cao để khung sub thanh thoát
+      const damp = aspect > 1.92 ? Math.max(0.72, Math.min(1, 1.82 / aspect)) : 1;
+      overlay.style.setProperty("--vie-aspect-damp", damp.toFixed(3));
+    }
   }
 
   function applyOverlayVisualStyle(overlay, settings) {
     if (!overlay || !settings) return;
     overlay._vieSettings = settings;
     const fontStack = root.VieStorage?.FONT_FAMILY_MAP[settings.subFont] || root.VieStorage?.FONT_FAMILY_MAP.default;
-    const scale = Math.max(0.6, Math.min(2.0, (Number(settings.subSize) || 100) / 100));
-    const bottomPos = Math.max(2, Math.min(82, Number(settings.subBottomPos) || 12));
-    const widthPct = Math.max(30, Math.min(100, Number(settings.overlayWidth) || 72));
+    const scale = Math.max(0.5, Math.min(2.0, (Number(settings.subSize) || 100) / 100));
+    const parsedBottom = settings.subBottomPos != null && settings.subBottomPos !== "" ? Number(settings.subBottomPos) : 6;
+    const safeBottom = Math.max(1, Math.min(86, Number.isFinite(parsedBottom) ? parsedBottom : 6));
+    const parsedLeft = settings.subLeftPos != null && settings.subLeftPos !== "" ? Number(settings.subLeftPos) : 50;
+    const leftPos = Math.max(12, Math.min(88, Number.isFinite(parsedLeft) ? parsedLeft : 50));
+    const widthPct = Math.max(22, Math.min(98, Number(settings.overlayWidth) || 72));
+    const boxFit = settings.subBoxFit === "fixed" ? "fixed" : "auto";
+    const padCfg = BOX_PADDING_MAP[settings.subBoxPadding] || BOX_PADDING_MAP.compact;
+
+    let ytControlsPx = 52;
+    try {
+      if (typeof location !== "undefined" && location.hostname.includes("youtube.com")) {
+        const player = overlay.closest?.(".html5-video-player") || overlay.parentElement;
+        const chromeBottom = player?.querySelector?.(".ytp-chrome-bottom");
+        const chromeRect = chromeBottom?.getBoundingClientRect?.();
+        if (chromeRect && chromeRect.height > 0) {
+          ytControlsPx = Math.max(44, Math.min(68, Math.round(chromeRect.height + 6)));
+        }
+      }
+    } catch {}
 
     overlay.style.setProperty("--vie-font-family", fontStack);
     overlay.style.setProperty("--vie-scale", String(scale));
     overlay.style.setProperty("--vie-w", `${widthPct}%`);
-    const isYouTube = location.hostname.includes("youtube.com");
-    let safeBottom = bottomPos;
-    if (isYouTube && !overlay.dataset.customDragged) {
-      const player = overlay.closest(".html5-video-player, .ytd-player, #movie_player");
-      const controls = player?.querySelector(".ytp-chrome-bottom, .ytp-control-bar, .ytp-progress-bar-container");
-      if (controls) {
-        const playerRect = player.getBoundingClientRect();
-        const controlsRect = controls.getBoundingClientRect();
-        if (playerRect.height > 0 && controlsRect.height > 0) {
-          const controlsFromBottom = Math.max(0, playerRect.bottom - controlsRect.top);
-          const controlsPercent = (controlsFromBottom / playerRect.height) * 100;
-          safeBottom = Math.max(bottomPos, Math.min(60, controlsPercent + 9));
-        }
-      } else {
-        safeBottom = Math.max(bottomPos, 18);
-      }
-    }
     overlay.style.setProperty("--vie-bottom", `${safeBottom}%`);
+    overlay.style.setProperty("--vie-yt-controls-px", `${ytControlsPx}px`);
+    overlay.style.setProperty("--vie-left", `${leftPos}%`);
+    overlay.style.setProperty("--vie-pad-y", `${padCfg.y}px`);
+    overlay.style.setProperty("--vie-pad-x", `${padCfg.x}px`);
+    overlay.style.left = "";
+    overlay.setAttribute?.("data-box-fit", boxFit);
+
+    if (settings.customSubPos || overlay.dataset?.customDragged === "1") {
+      overlay.setAttribute?.("data-custom-pos", "1");
+    } else {
+      overlay.removeAttribute?.("data-custom-pos");
+    }
+
+    const fitBtn = overlay.querySelector?.(".vie-boxfit-btn");
+    if (fitBtn) {
+      fitBtn.textContent = boxFit === "fixed" ? "↔ Cố định" : "▣ Ôm chữ";
+      fitBtn.classList?.toggle?.("active", boxFit === "fixed");
+    }
+
+    updateOverlayAspectDamping(overlay);
     overlay.style.setProperty("--vie-primary-color", settings.subColor || "#fef08a");
     overlay.style.setProperty("--vie-second-color", settings.subSecondColor || "#e2e8f0");
-    overlay.setAttribute("data-bg-style", settings.subBgStyle || "toad");
+    overlay.setAttribute?.("data-bg-style", settings.subBgStyle || "toad");
   }
 
   function hideOverlay(video) {
@@ -842,61 +931,356 @@
       root.VieContent?.exportBilingualSrt?.(video);
     });
 
-    const dragHandle = learnBar.querySelector(".vie-drag-handle");
-    if (dragHandle) {
+    const hudEl = overlay.querySelector(".vie-layout-hud");
+    let hudTimer = null;
+    const showLayoutHud = (text, hold = false) => {
+      if (!hudEl) return;
+      hudEl.textContent = text;
+      hudEl.classList.add("is-visible");
+      if (hudTimer) clearTimeout(hudTimer);
+      if (!hold) {
+        hudTimer = setTimeout(() => hudEl.classList.remove("is-visible"), 1150);
+      }
+    };
+    const hideLayoutHudSoon = () => {
+      if (!hudEl) return;
+      if (hudTimer) clearTimeout(hudTimer);
+      hudTimer = setTimeout(() => hudEl.classList.remove("is-visible"), 750);
+    };
+
+    const bindMoveInteraction = (handleEl) => {
+      if (!handleEl) return;
       let dragging = false;
       let startX = 0;
       let startY = 0;
-      let origBottomPct = 12;
+      let origBottomPct = 6;
       let origLeftPct = 50;
-      let lastBottomPct = 12;
+      let lastBottomPct = 6;
+      let lastLeftPct = 50;
 
-      dragHandle.addEventListener("pointerdown", (e) => {
+      handleEl.addEventListener("pointerdown", (e) => {
+        if (handleEl === overlay && !e.altKey) return;
         e.stopPropagation();
         e.preventDefault();
         dragging = true;
-        dragHandle.setPointerCapture?.(e.pointerId);
+        overlay.classList.add("vie-is-manipulating");
+        try { handleEl.setPointerCapture?.(e.pointerId); } catch {}
         startX = e.clientX;
         startY = e.clientY;
         const container = getContainer(video);
         const cRect = container.getBoundingClientRect();
         const ovRect = overlay.getBoundingClientRect();
-        origBottomPct = cRect.height > 0 ? ((cRect.bottom - ovRect.bottom) / cRect.height) * 100 : 12;
-        origLeftPct = parseFloat(overlay.style.left) || 50;
-        lastBottomPct = origBottomPct;
+        origBottomPct = cRect.height > 0 ? ((cRect.bottom - ovRect.bottom) / cRect.height) * 100 : 6;
+        const curLeftVar = parseFloat(overlay.style.getPropertyValue("--vie-left"));
+        origLeftPct = Number.isFinite(curLeftVar)
+          ? curLeftVar
+          : cRect.width > 0
+          ? (((ovRect.left + ovRect.width / 2) - cRect.left) / cRect.width) * 100
+          : 50;
+        lastBottomPct = Math.max(1, Math.min(86, Math.round(origBottomPct * 10) / 10));
+        lastLeftPct = Math.max(12, Math.min(88, Math.round(origLeftPct * 10) / 10));
+        showLayoutHud(`📍 Đáy: ${Math.round(lastBottomPct)}% • Ngang: ${Math.round(lastLeftPct)}%`, true);
       });
 
-      dragHandle.addEventListener("pointermove", (e) => {
+      handleEl.addEventListener("pointermove", (e) => {
         if (!dragging) return;
         const container = getContainer(video);
         const cRect = container.getBoundingClientRect();
         if (!cRect.width || !cRect.height) return;
         const dyPct = ((startY - e.clientY) / cRect.height) * 100;
         const dxPct = ((e.clientX - startX) / cRect.width) * 100;
-        lastBottomPct = Math.max(4, Math.min(82, Math.round((origBottomPct + dyPct) * 10) / 10));
-        const nextLeftPct = Math.max(15, Math.min(85, Math.round((origLeftPct + dxPct) * 10) / 10));
+        lastBottomPct = Math.max(1, Math.min(86, Math.round((origBottomPct + dyPct) * 10) / 10));
+        lastLeftPct = Math.max(12, Math.min(88, Math.round((origLeftPct + dxPct) * 10) / 10));
         overlay.dataset.customDragged = "1";
+        overlay.setAttribute("data-custom-pos", "1");
         overlay.style.setProperty("--vie-bottom", `${lastBottomPct}%`);
-        overlay.style.left = `${nextLeftPct}%`;
+        overlay.style.setProperty("--vie-left", `${lastLeftPct}%`);
+        showLayoutHud(`📍 Đáy: ${Math.round(lastBottomPct)}% • Ngang: ${Math.round(lastLeftPct)}%`, true);
       });
 
       const endDrag = (e) => {
         if (!dragging) return;
         dragging = false;
-        try { dragHandle.releasePointerCapture?.(e.pointerId); } catch {}
-        root.VieStorage?.setSettings?.({ subBottomPos: String(Math.round(lastBottomPct)) });
+        overlay.classList.remove("vie-is-manipulating");
+        try { handleEl.releasePointerCapture?.(e.pointerId); } catch {}
+        hideLayoutHudSoon();
+        const b = Math.round(lastBottomPct);
+        const l = Math.round(lastLeftPct);
+        overlay._vieSettings = {
+          ...(overlay._vieSettings || {}),
+          subBottomPos: String(b),
+          overlayBottom: b,
+          subLeftPos: String(l),
+          customSubPos: true
+        };
+        root.VieStorage?.setSettings?.({
+          subBottomPos: String(b),
+          overlayBottom: b,
+          subLeftPos: String(l),
+          customSubPos: true
+        });
       };
-      dragHandle.addEventListener("pointerup", endDrag);
-      dragHandle.addEventListener("pointercancel", endDrag);
-      dragHandle.addEventListener("dblclick", (e) => {
+      handleEl.addEventListener("pointerup", endDrag);
+      handleEl.addEventListener("pointercancel", endDrag);
+
+      if (handleEl !== overlay) {
+        handleEl.addEventListener("dblclick", (e) => {
+          e.stopPropagation();
+          delete overlay.dataset.customDragged;
+          overlay.removeAttribute("data-custom-pos");
+          overlay.style.setProperty("--vie-bottom", "6%");
+          overlay.style.setProperty("--vie-left", "50%");
+          overlay._vieSettings = {
+            ...(overlay._vieSettings || {}),
+            subBottomPos: "6",
+            overlayBottom: 6,
+            subLeftPos: "50",
+            customSubPos: false
+          };
+          root.VieStorage?.setSettings?.({
+            subBottomPos: "6",
+            overlayBottom: 6,
+            subLeftPos: "50",
+            customSubPos: false
+          });
+          showLayoutHud("↺ Đã đặt lại vị trí chuẩn (Đáy 6% • Giữa)");
+          root.VieCaptions?.showSyncToast?.(video, "↺ Đã đặt lại vị trí phụ đề chuẩn sát đáy (6%)");
+        });
+      }
+    };
+
+    bindMoveInteraction(learnBar.querySelector(".vie-drag-handle"));
+    bindMoveInteraction(overlay.querySelector(".vie-move-grip"));
+    bindMoveInteraction(overlay);
+
+    const bindEdgeWidthResize = (edgeEl, dir) => {
+      if (!edgeEl) return;
+      let resizing = false;
+      let startX = 0;
+      let startWidthPct = 72;
+      let nextWidthPct = 72;
+
+      edgeEl.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
-        delete overlay.dataset.customDragged;
-        overlay.style.left = "50%";
-        overlay.style.setProperty("--vie-bottom", "12%");
-        root.VieStorage?.setSettings?.({ subBottomPos: "12" });
-        root.VieCaptions?.showSyncToast?.(video, "↺ Đã đặt lại vị trí phụ đề mặc định");
+        e.preventDefault();
+        resizing = true;
+        overlay.classList.add("vie-is-manipulating");
+        try { edgeEl.setPointerCapture?.(e.pointerId); } catch {}
+        startX = e.clientX;
+        const container = getContainer(video);
+        const cRect = container.getBoundingClientRect();
+        const ovRect = overlay.getBoundingClientRect();
+        startWidthPct = cRect.width > 0 ? (ovRect.width / cRect.width) * 100 : (Number(overlay._vieSettings?.overlayWidth) || 72);
+        nextWidthPct = Math.max(22, Math.min(98, Math.round(startWidthPct)));
+        overlay.setAttribute("data-box-fit", "fixed");
+        overlay.style.setProperty("--vie-w", `${nextWidthPct}%`);
+        showLayoutHud(`📐 Độ rộng khung: ${nextWidthPct}%`, true);
+      });
+
+      edgeEl.addEventListener("pointermove", (e) => {
+        if (!resizing) return;
+        const container = getContainer(video);
+        const cRect = container.getBoundingClientRect();
+        if (!cRect.width) return;
+        // Nhân 2 vì khung căn giữa theo translateX(-50%)
+        const deltaPct = (((e.clientX - startX) * dir * 2) / cRect.width) * 100;
+        nextWidthPct = Math.max(22, Math.min(98, Math.round(startWidthPct + deltaPct)));
+        overlay.style.setProperty("--vie-w", `${nextWidthPct}%`);
+        showLayoutHud(`📐 Độ rộng khung: ${nextWidthPct}%`, true);
+      });
+
+      const endResize = (e) => {
+        if (!resizing) return;
+        resizing = false;
+        overlay.classList.remove("vie-is-manipulating");
+        try { edgeEl.releasePointerCapture?.(e.pointerId); } catch {}
+        hideLayoutHudSoon();
+        overlay._vieSettings = {
+          ...(overlay._vieSettings || {}),
+          overlayWidth: nextWidthPct,
+          subBoxFit: "fixed"
+        };
+        const fitBtn = learnBar.querySelector(".vie-boxfit-btn");
+        if (fitBtn) {
+          fitBtn.textContent = "↔ Cố định";
+          fitBtn.classList.add("active");
+        }
+        root.VieStorage?.setSettings?.({ overlayWidth: nextWidthPct, subBoxFit: "fixed" });
+      };
+      edgeEl.addEventListener("pointerup", endResize);
+      edgeEl.addEventListener("pointercancel", endResize);
+      edgeEl.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        overlay.setAttribute("data-box-fit", "auto");
+        overlay._vieSettings = { ...(overlay._vieSettings || {}), subBoxFit: "auto" };
+        const fitBtn = learnBar.querySelector(".vie-boxfit-btn");
+        if (fitBtn) {
+          fitBtn.textContent = "▣ Ôm chữ";
+          fitBtn.classList.remove("active");
+        }
+        root.VieStorage?.setSettings?.({ subBoxFit: "auto" });
+        showLayoutHud("▣ Khung tự ôm gọn theo chữ");
+      });
+    };
+
+    bindEdgeWidthResize(overlay.querySelector(".vie-resize-w"), -1);
+    bindEdgeWidthResize(overlay.querySelector(".vie-resize-e"), +1);
+
+    const cornerResizeEl = overlay.querySelector(".vie-resize-se");
+    if (cornerResizeEl) {
+      let resizing = false;
+      let startX = 0;
+      let startY = 0;
+      let startWidthPct = 72;
+      let startScalePct = 100;
+      let nextWidthPct = 72;
+      let nextScalePct = 100;
+
+      cornerResizeEl.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        resizing = true;
+        overlay.classList.add("vie-is-manipulating");
+        try { cornerResizeEl.setPointerCapture?.(e.pointerId); } catch {}
+        startX = e.clientX;
+        startY = e.clientY;
+        const container = getContainer(video);
+        const cRect = container.getBoundingClientRect();
+        const ovRect = overlay.getBoundingClientRect();
+        startWidthPct = cRect.width > 0 ? (ovRect.width / cRect.width) * 100 : (Number(overlay._vieSettings?.overlayWidth) || 72);
+        startScalePct = Number(overlay._vieSettings?.subSize) || Math.round((parseFloat(overlay.style.getPropertyValue("--vie-scale")) || 1) * 100);
+        nextWidthPct = Math.max(22, Math.min(98, Math.round(startWidthPct)));
+        nextScalePct = Math.max(55, Math.min(180, Math.round(startScalePct)));
+        showLayoutHud(`📐 Cỡ sub: ${nextScalePct}% • Rộng: ${nextWidthPct}%`, true);
+      });
+
+      cornerResizeEl.addEventListener("pointermove", (e) => {
+        if (!resizing) return;
+        const container = getContainer(video);
+        const cRect = container.getBoundingClientRect();
+        if (!cRect.width || !cRect.height) return;
+        const dwPct = (((e.clientX - startX) * 2) / cRect.width) * 100;
+        const dsPct = ((e.clientY - startY) / Math.max(180, cRect.height * 0.45)) * 100;
+        nextWidthPct = Math.max(22, Math.min(98, Math.round(startWidthPct + dwPct)));
+        nextScalePct = Math.max(55, Math.min(180, Math.round((startScalePct + dsPct) / 5) * 5));
+        overlay.style.setProperty("--vie-w", `${nextWidthPct}%`);
+        overlay.style.setProperty("--vie-scale", String(nextScalePct / 100));
+        showLayoutHud(`📐 Cỡ sub: ${nextScalePct}% • Rộng tối đa: ${nextWidthPct}%`, true);
+      });
+
+      const endCornerResize = (e) => {
+        if (!resizing) return;
+        resizing = false;
+        overlay.classList.remove("vie-is-manipulating");
+        try { cornerResizeEl.releasePointerCapture?.(e.pointerId); } catch {}
+        hideLayoutHudSoon();
+        overlay._vieSettings = {
+          ...(overlay._vieSettings || {}),
+          overlayWidth: nextWidthPct,
+          subSize: String(nextScalePct),
+          overlayScale: nextScalePct
+        };
+        root.VieStorage?.setSettings?.({
+          overlayWidth: nextWidthPct,
+          subSize: String(nextScalePct),
+          overlayScale: nextScalePct
+        });
+      };
+      cornerResizeEl.addEventListener("pointerup", endCornerResize);
+      cornerResizeEl.addEventListener("pointercancel", endCornerResize);
+      cornerResizeEl.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        overlay.setAttribute("data-box-fit", "auto");
+        overlay.style.setProperty("--vie-w", "72%");
+        overlay.style.setProperty("--vie-scale", "1");
+        overlay._vieSettings = {
+          ...(overlay._vieSettings || {}),
+          overlayWidth: 72,
+          subSize: "100",
+          overlayScale: 100,
+          subBoxFit: "auto"
+        };
+        root.VieStorage?.setSettings?.({
+          overlayWidth: 72,
+          subSize: "100",
+          overlayScale: 100,
+          subBoxFit: "auto"
+        });
+        showLayoutHud("↺ Đã đặt lại cỡ chữ 100% & Khung ôm gọn");
       });
     }
+
+    const stepOverlayScale = (delta) => {
+      const cur = Number(overlay._vieSettings?.subSize) || Math.round((parseFloat(overlay.style.getPropertyValue("--vie-scale")) || 1) * 100);
+      const next = Math.max(55, Math.min(180, cur + delta));
+      overlay.style.setProperty("--vie-scale", String(next / 100));
+      overlay._vieSettings = { ...(overlay._vieSettings || {}), subSize: String(next), overlayScale: next };
+      root.VieStorage?.setSettings?.({ subSize: String(next), overlayScale: next });
+      playUiSound("tick");
+      showLayoutHud(`🔤 Cỡ phụ đề & khung: ${next}%`);
+    };
+
+    learnBar.querySelector(".vie-scale-down-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      stepOverlayScale(-10);
+    });
+
+    learnBar.querySelector(".vie-scale-up-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      stepOverlayScale(+10);
+    });
+
+    const posPresetBtn = learnBar.querySelector(".vie-pos-preset-btn");
+    posPresetBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const presets = [
+        { b: 2, btn: "📍 Sát đáy", toast: "📍 Đã hạ phụ đề sát đáy video (2%)" },
+        { b: 6, btn: "📍 Đáy", toast: "📍 Vị trí đáy chuẩn điện ảnh (6%)" },
+        { b: 14, btn: "📍 Cao vừa", toast: "📍 Vị trí cao trên thanh tua (14%)" },
+        { b: 82, btn: "📍 Đỉnh trên", toast: "📍 Đã chuyển phụ đề lên đỉnh video (82%)" }
+      ];
+      const curB = Number(overlay._vieSettings?.subBottomPos) || 6;
+      const curIdx = presets.findIndex((p) => Math.abs(p.b - curB) <= 2);
+      const nextPreset = presets[(curIdx + 1) % presets.length];
+      overlay.dataset.customDragged = "1";
+      overlay.setAttribute("data-custom-pos", "1");
+      overlay.style.setProperty("--vie-bottom", `${nextPreset.b}%`);
+      overlay.style.setProperty("--vie-left", "50%");
+      posPresetBtn.textContent = nextPreset.btn;
+      overlay._vieSettings = {
+        ...(overlay._vieSettings || {}),
+        subBottomPos: String(nextPreset.b),
+        overlayBottom: nextPreset.b,
+        subLeftPos: "50",
+        customSubPos: true
+      };
+      root.VieStorage?.setSettings?.({
+        subBottomPos: String(nextPreset.b),
+        overlayBottom: nextPreset.b,
+        subLeftPos: "50",
+        customSubPos: true
+      });
+      playUiSound("tick");
+      showLayoutHud(nextPreset.toast);
+    });
+
+    const boxFitBtn = learnBar.querySelector(".vie-boxfit-btn");
+    boxFitBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const curFit = overlay.getAttribute("data-box-fit") === "fixed" ? "fixed" : "auto";
+      const nextFit = curFit === "auto" ? "fixed" : "auto";
+      overlay.setAttribute("data-box-fit", nextFit);
+      boxFitBtn.textContent = nextFit === "fixed" ? "↔ Cố định" : "▣ Ôm chữ";
+      boxFitBtn.classList.toggle("active", nextFit === "fixed");
+      overlay._vieSettings = { ...(overlay._vieSettings || {}), subBoxFit: nextFit };
+      root.VieStorage?.setSettings?.({ subBoxFit: nextFit });
+      playUiSound("tick");
+      showLayoutHud(nextFit === "auto" ? "▣ Khung tự ôm gọn sát câu thoại" : `↔ Khung rộng cố định (${overlay._vieSettings?.overlayWidth || 72}%)`);
+    });
   }
 
   async function triggerVisualSceneOCR(video, overlay) {
