@@ -1176,7 +1176,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const url = String(msg.url || "");
       if (!/^https?:\/\//i.test(url)) throw new Error("URL ảnh truyện không hợp lệ.");
-      const res = await fetch(url, { credentials: "omit" });
+      let res = await fetch(url, { credentials: "omit" });
+      if (!res.ok && (res.status === 401 || res.status === 403)) {
+        res = await fetch(url, { credentials: "include" });
+      }
       if (!res.ok) throw new Error(`Không tải được ảnh (HTTP ${res.status}).`);
       const blob = await res.blob();
       const dataUrl = await new Promise((resolve, reject) => {
@@ -1238,7 +1241,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       }
 
-      const texts = regions.map((r) => r.text).filter(Boolean);
+      // Preserve exact region index alignment even if some regions have empty text
+      const validEntries = regions
+        .map((r, i) => ({ index: i, text: String(r?.text || "").trim() }))
+        .filter((e) => e.text);
+      const texts = validEntries.map((e) => e.text);
+      const mapByIndex = (arr) => {
+        const out = new Map();
+        validEntries.forEach((entry, k) => {
+          if (arr && arr[k]) out.set(entry.index, arr[k]);
+        });
+        return out;
+      };
+
       const { provider, rawKey } = resolveProviderConfig(s);
       if (texts.length && provider !== "gtx" && (rawKey || provider === "ollama")) {
         try {
@@ -1279,6 +1294,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             });
           }
           if (Array.isArray(aiOut?.translations) && aiOut.translations.some(Boolean)) {
+            const byIdx = mapByIndex(aiOut.translations);
             engineStats.aiCalls++;
             engineStats.lastProvider = usedProv;
             if (aiOut?.modelUsed) engineStats.lastModel = aiOut.modelUsed;
@@ -1289,7 +1305,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               modelUsed: aiOut.modelUsed,
               regions: regions.map((r, i) => ({
                 index: i,
-                text: applyGlossaryOverrides(String(aiOut.translations[i] || r.translation || r.text || "").trim(), glossary, r.text),
+                text: applyGlossaryOverrides(String(byIdx.get(i) || r.translation || r.text || "").trim(), glossary, r.text),
                 type: r.type || r.kind || "dialogue",
                 font: r.font || (r.type === "thought" ? "italic" : r.type === "sfx" ? "brush" : "normal")
               }))
@@ -1301,7 +1317,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       engineStats.gtxFallbacks++;
-      const translations = await translateGtxBatch(texts, targetLang, glossary);
+      const translations = texts.length ? await translateGtxBatch(texts, targetLang, glossary) : [];
+      const gtxByIdx = mapByIndex(translations);
       const cleanMangaFallback = (txt) =>
         String(txt || "")
           .replace(/([!?])\s+\1+/g, "$1")
@@ -1314,12 +1331,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         ok: true,
         fallback: true,
         provider: "gtx",
-        regions: regions.map((r, i) => ({
-          index: i,
-          text: cleanMangaFallback(translations[i] || r.translation || r.text),
-          type: r.type || r.kind || "dialogue",
-          font: r.font || (r.type === "thought" ? "italic" : r.type === "sfx" ? "brush" : "normal")
-        }))
+        regions: regions.map((r, i) => {
+          const existingAi = String(r.translation || "").trim();
+          const hasExistingAi = existingAi && existingAi !== String(r.text || "").trim();
+          const chosen = hasExistingAi ? existingAi : (gtxByIdx.get(i) || existingAi || r.text);
+          return {
+            index: i,
+            text: applyGlossaryOverrides(cleanMangaFallback(chosen), glossary, r.text),
+            type: r.type || r.kind || "dialogue",
+            font: r.font || (r.type === "thought" ? "italic" : r.type === "sfx" ? "brush" : "normal")
+          };
+        })
       };
     })()
       .then(sendResponse)
@@ -1347,6 +1369,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       let lastErrMsg = "";
       let sawQuotaErr = false;
       let sawBillingErr = false;
+      const normalizeVisionResult = (res) => {
+        if (!res || !Array.isArray(res.regions)) return res;
+        const sanitized = self.VieGemini?.sanitizeMangaRegions
+          ? self.VieGemini.sanitizeMangaRegions(res.regions)
+          : res.regions;
+        const withGlossary = sanitized.map((r) => ({
+          ...r,
+          translation: r.translation ? applyGlossaryOverrides(r.translation, glossary, r.text) : ""
+        }));
+        return {
+          ...res,
+          readingOrder: res.readingOrder === "rtl" ? "rtl" : res.readingOrder === "ltr" ? "ltr" : (/^(ja|zh)/i.test(res.language || "") ? "rtl" : "ltr"),
+          regions: withGlossary
+        };
+      };
       const tryGemini = async () => {
         for (const apiKey of geminiKeys) {
           try {
@@ -1364,7 +1401,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             engineStats.aiCalls++;
             engineStats.lastProvider = "gemini";
             if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
-            return res;
+            return normalizeVisionResult(res);
           } catch (err) {
             lastErrMsg = err?.message || lastErrMsg;
             if (isBillingError(err)) {
@@ -1396,7 +1433,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               engineStats.aiCalls++;
               engineStats.lastProvider = "groq";
               if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
-              return res;
+              return normalizeVisionResult(res);
             }
           } catch (err) {
             lastErrMsg = err?.message || lastErrMsg;
@@ -1427,7 +1464,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             engineStats.aiCalls++;
             engineStats.lastProvider = "openai";
             if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
-            return res;
+            return normalizeVisionResult(res);
           }
         } catch (err) {
           lastErrMsg = err?.message || lastErrMsg;
@@ -1452,7 +1489,7 @@ Return ONLY valid JSON:
             engineStats.aiCalls++;
             engineStats.lastProvider = "ollama";
             if (localRes?.modelUsed) engineStats.lastModel = localRes.modelUsed;
-            return localRes;
+            return normalizeVisionResult(localRes);
           }
         } catch (err) {
           if (s.provider === "ollama") lastErrMsg = err?.message || lastErrMsg;

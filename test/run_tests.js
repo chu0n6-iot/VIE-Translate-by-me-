@@ -3378,7 +3378,375 @@ console.log("5️⃣0️⃣ Kiểm tra chống che Timestamp, Thanh tua (Progres
   console.log("   ✅ Đã kiểm tra xong chống che Timestamp, Progress Bar, Hover Tooltip & Thanh nút gọn gàng!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 50 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 51. Test Native Video Player Toolbar Button & Dark Popover Panel (YouTube + Other Video Players) ---
+console.log("5️⃣1️⃣ Kiểm tra thanh công cụ VIE-Translate trên YouTube & các trình phát video khác (Popover Panel)...");
+(() => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "manifest.json"), "utf8"));
+  assert.ok(
+    manifest.content_scripts[0].js.includes("content/player-toolbar.js"),
+    "manifest.json phải nạp content/player-toolbar.js!"
+  );
+
+  const cssSrc = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+  assert.ok(
+    cssSrc.includes(".vie-player-ctrl-btn") &&
+      cssSrc.includes(".vie-player-panel") &&
+      cssSrc.includes(".vie-toolbar-mounted > .vie-toad-audio-btn") &&
+      cssSrc.includes(".html5-video-player.vie-panel-open .ytp-chrome-bottom"),
+    "overlay.css phải có đủ style cho nút toolbar, popover panel, ẩn nút cũ & giữ control bar YouTube!"
+  );
+
+  const makeMockEl = (tag = "div", cls = "") => {
+    const classes = new Set(cls ? cls.split(/\s+/).filter(Boolean) : []);
+    const attrs = {};
+    const listeners = {};
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      style: {},
+      dataset: {},
+      children,
+      parentElement: null,
+      isConnected: true,
+      innerHTML: "",
+      textContent: "",
+      get firstChild() { return children[0] || null; },
+      get className() { return Array.from(classes).join(" "); },
+      set className(v) {
+        classes.clear();
+        String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => {
+          const on = f === undefined ? !classes.has(c) : Boolean(f);
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => attrs[k] ?? null,
+      addEventListener: (ev, fn) => {
+        listeners[ev] = listeners[ev] || [];
+        listeners[ev].push(fn);
+      },
+      dispatchEvent: (ev, eventObj = {}) => {
+        const e = { preventDefault: () => {}, stopPropagation: () => {}, target: el, ...eventObj };
+        (listeners[ev] || []).forEach((fn) => fn(e));
+      },
+      appendChild: (child) => {
+        child.parentElement = el;
+        children.push(child);
+        return child;
+      },
+      insertBefore: (child, ref) => {
+        child.parentElement = el;
+        const idx = children.indexOf(ref);
+        if (idx >= 0) children.splice(idx, 0, child);
+        else children.unshift(child);
+        return child;
+      },
+      remove: () => {
+        if (el.parentElement) {
+          const i = el.parentElement.children.indexOf(el);
+          if (i >= 0) el.parentElement.children.splice(i, 1);
+          el.parentElement = null;
+        }
+        el.isConnected = false;
+      },
+      querySelector: (sel) => {
+        const matchSel = (node, s) => s.split(",").some((part) => {
+          const clean = part.trim().replace(/^:scope\s*>\s*/, "");
+          if (clean.startsWith(".")) return node.classList.contains(clean.slice(1));
+          return false;
+        });
+        for (const ch of children) {
+          if (matchSel(ch, sel)) return ch;
+          const nested = ch.querySelector?.(sel);
+          if (nested) return nested;
+        }
+        return null;
+      },
+      querySelectorAll: (sel) => {
+        const out = [];
+        const walk = (node) => {
+          for (const ch of node.children) {
+            if (sel.split(",").some((p) => {
+              const clean = p.trim().replace(/^:scope\s*>\s*/, "");
+              return clean.startsWith(".") && ch.classList.contains(clean.slice(1));
+            })) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720, right: 1280, bottom: 720 })
+    };
+    return el;
+  };
+
+  let savedPatch = null;
+  let muteToggled = 0;
+  let audioStarted = 0;
+  let srtExported = 0;
+
+  const ctxTb = createSandbox({
+    window: {
+      addEventListener: () => {},
+      getComputedStyle: () => ({ position: "relative" })
+    },
+    document: {
+      body: makeMockEl("body"),
+      addEventListener: () => {},
+      createElement: (tag) => makeMockEl(tag),
+      querySelectorAll: () => []
+    }
+  });
+
+  ctxTb.VieStorage = {
+    DEFAULT_SETTINGS: { enabled: true, dualSub: true, targetLang: "vi", translationStyle: "natural", subSize: "100", subBoxFit: "auto", subBgStyle: "toad", subBottomPos: "6", provider: "gemini" },
+    SUPPORTED_LANGUAGES: [{ code: "vi", label: "🇻🇳 Tiếng Việt", name: "Tiếng Việt" }, { code: "en", label: "🇬🇧 Tiếng Anh (English)", name: "Tiếng Anh (English)" }],
+    setSettings: (p) => { savedPatch = { ...(savedPatch || {}), ...p }; }
+  };
+  ctxTb.VieDOM = {
+    getContainer: (v) => v._container,
+    applySettingsToDOM: () => {},
+    playUiSound: () => {}
+  };
+  ctxTb.VieCaptions = {
+    ytCueState: { cues: [{ text: "Hello" }], isLyrics: false },
+    getVideoState: (v) => v._state || (v._state = { subMuted: false, audioCaptureActive: false, hasReceivedAnySubtitle: true }),
+    toggleQuickSubMute: (v) => { muteToggled++; v._state.subMuted = !v._state.subMuted; },
+    startVideoAudioCapture: () => { audioStarted++; },
+    showSyncToast: () => {}
+  };
+  ctxTb.VieContent = {
+    exportBilingualSrt: () => { srtExported++; }
+  };
+
+  loadModule(ctxTb, "content/player-toolbar.js");
+
+  // 51A: YouTube (.ytp-right-controls) native injection
+  const ytPlayer = makeMockEl("div", "html5-video-player");
+  const ytRight = makeMockEl("div", "ytp-right-controls");
+  const ytSettingsBtn = makeMockEl("button", "ytp-button ytp-settings-button");
+  ytRight.appendChild(ytSettingsBtn);
+  ytPlayer.appendChild(ytRight);
+  const ytVideo = { _container: ytPlayer, closest: () => ytPlayer, getBoundingClientRect: () => ({ width: 1280, height: 720 }) };
+
+  const ytInst = ctxTb.ViePlayerToolbar.mountForVideo(ytVideo, ctxTb.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(ytInst.mountMode, "native", "YouTube phải gắn nút trực tiếp ở chế độ native!");
+  assert.strictEqual(ytInst.platform, "youtube");
+  assert.strictEqual(ytRight.children[0], ytInst.button, "Nút VIE-Translate phải đứng đầu trong .ytp-right-controls (trước CC/Settings)!");
+  assert.ok(ytInst.button.classList.contains("ytp-button") && ytInst.button.classList.contains("vie-ctrl-yt"));
+  assert.ok(ytPlayer.classList.contains("vie-toolbar-mounted"), "Container phải gắn class .vie-toolbar-mounted để ẩn nút góc cũ!");
+
+  // Open popover & interact with switch, segmented size pill, SRT export, AI audio capture
+  ytInst.button.dispatchEvent("click");
+  assert.strictEqual(ytInst.open, true, "Bấm nút trên thanh công cụ phải mở bảng điều khiển popover!");
+  assert.ok(ytInst.panel.classList.contains("vie-open"));
+  assert.ok(ytPlayer.classList.contains("vie-panel-open"), "Khi mở panel phải bật .vie-panel-open để giữ control bar YouTube không tự ẩn!");
+  assert.ok(ytInst.panel.innerHTML.includes("VIE-Translate") && ytInst.panel.innerHTML.includes("Tải phụ đề") && ytInst.panel.innerHTML.includes("AI Nghe &amp; Dịch") || ytInst.panel.innerHTML.includes("AI Nghe & Dịch"));
+
+  // Click toggle switch directly (regression check for button inside row!)
+  ytInst.panel.dispatchEvent("click", { target: { closest: () => ({ dataset: { action: "toggle-sub" } }) } });
+  assert.strictEqual(muteToggled, 1, "Bấm công tắc Phụ đề dịch phải gọi toggleQuickSubMute!");
+  assert.ok(ytInst.button.classList.contains("vie-ctrl-off"), "Khi tắt phụ đề nút toolbar phải chuyển trạng thái .vie-ctrl-off!");
+
+  // Click segmented font size preset (115%)
+  ytInst.panel.dispatchEvent("click", { target: { closest: () => ({ dataset: { size: "115" } }) } });
+  assert.strictEqual(savedPatch?.subSize, "115", "Bấm nút cỡ chữ phân đoạn phải lưu subSize=115!");
+
+  // Click AI Audio Capture & Download SRT
+  ytInst.panel.dispatchEvent("click", { target: { closest: () => ({ dataset: { action: "audio-capture" } }) } });
+  assert.strictEqual(audioStarted, 1, "Bấm AI Nghe & Dịch trong panel phải kích hoạt startVideoAudioCapture!");
+  ytInst.panel.dispatchEvent("click", { target: { closest: () => ({ dataset: { action: "download-srt" } }) } });
+  assert.strictEqual(srtExported, 1, "Bấm Tải phụ đề phải gọi exportBilingualSrt!");
+
+  // 51B: Video.js control bar (non-YouTube video website)
+  const vjsPlayer = makeMockEl("div", "video-js");
+  const vjsBar = makeMockEl("div", "vjs-control-bar");
+  const vjsFs = makeMockEl("button", "vjs-fullscreen-control");
+  vjsBar.appendChild(vjsFs);
+  vjsPlayer.appendChild(vjsBar);
+  const vjsVideo = { _container: vjsPlayer, closest: () => null, getBoundingClientRect: () => ({ width: 800, height: 450 }) };
+
+  const vjsInst = ctxTb.ViePlayerToolbar.mountForVideo(vjsVideo, ctxTb.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(vjsInst.mountMode, "native", "Video.js phải gắn trực tiếp vào .vjs-control-bar!");
+  assert.strictEqual(vjsInst.platform, "videojs");
+  assert.strictEqual(vjsBar.children[0], vjsInst.button, "Nút phải chèn trước nút fullscreen trong Video.js!");
+
+  // 51C: Generic HTML5 video player (no known DOM control bar -> sleek floating dock)
+  const genericContainer = makeMockEl("div", "custom-video-wrap");
+  const genericVideo = { _container: genericContainer, closest: () => null, getBoundingClientRect: () => ({ width: 640, height: 360 }) };
+  const genInst = ctxTb.ViePlayerToolbar.mountForVideo(genericVideo, ctxTb.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(genInst.mountMode, "floating", "Web HTML5 không lộ control bar phải dùng floating dock gọn ở góc dưới phải!");
+  assert.ok(genInst.dock && genInst.dock.classList.contains("vie-player-ctrl-dock"));
+
+  console.log("   ✅ Đã kiểm tra thanh công cụ VIE-Translate trên YouTube, Video.js & HTML5 video chuẩn 100%!\n");
+})();
+
+// --- 52. Test Manga Translation Fixes (Coordinate Normalization, Single-Pass Reuse, Tall Strip Slicing, Contour Snapping & Index Alignment) ---
+console.log("5️⃣2️⃣ Kiểm tra sửa lỗi dịch Manga (tọa độ box_2d/0-1000/0-1, 1-pass không lặp API, cắt dải Webtoon, bám khung bóng thoại & index batch)...");
+await (async () => {
+  // 52A: sanitizeMangaRegions handles box_2d (0-1000), 0-1000 {x,y,w,h}, and 0-1 floats while preserving Test 41A out-of-bounds % clamp
+  const ctxGem52 = createSandbox({});
+  loadModule(ctxGem52, "utils/storage.js");
+  loadModule(ctxGem52, "api/gemini.js");
+
+  const box2dRes = ctxGem52.VieGemini.sanitizeMangaRegions([
+    { box_2d: [150, 200, 350, 500], text: "こんにちは", translation: "Xin chào!" }
+  ]);
+  assert.strictEqual(box2dRes[0].x, 20);
+  assert.strictEqual(box2dRes[0].y, 15);
+  assert.strictEqual(box2dRes[0].w, 30);
+  assert.strictEqual(box2dRes[0].h, 20);
+
+  const scale1000Res = ctxGem52.VieGemini.sanitizeMangaRegions([
+    { x: 400, y: 200, w: 250, h: 180, text: "Run!", translation: "Chạy mau!" }
+  ]);
+  assert.strictEqual(scale1000Res[0].x, 40, "Tọa độ thang 0-1000 phải tự quy đổi sang 0-100%!");
+  assert.strictEqual(scale1000Res[0].w, 25);
+
+  const scale01Res = ctxGem52.VieGemini.sanitizeMangaRegions([
+    { x: 0.25, y: 0.4, w: 0.3, h: 0.15, text: "Wait!", translation: "Đợi đã!" }
+  ]);
+  assert.strictEqual(scale01Res[0].x, 25, "Tọa độ thang 0-1 phải tự quy đổi sang 0-100%!");
+  assert.strictEqual(scale01Res[0].h, 15);
+
+  // 52B: manga.js single-pass translation reuse (NO redundant 2nd API call), GTX non-clobber, Webtoon strip slicing, local bubble snapping & viewport sorting
+  let batchCalls = 0;
+  let lastBatchPayload = null;
+  const ctxM52 = createSandbox({
+    window: { innerHeight: 900 },
+    document: {
+      body: { appendChild: () => {} },
+      createElement: () => ({ addEventListener: () => {}, querySelector: () => ({}) }),
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      title: "Test Webtoon"
+    },
+    location: { hostname: "example.com", pathname: "/article" },
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage: (msg, cb) => {
+          if (msg.type === "TRANSLATE_MANGA_BATCH") {
+            batchCalls++;
+            lastBatchPayload = msg;
+            cb({
+              ok: true,
+              fallback: true,
+              provider: "gtx",
+              regions: msg.regions.map((r, idx) => ({ index: idx, text: `[GTX] ${r.text}` }))
+            });
+            return;
+          }
+          cb({ ok: true });
+        }
+      }
+    }
+  });
+  loadModule(ctxM52, "content/manga.js");
+
+  // Single-pass: all regions already translated by Vision OCR -> 0 extra TRANSLATE_MANGA_BATCH calls!
+  const singlePassOut = await ctxM52.VieManga.translateMangaOcr({
+    imageBase64: "IMG",
+    regions: [
+      { text: "待って！", translation: "Đợi đã!" },
+      { text: "行くぞ！", translation: "Đi thôi!" }
+    ]
+  });
+  assert.strictEqual(batchCalls, 0, "Khi Vision OCR đã trả đủ bản dịch thì KHÔNG được gọi lặp TRANSLATE_MANGA_BATCH lần 2!");
+  assert.deepStrictEqual(singlePassOut, ["Đợi đã!", "Đi thôi!"]);
+
+  // Partial missing: only the missing bubble is sent to TRANSLATE_MANGA_BATCH, and existing Vision AI translation is preserved!
+  const partialOut = await ctxM52.VieManga.translateMangaOcr({
+    imageBase64: "IMG",
+    regions: [
+      { text: "待って！", translation: "Đợi đã!" },
+      { text: "Who are you?", translation: "" }
+    ]
+  });
+  assert.strictEqual(batchCalls, 1, "Chỉ gọi TRANSLATE_MANGA_BATCH khi có vùng thiếu bản dịch!");
+  assert.strictEqual(lastBatchPayload.regions.length, 1, "Chỉ gửi đúng 1 vùng thiếu bản dịch thay vì gửi lại toàn bộ trang!");
+  assert.strictEqual(partialOut[0], "Đợi đã!", "Không được để GTX ghi đè bản dịch AI đã có!");
+  assert.strictEqual(partialOut[1], "[GTX] Who are you?");
+
+  // Tall Webtoon vertical strip slicing (800 x 5200 -> multiple overlapping slices; normal 900 x 1300 -> 1 slice)
+  const normalSlices = ctxM52.VieManga.computeTallStripSlices(900, 1300);
+  assert.strictEqual(normalSlices.length, 1, "Trang manga thường không được cắt mảnh!");
+  const webtoonSlices = ctxM52.VieManga.computeTallStripSlices(800, 5200);
+  assert.ok(webtoonSlices.length >= 4, `Dải Webtoon 800x5200 phải cắt thành nhiều mảnh đọc rõ chữ (thực tế: ${webtoonSlices.length})!`);
+  assert.strictEqual(webtoonSlices[0].y, 0);
+  assert.ok(webtoonSlices[webtoonSlices.length - 1].y + webtoonSlices[webtoonSlices.length - 1].h >= 5200);
+
+  // Local bubble contour snapping
+  const snapped = ctxM52.VieManga.refineRegionsWithLocalBubbles(
+    [{ x: 14, y: 12, w: 20, h: 16, text: "Hi!", type: "dialogue" }],
+    [{ x: 10, y: 10, w: 26, h: 20, bgTone: "light" }]
+  );
+  assert.ok(snapped[0].x < 14 && snapped[0].w > 20, "AI box phải được căn bám về khung bong bóng thoại thật do local contour phát hiện!");
+
+  // Viewport proximity sorting
+  const farImg = { id: "far", getBoundingClientRect: () => ({ top: 2400, bottom: 3200 }) };
+  const visibleImg = { id: "vis", getBoundingClientRect: () => ({ top: 100, bottom: 850 }) };
+  const sortedImgs = ctxM52.VieManga.sortImagesByViewportProximity([farImg, visibleImg]);
+  assert.strictEqual(sortedImgs[0].id, "vis", "Phải ưu tiên dịch trang đang hiển thị trong viewport trước!");
+
+  // 52C: background.js TRANSLATE_MANGA_BATCH preserves index alignment when an early region has empty text
+  const stored52 = { provider: "gtx", targetLang: "vi" };
+  let msgHandler52 = null;
+  const ctxBg52 = createSandbox({
+    fetch: async (url) => {
+      if (url.includes("translate.googleapis.com")) {
+        return makeMockResponse({ ok: true, status: 200, jsonData: [[["Chào cậu!", "Hello there!"]]] });
+      }
+      return makeMockResponse({ ok: false, status: 404, jsonData: {} });
+    },
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctxBg52, p.replace(/^\//, ""))),
+    chrome: {
+      storage: {
+        local: {
+          get: (keys, cb) => cb(keys && "translationCache" in keys ? { translationCache: [] } : { ...(typeof keys === "object" && keys ? keys : {}), ...stored52 }),
+          set: (_v, cb) => cb && cb(),
+          remove: () => {}
+        },
+        onChanged: { addListener: () => {} }
+      },
+      runtime: {
+        id: "test",
+        onMessage: { addListener: (fn) => { msgHandler52 = fn; } },
+        onInstalled: { addListener: () => {} },
+        getManifest: () => ({ version: "2.0.0" })
+      },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} }
+    }
+  });
+  loadModule(ctxBg52, "background/background.js");
+
+  const alignedRes = await new Promise((resolve) => {
+    msgHandler52({
+      type: "TRANSLATE_MANGA_BATCH",
+      regions: [
+        { text: "   ", type: "dialogue" },
+        { text: "Hello there!", type: "dialogue" }
+      ]
+    }, { tab: { id: 9 } }, resolve);
+  });
+  assert.strictEqual(alignedRes.ok, true);
+  assert.strictEqual(alignedRes.regions[0].text, "", "Vùng rỗng index 0 không được ăn nhầm bản dịch của vùng 1!");
+  assert.strictEqual(alignedRes.regions[1].text, "Chào cậu!", "Vùng index 1 phải nhận đúng bản dịch của mình!");
+
+  console.log("   ✅ Đã kiểm tra toàn bộ nâng cấp & sửa lỗi dịch Manga chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 52 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
+
 

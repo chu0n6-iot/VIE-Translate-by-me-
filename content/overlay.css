@@ -1370,14 +1370,40 @@
   touch-action: none;
 }
 .vie-manga-region:hover {
-  border-color: rgba(250, 204, 21, 0.95);
-  border-style: solid;
-  box-shadow: 0 3px 12px rgba(0,0,0,.25);
+  border-color: rgba(250, 204, 21, 0.9);
+  border-style: dashed;
+  background: rgba(250, 204, 21, 0.06);
 }
-.vie-manga-region:hover textarea {
+.vie-manga-region.editing {
+  border-color: #facc15;
+  border-style: solid;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  z-index: 20;
+}
+.vie-manga-region.editing textarea {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.96);
+  color: #111827;
   border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.25;
+  padding: 4px;
+  overflow: auto;
+  user-select: text;
+}
+.vie-manga-page-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 18;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(198, 244, 50, 0.55);
+  color: #e2f999;
+  font: 700 11.5px/1.2 "Segoe UI", sans-serif;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  pointer-events: none;
 }
 .vie-manga-text-card {
   box-sizing: border-box;
@@ -1913,3 +1939,689 @@ html.vie-web-trans-hidden .vie-web-trans {
   cursor: pointer;
   z-index: 2147483640;
 }
+
+/* ============================================================================
+   VIE-Translate Native Video Player Toolbar Button & Dark Glass Popover Panel
+   (YouTube .ytp-right-controls, Twitch, Bilibili, Video.js, Plyr, JWPlayer,
+    Artplayer, DPlayer, Shaka, Vimeo, Netflix & generic HTML5 fallback dock)
+   ============================================================================ */
+
+/* Hide legacy corner floating pills once native/unified toolbar is mounted */
+.vie-toolbar-mounted > .vie-toad-audio-btn,
+.vie-toolbar-mounted > .vie-quick-sub-toggle {
+  display: none !important;
+}
+
+/* Keep YouTube bottom controls visible while the VIE-Translate panel is open */
+.html5-video-player.vie-panel-open .ytp-chrome-bottom {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
+.vie-player-ctrl-btn {
+  position: relative;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: #c6f432;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: transform 0.16s ease, color 0.16s ease, opacity 0.16s ease, filter 0.16s ease;
+  pointer-events: auto;
+  user-select: none;
+  outline: none;
+}
+
+.vie-player-ctrl-btn .vie-ctrl-svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+.vie-player-ctrl-btn.vie-ctrl-yt {
+  width: 48px;
+  height: 100%;
+  vertical-align: top;
+  opacity: 0.95;
+}
+
+.vie-player-ctrl-btn.vie-ctrl-yt:hover,
+.vie-player-ctrl-btn.vie-ctrl-yt.vie-btn-open {
+  opacity: 1;
+}
+
+.vie-player-ctrl-btn.vie-ctrl-native {
+  width: 36px;
+  height: 36px;
+  min-width: 34px;
+  border-radius: 8px;
+  flex: 0 0 auto;
+}
+
+.vie-player-ctrl-btn.vie-ctrl-native:hover,
+.vie-player-ctrl-btn.vie-ctrl-native.vie-btn-open {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.vie-player-ctrl-btn:hover .vie-ctrl-svg,
+.vie-player-ctrl-btn.vie-btn-open .vie-ctrl-svg {
+  transform: scale(1.09);
+  filter: drop-shadow(0 0 8px rgba(198, 244, 50, 0.45));
+}
+
+.vie-player-ctrl-btn.vie-ctrl-off {
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.vie-player-ctrl-btn.vie-ctrl-off:hover {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.vie-player-ctrl-btn .vie-ctrl-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.9);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  pointer-events: none;
+}
+
+.vie-player-ctrl-btn.vie-ctrl-listening .vie-ctrl-dot {
+  opacity: 1;
+  background: #f59e0b;
+  animation: vieCtrlPulse 1.3s infinite ease-in-out;
+}
+
+@keyframes vieCtrlPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.38); opacity: 0.65; }
+}
+
+/* Fallback bottom-right floating toolbar launcher for generic HTML5 / social players */
+.vie-player-ctrl-dock {
+  position: absolute;
+  right: 12px;
+  bottom: 46px;
+  z-index: 2147483644;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(18, 18, 22, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+  pointer-events: auto;
+}
+
+*:hover > .vie-player-ctrl-dock,
+.vie-controls-visible > .vie-player-ctrl-dock,
+.vie-player-paused > .vie-player-ctrl-dock,
+.vie-panel-open > .vie-player-ctrl-dock,
+.vie-player-ctrl-dock:hover {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.vie-player-ctrl-btn.vie-ctrl-floating {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+/* Dark Glassmorphic Popover Panel (ViDub-inspired clean player toolbar layout) */
+.vie-player-panel {
+  position: absolute;
+  right: 12px;
+  bottom: 58px;
+  width: 320px;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 76px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  z-index: 2147483646;
+  padding: 14px 16px 14px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: rgba(20, 20, 22, 0.95);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 16px 46px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(0, 0, 0, 0.35);
+  color: #f3f4f6;
+  font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13.5px;
+  line-height: 1.35;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(8px) scale(0.98);
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.vie-player-panel.vie-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.vie-player-panel * {
+  box-sizing: border-box;
+}
+
+.vie-pp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 11px;
+}
+
+.vie-pp-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.vie-pp-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.vie-pp-logo.is-on {
+  color: #c6f432;
+}
+
+.vie-pp-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+
+.vie-pp-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.vie-pp-status-active {
+  background: rgba(198, 244, 50, 0.16);
+  color: #c6f432;
+  border: 1px solid rgba(198, 244, 50, 0.35);
+}
+
+.vie-pp-status-listening {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.vie-pp-status-ready {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.vie-pp-status-off {
+  background: rgba(248, 113, 113, 0.14);
+  color: #fca5a5;
+}
+
+.vie-pp-divider {
+  height: 1px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 2px 0;
+}
+
+.vie-pp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 2px;
+  border: 0;
+  background: transparent;
+  color: #f3f4f6;
+  font: inherit;
+  text-align: left;
+}
+
+.vie-pp-row-toggle {
+  cursor: pointer;
+}
+
+.vie-pp-row-nav {
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 9px 4px;
+  transition: background 0.14s ease;
+}
+
+.vie-pp-row-nav:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.vie-pp-row-pill {
+  cursor: pointer;
+  margin-top: 6px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.vie-pp-row-pill:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.vie-pp-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.vie-pp-label-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 72px;
+}
+
+.vie-pp-sublabel {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.vie-pp-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.76);
+  white-space: nowrap;
+}
+
+.vie-pp-chev {
+  font-size: 16px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+/* Pill Toggle Switch */
+.vie-pp-switch {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+
+.vie-pp-switch.on {
+  background: #c6f432;
+}
+
+.vie-pp-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease;
+}
+
+.vie-pp-switch.on .vie-pp-switch-thumb {
+  transform: translateX(18px);
+  background: #141619;
+}
+
+/* Connected Segmented Pill Group (matching screenshot's Tắt | 10% | 25% ... bar) */
+.vie-pp-row-seg {
+  padding: 10px 2px;
+}
+
+.vie-pp-seg {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.vie-pp-seg-btn {
+  padding: 6px 7.5px;
+  border: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  font: 600 11.5px/1 "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+
+.vie-pp-seg-btn:last-child {
+  border-right: 0;
+}
+
+.vie-pp-seg-btn:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.vie-pp-seg-btn.active {
+  background: #c6f432;
+  color: #111315;
+  font-weight: 800;
+}
+
+/* Dual Equal Action Buttons */
+.vie-pp-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.vie-pp-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.085);
+  color: #f3f4f6;
+  font: 600 12.5px "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.vie-pp-action-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.vie-pp-action-btn.is-listening {
+  background: rgba(198, 244, 50, 0.2);
+  border-color: rgba(198, 244, 50, 0.65);
+  color: #d9f99d;
+}
+
+/* Shortcut & Link Row */
+.vie-pp-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 10px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.vie-pp-shortcut-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vie-pp-shortcut-hint kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e5e7eb;
+  font: 600 11px/1 "Segoe UI", Roboto, monospace;
+}
+
+.vie-pp-link-btn {
+  border: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.64);
+  font: 500 11.5px "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.vie-pp-link-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Footer Quick Tools Row */
+.vie-pp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.vie-pp-footer-label {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.64);
+  white-space: nowrap;
+}
+
+.vie-pp-footer-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vie-pp-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+  font: 600 11.5px "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.vie-pp-chip-btn:hover {
+  background: rgba(198, 244, 50, 0.16);
+  border-color: rgba(198, 244, 50, 0.45);
+  color: #ecfccb;
+}
+
+/* Inline Sub-views (Language & Style / Display & Sync) */
+.vie-pp-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.vie-pp-back {
+  border: 0;
+  padding: 4px 8px;
+  margin-left: -6px;
+  border-radius: 7px;
+  background: transparent;
+  color: #c6f432;
+  font: 700 12.5px "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+}
+
+.vie-pp-back:hover {
+  background: rgba(198, 244, 50, 0.14);
+}
+
+.vie-pp-subtitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.vie-pp-section {
+  margin-top: 10px;
+}
+
+.vie-pp-sec-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.54);
+  margin-bottom: 6px;
+}
+
+.vie-pp-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vie-pp-sync-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.vie-pp-opt-chip {
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.07);
+  color: #e5e7eb;
+  font: 600 11.5px "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.vie-pp-opt-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.vie-pp-opt-chip.active {
+  background: #c6f432;
+  border-color: #c6f432;
+  color: #111315;
+  font-weight: 800;
+}
+
+.vie-pp-search {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font: 500 12.5px "Segoe UI", Roboto, sans-serif;
+  outline: none;
+}
+
+.vie-pp-search:focus {
+  border-color: #c6f432;
+}
+
+.vie-pp-lang-list {
+  max-height: 155px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 2px;
+}
+
+.vie-pp-lang-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e5e7eb;
+  font: 500 12.5px "Segoe UI", Roboto, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vie-pp-lang-item:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.vie-pp-lang-item.active {
+  background: rgba(198, 244, 50, 0.16);
+  color: #d9f99d;
+  font-weight: 700;
+}
+
+.vie-pp-check {
+  color: #c6f432;
+  font-weight: 800;
+}
+
+@media (max-width: 520px) {
+  .vie-player-panel {
+    width: calc(100% - 16px);
+    right: 8px !important;
+    padding: 12px 12px;
+  }
+  .vie-pp-seg-btn {
+    padding: 6px 5.5px;
+    font-size: 11px;
+  }
+}
+

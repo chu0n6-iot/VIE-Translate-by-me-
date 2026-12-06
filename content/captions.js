@@ -1245,7 +1245,7 @@
         if (!player || typeof player.querySelectorAll !== "function") continue;
         const containers = player.querySelectorAll(cfg.containerSelector);
         for (const captionContainer of containers) {
-          if (!captionContainer || captionContainer.closest?.(".vie-overlay, .vie-toad-audio-btn, .vie-quick-sub-toggle")) continue;
+          if (!captionContainer || captionContainer.closest?.(".vie-overlay, .vie-toad-audio-btn, .vie-quick-sub-toggle, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel")) continue;
           const text = extractCaptionContainerText(captionContainer, cfg);
           if (text) {
             st.hasReceivedAnySubtitle = true;
@@ -1309,6 +1309,7 @@
       }
       showSyncToast(video, "👁️ Đã bật lại phụ đề — Bắt kịp ngay nhịp phim hiện tại!");
     }
+    root.ViePlayerToolbar?.syncVideoUI?.(video);
     return st.subMuted;
   }
 
@@ -1387,25 +1388,29 @@
       if (b !== toggleBtn) b.remove();
     });
 
+    root.ViePlayerToolbar?.mountForVideo?.(video);
     updateToadButtonUI(video);
   }
 
   function updateToadButtonUI(video, mode = "idle") {
     const state = getVideoState(video);
     const btn = state.toadBtnEl || document.querySelector(".vie-toad-audio-btn");
-    if (!btn) return;
-    const span = btn.querySelector("span");
-    if (!span) return;
-    if (mode === "listening" || userWantsAudioCapture || state.audioCaptureActive) {
-      btn.classList.add("vie-audio-active");
-      span.textContent = "🎙️ Đang nghe & dịch...";
-    } else if (ytCueState.cues.length > 0 || state.hasReceivedAnySubtitle) {
-      btn.classList.remove("vie-audio-active");
-      span.textContent = ytCueState.isLyrics ? "🎵 Lời bài hát (0 Token)" : "✨ Tự động dịch (CC)";
-    } else {
-      btn.classList.remove("vie-audio-active");
-      span.textContent = "AI Nghe & Dịch";
+    if (btn) {
+      const span = btn.querySelector("span");
+      if (span) {
+        if (mode === "listening" || userWantsAudioCapture || state.audioCaptureActive) {
+          btn.classList.add("vie-audio-active");
+          span.textContent = "🎙️ Đang nghe & dịch...";
+        } else if (ytCueState.cues.length > 0 || state.hasReceivedAnySubtitle) {
+          btn.classList.remove("vie-audio-active");
+          span.textContent = ytCueState.isLyrics ? "🎵 Lời bài hát (0 Token)" : "✨ Tự động dịch (CC)";
+        } else {
+          btn.classList.remove("vie-audio-active");
+          span.textContent = "AI Nghe & Dịch";
+        }
+      }
     }
+    root.ViePlayerToolbar?.syncVideoUI?.(video);
   }
 
   function extractCaptionContainerText(captionContainer, cfg = null) {

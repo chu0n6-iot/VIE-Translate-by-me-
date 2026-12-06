@@ -551,15 +551,69 @@
 
   function sanitizeMangaRegions(rawRegions) {
     if (!Array.isArray(rawRegions)) return [];
-    return rawRegions
+
+    // First pass: extract raw numeric boxes from {x,y,w,h}, box_2d [ymin,xmin,ymax,xmax], or bbox
+    const extracted = rawRegions
       .map((r) => {
         if (!r || typeof r !== "object") return null;
-        const text = String(r.text || "").trim();
+        const text = String(r.text || r.orig || "").trim();
         if (!text) return null;
-        const x = Math.max(0, Math.min(99, Number(r.x) || 0));
-        const y = Math.max(0, Math.min(99, Number(r.y) || 0));
-        const w = Math.max(1.5, Math.min(100 - x, Number(r.w) || 10));
-        const h = Math.max(1.5, Math.min(100 - y, Number(r.h) || 6));
+
+        let rx, ry, rw, rh;
+        let fromBox2d = false;
+        if (Array.isArray(r.box_2d) && r.box_2d.length === 4) {
+          const [ymin, xmin, ymax, xmax] = r.box_2d.map(Number);
+          if ([ymin, xmin, ymax, xmax].every(Number.isFinite)) {
+            rx = xmin / 10;
+            ry = ymin / 10;
+            rw = Math.max(1.5, (xmax - xmin) / 10);
+            rh = Math.max(1.5, (ymax - ymin) / 10);
+            fromBox2d = true;
+          }
+        } else if (Array.isArray(r.bbox) && r.bbox.length === 4) {
+          const [x1, y1, x2, y2] = r.bbox.map(Number);
+          if ([x1, y1, x2, y2].every(Number.isFinite)) {
+            rx = x1;
+            ry = y1;
+            rw = x2 > x1 ? x2 - x1 : x2;
+            rh = y2 > y1 ? y2 - y1 : y2;
+          }
+        }
+        if (rx === undefined) {
+          rx = Number(r.x);
+          ry = Number(r.y);
+          rw = Number(r.w);
+          rh = Number(r.h);
+        }
+        return { r, text, rx: Number.isFinite(rx) ? rx : 0, ry: Number.isFinite(ry) ? ry : 0, rw: Number.isFinite(rw) ? rw : 10, rh: Number.isFinite(rh) ? rh : 6, fromBox2d };
+      })
+      .filter(Boolean);
+
+    if (!extracted.length) return [];
+
+    // Auto-detect coordinate scale for non-box_2d outputs (0..1000 or 0..1)
+    const nonBox2d = extracted.filter((e) => !e.fromBox2d);
+    let scaleMult = 1;
+    if (nonBox2d.length > 0) {
+      const vals = nonBox2d.flatMap((e) => [e.rx, e.ry, e.rw, e.rh]).filter((v) => Number.isFinite(v));
+      const maxVal = Math.max(...vals);
+      const minVal = Math.min(...vals);
+      const anyLargeDim = nonBox2d.some((e) => e.rw > 100 || e.rh > 100 || e.ry > 105);
+      // Treat as 0..1000 scale only when genuinely >150 or multiple dimensions exceed 100 (preserving single out-of-bounds % clamping)
+      if (maxVal > 150 || (maxVal > 105 && anyLargeDim)) {
+        scaleMult = 0.1;
+      } else if (minVal >= 0 && maxVal <= 1.05 && vals.some((v) => v > 0 && v < 1)) {
+        scaleMult = 100;
+      }
+    }
+
+    return extracted
+      .map(({ r, text, rx, ry, rw, rh, fromBox2d }) => {
+        const mult = fromBox2d ? 1 : scaleMult;
+        const x = Math.max(0, Math.min(99, rx * mult));
+        const y = Math.max(0, Math.min(99, ry * mult));
+        const w = Math.max(1.5, Math.min(100 - x, rw * mult || 10));
+        const h = Math.max(1.5, Math.min(100 - y, rh * mult || 6));
         const type = /^(dialogue|thought|sfx|narration)$/i.test(String(r.type || ""))
           ? String(r.type).toLowerCase()
           : r.kind === "sfx"
@@ -575,10 +629,10 @@
           ? "brush"
           : "normal";
         return {
-          x,
-          y,
-          w,
-          h,
+          x: Number(x.toFixed(2)),
+          y: Number(y.toFixed(2)),
+          w: Number(w.toFixed(2)),
+          h: Number(h.toFixed(2)),
           text,
           translation: String(r.translation || "").trim(),
           confidence: Math.max(0.1, Math.min(1, Number(r.confidence) || 0.88)),
@@ -669,7 +723,7 @@ Trả về DUY NHẤT JSON hợp lệ (không markdown):
           ] }],
           generationConfig: buildMangaGenerationConfig(m, 0.15, 4096)
         };
-        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 22000 });
+        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 24000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
@@ -694,16 +748,18 @@ Trả về DUY NHẤT JSON hợp lệ (không markdown):
     const prevHint = Array.isArray(previousLines) && previousLines.length
       ? `\nPrevious bubbles for pronoun/context continuity:\n${previousLines.slice(-4).join(" | ")}`
       : "";
-    const prompt = `Analyze this manga/comic/webtoon page carefully and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
+    const prompt = `You are a professional Manga / Manhwa / Webtoon / Comic OCR & Translation specialist.
+Analyze this comic page carefully and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
 Return ONLY valid JSON (no markdown, no prose):
 {"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"exact recovered original text","translation":"natural concise ${targetLang} translation","confidence":0.95,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
 
 CRITICAL DETECTION & TRANSLATION RULES:
-1. Bounding boxes (x, y, w, h) MUST be percentages (0-100) tightly enclosing the interior text area of each bubble/caption without overlapping neighboring panels or outer black panel borders.
-2. Sort "regions" in true comic reading order: "rtl" (right-to-left, top-to-bottom) for Japanese/Chinese manga, or "ltr" (left-to-right, top-to-bottom) for English comics & Korean/vertical webtoons.
-3. Read vertical Japanese/Chinese columns from right to left accurately; ignore tiny furigana, watermarks, page numbers, and pure decorative art.
-4. Set "bgTone" to "dark" for white-on-black/inverted bubbles, "light" for standard black-on-white bubbles, and "transparent" for floating SFX over artwork.
-5. For "translation", produce natural, expressive, concise ${targetLang} comic dialogue matching visual character expressions (style=${translationStyle}, pronoun=${pronounStyle}).${prevHint}${glossaryHint}`;
+1. Bounding boxes (x, y, w, h) MUST be exact percentages (0-100) tightly covering the interior text area inside each speech bubble or narration box (so redrawing inside this box erases all original letters cleanly without touching black panel borders).
+2. Group multi-line / multi-column text belonging to the SAME speech bubble into ONE single region — never split one bubble into separate word boxes.
+3. Sort "regions" in true comic reading order: "rtl" (right-to-left, top-to-bottom) for Japanese/Chinese manga, or "ltr" (left-to-right, top-to-bottom) for English comics & Korean/vertical webtoons.
+4. Read vertical Japanese/Chinese columns (tategaki) from right to left accurately; ignore tiny furigana, watermarks, scanlation credits, page numbers, and pure art.
+5. Set "bgTone" to "dark" for white-on-black/inverted bubbles, "light" for black-on-white bubbles, and "transparent" for floating SFX over artwork.
+6. For "translation", ALWAYS produce natural, expressive, CONCISE ${targetLang} comic dialogue matching the character's visual emotion, age, and relationship (style=${translationStyle}, pronoun=${pronounStyle}). Keep lines short enough to fit neatly inside the bubble. Translate SFX into punchy ${targetLang} sound effects.${prevHint}${glossaryHint}`;
     const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
     let lastErr = null;
     for (const m of candidates.slice(0, 5)) {
@@ -714,9 +770,9 @@ CRITICAL DETECTION & TRANSLATION RULES:
             { inlineData: { mimeType: mimeType || "image/jpeg", data: imageBase64 } },
             { text: prompt }
           ] }],
-          generationConfig: buildMangaGenerationConfig(m, 0.05, 4096)
+          generationConfig: buildMangaGenerationConfig(m, 0.08, 4096)
         };
-        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 20000 });
+        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 26000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
@@ -809,6 +865,7 @@ Trả về JSON duy nhất (không bọc code block markdown):
     callGeminiEndpoint,
     translateWithGeminiAuto,
     transcribeAndTranslateWithGeminiAudio,
+    sanitizeMangaRegions,
     scanMangaPage,
     scanAndTranslateVisualText,
     lookupWordWithGemini,

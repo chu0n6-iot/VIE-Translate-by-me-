@@ -60,6 +60,7 @@
       "js": [
         "utils/storage.js",
         "content/dom.js",
+        "content/player-toolbar.js",
         "content/selection.js",
         "content/captions.js",
         "content/manga.js",

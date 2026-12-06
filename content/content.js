@@ -491,6 +491,7 @@
         foundNew = true;
       }
       root.VieCaptions.watchVideo(video, onCaptionReceived);
+      root.ViePlayerToolbar?.mountForVideo?.(video, settings);
     });
     if (foundNew) {
       root.VieDOM?.applySettingsToDOM(settings);
@@ -502,6 +503,7 @@
     document.querySelectorAll("video").forEach((video) => {
       knownVideos.add(video);
       root.VieCaptions.watchVideo(video, onCaptionReceived);
+      root.ViePlayerToolbar?.mountForVideo?.(video, settings);
     });
   }
 
@@ -578,6 +580,7 @@
       }
       if (clearCache) localCache.clear();
       root.VieDOM?.applySettingsToDOM(settings);
+      root.ViePlayerToolbar?.syncAll?.(settings);
       ensureMobileFloatingDock(settings);
       document.querySelectorAll("video").forEach((v) => {
         const overlay = v._vieOverlay || root.VieDOM?.getContainer?.(v)?.querySelector(".vie-overlay") || v.parentElement?.querySelector(".vie-overlay");
@@ -595,6 +598,7 @@
         if (e.target && e.target.tagName === "VIDEO") {
           knownVideos.add(e.target);
           root.VieCaptions?.watchVideo(e.target, onCaptionReceived);
+          root.ViePlayerToolbar?.mountForVideo?.(e.target, settings);
         }
       },
       true
@@ -606,6 +610,7 @@
         if (e.target && e.target.tagName === "VIDEO") {
           knownVideos.add(e.target);
           root.VieCaptions?.watchVideo(e.target, onCaptionReceived);
+          root.ViePlayerToolbar?.mountForVideo?.(e.target, settings);
         }
       },
       true
@@ -643,7 +648,7 @@
 
     // DOM Observer có bộ lọc & gom lô 120ms để tránh chạy lại khi chính extension cập nhật phụ đề
     let mutationScanTimer = null;
-    const OWN_UI_SELECTOR = ".vie-overlay, #vie-selection-bubble, .vie-toad-audio-btn, .vie-quick-sub-toggle";
+    const OWN_UI_SELECTOR = ".vie-overlay, #vie-selection-bubble, .vie-toad-audio-btn, .vie-quick-sub-toggle, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel";
     const isOwnUiNode = (node) => {
       const el = node instanceof Element ? node : node?.parentElement;
       return Boolean(el && el.closest(OWN_UI_SELECTOR));

@@ -1552,7 +1552,7 @@
   document.addEventListener(
     "pointerdown",
     (e) => {
-      if (e.target && (e.target.closest(".vie-overlay") || e.target.closest(".vie-toad-audio-btn"))) {
+      if (e.target && (e.target.closest(".vie-overlay") || e.target.closest(".vie-toad-audio-btn") || e.target.closest(".vie-player-panel") || e.target.closest(".vie-player-ctrl-btn"))) {
         return;
       }
       document.querySelectorAll("video").forEach((vid) => {

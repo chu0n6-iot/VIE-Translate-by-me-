@@ -6,6 +6,7 @@
     showingTranslations: true,
     regions: [],
     scannedImages: new Set(),
+    inFlightImages: new WeakSet(),
     cachedOcr: new Map(),
     preflightDone: false,
     textTranslations: new Map(),
@@ -13,10 +14,11 @@
     previousLines: [],
     dismissed: false,
     forceEnabled: false,
-    resizeObserver: null
+    resizeObserver: null,
+    viewportObserver: null
   };
 
-  function sendMessage(payload, timeoutMs = 15000) {
+  function sendMessage(payload, timeoutMs = 45000) {
     return new Promise((resolve) => {
       if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
         resolve(null);
@@ -86,7 +88,7 @@
       ...collectAcrossShadowRoots("canvas")
     ];
     return candidates.filter((element) => {
-      if (element.closest?.("#vie-manga-toolbar, .vie-manga-layer, .vie-overlay")) return false;
+      if (element.closest?.("#vie-manga-toolbar, .vie-manga-layer, .vie-overlay, .vie-player-panel")) return false;
       const r = element.getBoundingClientRect();
       if (element.tagName === "CANVAS") {
         if (element.classList?.contains("vie-manga-inpaint-canvas")) return false;
@@ -198,26 +200,100 @@
     }
   }
 
-  function drawImageToDataUrl(img) {
-    const rawW = img.naturalWidth || img.width;
-    const rawH = img.naturalHeight || img.height;
+  function computeTallStripSlices(width, height, maxSliceHeight = 1500, overlapPx = 150) {
+    const w = Number(width) || 0;
+    const h = Number(height) || 0;
+    if (w <= 0 || h <= 0) return [];
+    // Only slice ultra-tall webtoon/manhwa vertical strips so text stays crisp instead of being squished to <200px wide
+    if (h <= Math.max(2200, w * 2.4)) {
+      return [{ y: 0, h, yPct: 0, hPct: 100 }];
+    }
+    const step = Math.max(400, maxSliceHeight - overlapPx);
+    const slices = [];
+    for (let y = 0; y < h; y += step) {
+      const sh = Math.min(maxSliceHeight, h - y);
+      if (sh < 220 && slices.length > 0) break;
+      slices.push({
+        y,
+        h: sh,
+        yPct: (y / h) * 100,
+        hPct: (sh / h) * 100
+      });
+      if (y + sh >= h) break;
+      if (slices.length >= 12) break;
+    }
+    return slices;
+  }
+
+  function drawSourceToJpeg(source, maxW = 1400, maxH = 2200, quality = 0.88) {
+    const rawW = source.naturalWidth || source.width;
+    const rawH = source.naturalHeight || source.height;
     if (!rawW || !rawH) return null;
-    const maxDim = 1600;
-    const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+    const scale = Math.min(1, maxW / rawW, maxH / rawH);
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(rawW * scale));
     canvas.height = Math.max(1, Math.round(rawH * scale));
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
     // Probe 1px to ensure canvas is not tainted by CORS
     ctx.getImageData(0, 0, 1, 1);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+    const dataUrl = canvas.toDataURL("image/jpeg", quality);
     return {
       ok: true,
       imageBase64: dataUrl.replace(/^data:[^;]+;base64,/, ""),
       mimeType: "image/jpeg",
-      dataUrl
+      dataUrl,
+      width: rawW,
+      height: rawH
     };
+  }
+
+  function drawImageToDataUrl(img) {
+    return drawSourceToJpeg(img, 1400, 2200, 0.88);
+  }
+
+  async function compressDataUrlIfNeeded(dataUrl, mimeType = "image/jpeg") {
+    if (!dataUrl || typeof Image === "undefined") {
+      return {
+        ok: true,
+        imageBase64: String(dataUrl || "").replace(/^data:[^;]+;base64,/, ""),
+        mimeType: mimeType || "image/jpeg",
+        dataUrl
+      };
+    }
+    try {
+      const decoded = await new Promise((resolve, reject) => {
+        const copy = new Image();
+        copy.onload = () => resolve(copy);
+        copy.onerror = reject;
+        copy.src = dataUrl;
+      });
+      const rawW = decoded.naturalWidth || decoded.width;
+      const rawH = decoded.naturalHeight || decoded.height;
+      const isOversizedPayload = dataUrl.length > 1800000 || rawW > 1400 || (rawH > 2200 && rawH <= rawW * 2.4);
+      if (isOversizedPayload && rawW > 0 && rawH > 0) {
+        const compressed = drawSourceToJpeg(decoded, 1400, 2200, 0.86);
+        if (compressed) {
+          return { ...compressed, rawWidth: rawW, rawHeight: rawH, fullDataUrl: dataUrl };
+        }
+      }
+      return {
+        ok: true,
+        imageBase64: dataUrl.replace(/^data:[^;]+;base64,/, ""),
+        mimeType: mimeType || "image/jpeg",
+        dataUrl,
+        fullDataUrl: dataUrl,
+        rawWidth: rawW,
+        rawHeight: rawH
+      };
+    } catch {
+      return {
+        ok: true,
+        imageBase64: dataUrl.replace(/^data:[^;]+;base64,/, ""),
+        mimeType: mimeType || "image/jpeg",
+        dataUrl
+      };
+    }
   }
 
   async function blobToDataUrl(blob) {
@@ -232,12 +308,15 @@
   async function fetchImageData(img) {
     if (img.tagName === "CANVAS") {
       try {
-        const dataUrl = img.toDataURL("image/jpeg", 0.92);
+        const dataUrl = img.toDataURL("image/jpeg", 0.9);
         img._vieMangaDataUrl = dataUrl;
+        const compressed = await compressDataUrlIfNeeded(dataUrl, "image/jpeg");
         return {
           ok: true,
-          imageBase64: dataUrl.replace(/^data:[^;]+;base64,/, ""),
-          mimeType: "image/jpeg"
+          imageBase64: compressed.imageBase64,
+          mimeType: compressed.mimeType,
+          rawWidth: img.width,
+          rawHeight: img.height
         };
       } catch {
         throw new Error("Canvas truyện đang bị bảo vệ bởi nguồn chéo.");
@@ -248,19 +327,26 @@
 
     if (src.startsWith("data:image/")) {
       img._vieMangaDataUrl = src;
-      return {
-        ok: true,
-        imageBase64: src.replace(/^data:[^;]+;base64,/, ""),
-        mimeType: src.match(/^data:([^;]+)/)?.[1] || "image/jpeg"
-      };
+      const mime = src.match(/^data:([^;]+)/)?.[1] || "image/jpeg";
+      return await compressDataUrlIfNeeded(src, mime);
     }
 
     if (src.startsWith("blob:") || (img.complete && img.naturalWidth > 0)) {
       try {
-        const drawn = drawImageToDataUrl(img);
+        // Keep full-res dataUrl on img._vieMangaDataUrl if tall webtoon strip so slice OCR can read sharp tiles!
+        const rawW = img.naturalWidth || img.width;
+        const rawH = img.naturalHeight || img.height;
+        const isTallStrip = rawH > Math.max(2200, rawW * 2.4);
+        const drawn = drawSourceToJpeg(img, 1400, isTallStrip ? Math.min(rawH, 12000) : 2200, 0.88);
         if (drawn) {
           img._vieMangaDataUrl = drawn.dataUrl;
-          return { ok: true, imageBase64: drawn.imageBase64, mimeType: drawn.mimeType };
+          return {
+            ok: true,
+            imageBase64: drawn.imageBase64,
+            mimeType: drawn.mimeType,
+            rawWidth: rawW,
+            rawHeight: rawH
+          };
         }
       } catch (err) {
         if (src.startsWith("blob:")) {
@@ -277,19 +363,17 @@
           const blob = await res.blob();
           const dataUrl = await blobToDataUrl(blob);
           img._vieMangaDataUrl = dataUrl;
-          return {
-            ok: true,
-            imageBase64: dataUrl.replace(/^data:[^;]+;base64,/, ""),
-            mimeType: blob.type || "image/jpeg"
-          };
+          return await compressDataUrlIfNeeded(dataUrl, blob.type || "image/jpeg");
         }
       } catch {}
     }
 
     // Tier 3: Background Service Worker fetch (bypasses CORS via host_permissions)
-    const fetched = await sendMessage({ type: "FETCH_MANGA_IMAGE", url: src });
+    const fetched = await sendMessage({ type: "FETCH_MANGA_IMAGE", url: src }, 25000);
     if (fetched?.ok) {
-      img._vieMangaDataUrl = `data:${fetched.mimeType || "image/jpeg"};base64,${fetched.imageBase64}`;
+      const fullDataUrl = `data:${fetched.mimeType || "image/jpeg"};base64,${fetched.imageBase64}`;
+      img._vieMangaDataUrl = fullDataUrl;
+      return await compressDataUrlIfNeeded(fullDataUrl, fetched.mimeType || "image/jpeg");
     }
     return fetched;
   }
@@ -678,11 +762,72 @@
     };
   }
 
+  function refineRegionsWithLocalBubbles(aiRegions, localBubbles) {
+    if (!Array.isArray(aiRegions) || !aiRegions.length || !Array.isArray(localBubbles) || !localBubbles.length) {
+      return Array.isArray(aiRegions) ? aiRegions : [];
+    }
+    // Count how many AI regions land inside each local bubble so we only snap 1-to-1 clean matches
+    const matchByBubble = new Map();
+    const candidates = aiRegions.map((r, idx) => {
+      const t = String(r.type || r.kind || "dialogue").toLowerCase();
+      if (t === "sfx" || t === "narration" || t === "caption" || r.bgTone === "transparent") return null;
+      const rCx = r.x + r.w * 0.5;
+      const rCy = r.y + r.h * 0.5;
+      const rArea = Math.max(0.1, r.w * r.h);
+      let bestB = null;
+      let bestScore = 0;
+      for (let bi = 0; bi < localBubbles.length; bi++) {
+        const b = localBubbles[bi];
+        const iou = computeRegionIoU(r, b);
+        const inside = rCx >= b.x && rCx <= b.x + b.w && rCy >= b.y && rCy <= b.y + b.h;
+        const bArea = Math.max(0.1, b.w * b.h);
+        const areaRatio = bArea / rArea;
+        if ((iou >= 0.22 || (inside && areaRatio >= 0.45 && areaRatio <= 2.6)) && areaRatio >= 0.45 && areaRatio <= 2.8) {
+          const score = iou + (inside ? 0.35 : 0);
+          if (score > bestScore) {
+            bestScore = score;
+            bestB = bi;
+          }
+        }
+      }
+      if (bestB !== null) {
+        matchByBubble.set(bestB, (matchByBubble.get(bestB) || 0) + 1);
+      }
+      return bestB;
+    });
+
+    return aiRegions.map((r, idx) => {
+      const bi = candidates[idx];
+      if (bi === null || bi === undefined || (matchByBubble.get(bi) || 0) !== 1) return r;
+      const b = localBubbles[bi];
+      // Shrink detected bubble contour slightly (6% inset) to stay safely inside hand-drawn black bubble outline
+      const insetX = b.w * 0.06;
+      const insetY = b.h * 0.06;
+      const bx = Math.max(0, b.x + insetX);
+      const by = Math.max(0, b.y + insetY);
+      const bw = Math.max(2, b.w - insetX * 2);
+      const bh = Math.max(2, b.h - insetY * 2);
+      // Blend 65% local contour + 35% AI box for smooth, rock-solid alignment
+      const x = Math.max(0, Math.min(98, bx * 0.65 + r.x * 0.35));
+      const y = Math.max(0, Math.min(98, by * 0.65 + r.y * 0.35));
+      const w = Math.max(2, Math.min(100 - x, bw * 0.65 + r.w * 0.35));
+      const h = Math.max(2, Math.min(100 - y, bh * 0.65 + r.h * 0.35));
+      return {
+        ...r,
+        x: Number(x.toFixed(2)),
+        y: Number(y.toFixed(2)),
+        w: Number(w.toFixed(2)),
+        h: Number(h.toFixed(2)),
+        bgTone: r.bgTone || b.bgTone || ""
+      };
+    });
+  }
+
   async function scanImage(img) {
     const fetched = await fetchImageData(img);
     if (!fetched?.ok) throw new Error(fetched?.error || "Không tải được ảnh.");
 
-    // Build source canvas for local bubble detection & verification
+    // Build source canvas for local bubble detection & tall-strip slicing
     let sourceCanvas = null;
     let localBubbles = [];
     try {
@@ -705,18 +850,85 @@
       }
     } catch {}
 
+    // If this is an ultra-tall Webtoon/Manhwa vertical strip, OCR overlapping readable tiles!
+    const rawW = sourceCanvas?.width || fetched.rawWidth || img.naturalWidth || img.width || 0;
+    const rawH = sourceCanvas?.height || fetched.rawHeight || img.naturalHeight || img.height || 0;
+    const slices = sourceCanvas ? computeTallStripSlices(rawW, rawH) : [];
+
+    if (sourceCanvas && slices.length > 1) {
+      const mergedRegions = [];
+      let detectedLang = "other";
+      let detectedOrder = "ltr";
+      let modelUsed = "";
+      let lastSliceErr = null;
+      for (const slice of slices) {
+        try {
+          const tileCanvas = document.createElement("canvas");
+          const tileScale = Math.min(1, 1280 / Math.max(1, sourceCanvas.width));
+          tileCanvas.width = Math.max(1, Math.round(sourceCanvas.width * tileScale));
+          tileCanvas.height = Math.max(1, Math.round(slice.h * tileScale));
+          tileCanvas.getContext("2d").drawImage(
+            sourceCanvas,
+            0, slice.y, sourceCanvas.width, slice.h,
+            0, 0, tileCanvas.width, tileCanvas.height
+          );
+          const tileUrl = tileCanvas.toDataURL("image/jpeg", 0.88);
+          const tileOcr = await sendMessage({
+            type: "SCAN_MANGA_PAGE",
+            imageBase64: tileUrl.replace(/^data:[^;]+;base64,/, ""),
+            mimeType: "image/jpeg",
+            previousLines: state.previousLines.slice(-5)
+          }, 45000);
+          if (tileOcr?.ok && Array.isArray(tileOcr.regions)) {
+            if (tileOcr.language && detectedLang === "other") detectedLang = tileOcr.language;
+            if (tileOcr.readingOrder) detectedOrder = tileOcr.readingOrder;
+            if (tileOcr.modelUsed) modelUsed = tileOcr.modelUsed;
+            for (const reg of tileOcr.regions) {
+              mergedRegions.push({
+                ...reg,
+                y: Number((slice.yPct + (Number(reg.y) || 0) * (slice.hPct / 100)).toFixed(2)),
+                h: Number(((Number(reg.h) || 5) * (slice.hPct / 100)).toFixed(2))
+              });
+            }
+          } else if (tileOcr && !tileOcr.ok) {
+            lastSliceErr = tileOcr;
+            if (tileOcr.error === "NO_KEY" || tileOcr.error === "BILLING_REQUIRED" || tileOcr.error === "QUOTA_EXCEEDED") {
+              break;
+            }
+          }
+        } catch (err) {
+          lastSliceErr = { error: err?.message };
+        }
+      }
+      if (mergedRegions.length > 0 || !lastSliceErr) {
+        const refined = refineRegionsWithLocalBubbles(mergedRegions, localBubbles);
+        return {
+          ok: true,
+          language: detectedLang,
+          readingOrder: detectedOrder,
+          modelUsed,
+          imageBase64: fetched.imageBase64,
+          mimeType: fetched.mimeType,
+          localBubbles,
+          regions: deduplicateAndSortRegions(refined, detectedOrder)
+        };
+      }
+      throw new Error(lastSliceErr?.message || lastSliceErr?.error || "Không OCR được ảnh dải dọc.");
+    }
+
     const ocr = await sendMessage({
       type: "SCAN_MANGA_PAGE",
       imageBase64: fetched.imageBase64,
       mimeType: fetched.mimeType,
       previousLines: state.previousLines.slice(-5)
-    });
+    }, 45000);
 
     if (ocr?.ok && Array.isArray(ocr.regions)) {
       ocr.imageBase64 = fetched.imageBase64;
       ocr.mimeType = fetched.mimeType;
       ocr.localBubbles = localBubbles;
-      ocr.regions = deduplicateAndSortRegions(ocr.regions, ocr.readingOrder || "ltr");
+      const refined = refineRegionsWithLocalBubbles(ocr.regions, localBubbles);
+      ocr.regions = deduplicateAndSortRegions(refined, ocr.readingOrder || "ltr");
       return ocr;
     }
 
@@ -819,19 +1031,39 @@
     return layer;
   }
 
-  function makeDraggable(el, img, record) {
+  function setPageBadge(img, text = "") {
+    try {
+      const layer = ensureLayer(img);
+      if (!layer) return;
+      let badge = layer.querySelector(":scope > .vie-manga-page-badge");
+      if (!text) {
+        badge?.remove();
+        return;
+      }
+      if (!badge) {
+        badge = document.createElement("div");
+        badge.className = "vie-manga-page-badge";
+        layer.appendChild(badge);
+      }
+      badge.textContent = text;
+    } catch {}
+  }
+
+  function makeDraggable(el, img, record, onRepaint = null) {
     let startX = 0;
     let startY = 0;
     let left = 0;
     let top = 0;
+    let moved = false;
     el.addEventListener("pointerdown", (e) => {
-      if (e.target.tagName === "TEXTAREA") return;
+      if (e.target.tagName === "TEXTAREA" && el.classList.contains("editing")) return;
       el.setPointerCapture(e.pointerId);
       const rect = el.getBoundingClientRect();
       startX = e.clientX;
       startY = e.clientY;
       left = rect.left;
       top = rect.top;
+      moved = false;
     });
     el.addEventListener("pointermove", (e) => {
       if (!el.hasPointerCapture(e.pointerId)) return;
@@ -839,6 +1071,7 @@
       const imgRect = img.getBoundingClientRect();
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
       const x = Math.max(imgRect.left - parentRect.left, Math.min(left - parentRect.left + dx, imgRect.right - parentRect.left - el.offsetWidth));
       const y = Math.max(imgRect.top - parentRect.top, Math.min(top - parentRect.top + dy, imgRect.bottom - parentRect.top - el.offsetHeight));
       el.style.left = `${(x / imgRect.width) * 100}%`;
@@ -846,30 +1079,73 @@
       record.x = parseFloat(el.style.left);
       record.y = parseFloat(el.style.top);
     });
+    el.addEventListener("pointerup", (e) => {
+      if (el.hasPointerCapture(e.pointerId)) {
+        try { el.releasePointerCapture(e.pointerId); } catch {}
+      }
+      if (moved && typeof onRepaint === "function") {
+        onRepaint();
+      }
+    });
   }
 
-  async function translateMangaOcr(ocr) {
+  async function translateMangaOcr(ocr, opts = {}) {
     if (!ocr?.regions?.length) return [];
     const directTranslations = ocr.regions.map((r) => String(r.translation || "").trim());
     const hasDirectTranslations = directTranslations.some(Boolean);
+
+    // Check which regions still need translation (missing or identical to source text)
+    const missingIndices = [];
+    ocr.regions.forEach((r, i) => {
+      const src = String(r.text || "").trim();
+      const tr = directTranslations[i];
+      const needs = src && (!tr || tr.toLowerCase() === src.toLowerCase());
+      if (needs) missingIndices.push(i);
+    });
+
+    // FAST SINGLE-PASS PATH: Vision OCR already returned crisp translations for every bubble!
+    // Avoid firing a redundant 2nd full-image Vision API call (2x faster, 50% less quota, no GTX clobbering!)
+    if (!opts.forceRefine && hasDirectTranslations && missingIndices.length === 0) {
+      state.previousLines.push(...directTranslations.filter(Boolean).slice(-5));
+      state.previousLines = state.previousLines.slice(-5);
+      return directTranslations;
+    }
+
+    const regionsToTranslate = missingIndices.length && !opts.forceRefine
+      ? missingIndices.map((idx) => ocr.regions[idx])
+      : ocr.regions;
+
     const batch = await sendMessage({
       type: "TRANSLATE_MANGA_BATCH",
-      imageBase64: ocr.imageBase64,
+      imageBase64: missingIndices.length === ocr.regions.length ? ocr.imageBase64 : "",
       mimeType: ocr.mimeType,
       pageTitle: document.title,
-      regions: ocr.regions,
+      regions: regionsToTranslate,
       previousLines: state.previousLines.slice(-5)
-    });
+    }, 45000);
+
     const translated = batch?.regions || [];
+    const isGtxFallback = Boolean(batch?.fallback || batch?.provider === "gtx");
+
     const translations = ocr.regions.map((r, i) => {
-      const item = translated.find((x) => Number(x.index) === i);
-      return String(item?.text || (hasDirectTranslations ? directTranslations[i] : "") || r.translation || "").trim();
+      const direct = directTranslations[i];
+      const localPos = missingIndices.length && !opts.forceRefine ? missingIndices.indexOf(i) : i;
+      if (localPos < 0) return direct || r.translation || "";
+      const item = translated.find((x) => Number(x.index) === localPos);
+      const batchText = String(item?.text || "").trim();
+      // Never let a lower-quality GTX fallback clobber an existing Vision AI direct translation
+      if (isGtxFallback && direct && direct.toLowerCase() !== String(r.text || "").trim().toLowerCase()) {
+        return direct;
+      }
+      return batchText || (hasDirectTranslations ? direct : "") || r.translation || "";
     });
+
     translated.forEach((item) => {
-      const index = Number(item.index);
-      if (ocr.regions[index]) {
-        ocr.regions[index].type = item.type || ocr.regions[index].type || "dialogue";
-        ocr.regions[index].font = item.font || ocr.regions[index].font || "normal";
+      const localPos = Number(item.index);
+      const origIndex = missingIndices.length && !opts.forceRefine ? missingIndices[localPos] : localPos;
+      if (origIndex !== undefined && ocr.regions[origIndex]) {
+        ocr.regions[origIndex].type = item.type || ocr.regions[origIndex].type || "dialogue";
+        ocr.regions[origIndex].font = item.font || ocr.regions[origIndex].font || "normal";
       }
     });
     state.previousLines.push(...translations.filter(Boolean).slice(-5));
@@ -910,6 +1186,114 @@
     );
   }
 
+  function paintSingleBubbleRecord(ctx, info, record, displayScale = 1) {
+    const text = String(record.vi || "").replace(/\r/g, "").trim();
+    if (!text) return;
+    const { x, y, w, h, bgColor, isDark, textColor, isTransparentSfx } = info;
+    if (w < 8 || h < 8) return;
+
+    if (isTransparentSfx) {
+      // Non-destructive translucent pill for floating SFX so original artwork stays visible
+      ctx.save();
+      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+      drawRoundedMask(ctx, x, y, w, h, Math.min(14, Math.min(w, h) * 0.24));
+      ctx.fill();
+      ctx.restore();
+    } else {
+      // Clean interior bubble inpainting: tighter corner radius (0.24 vs 0.36) avoids leaving original ink corners visible
+      ctx.save();
+      const isRect = record.type === "narration" || record.shape === "rect";
+      const cornerRadius = isRect ? Math.min(8, Math.min(w, h) * 0.12) : Math.min(w, h) * 0.24;
+      ctx.fillStyle = `rgb(${bgColor.join(",")})`;
+      drawRoundedMask(ctx, x - 2, y - 2, w + 4, h + 4, cornerRadius);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const minFont = Math.max(9, Math.round(9.5 * displayScale));
+    const maxFont = Math.max(34, Math.round(42 * displayScale));
+    const fontName = pickComicFont(record);
+    const padX = Math.max(4, Math.min(16, Math.round(w * 0.065)));
+    const padY = Math.max(3, Math.min(12, Math.round(h * 0.065)));
+    const availW = Math.max(14, w - padX * 2);
+    const availH = Math.max(14, h - padY * 2);
+
+    const style = record.font === "italic" || record.type === "thought" ? "italic" : "normal";
+    const weight = record.font === "brush" || record.type === "sfx" ? 900 : 700;
+
+    // Area-guided initial font size fits narrow vertical Japanese bubbles much better than min(w,h)
+    const approxChars = Math.max(1, text.length);
+    const areaEstimate = Math.sqrt((availW * availH) / (approxChars * 0.68));
+    let fontSize = Math.max(minFont, Math.min(maxFont, Math.round(Math.min(h * 0.38, Math.max(w * 0.18, areaEstimate)))));
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    const wrapText = (size) => {
+      ctx.font = `${style} ${weight} ${size}px "${fontName}", "Segoe UI", Arial, sans-serif`;
+      const paragraphs = text.split(/\n+/);
+      const lines = [];
+      for (const para of paragraphs) {
+        const words = para.trim().split(/\s+/).filter(Boolean);
+        let line = "";
+        for (const word of words) {
+          const test = line ? `${line} ${word}` : word;
+          if (ctx.measureText(test).width <= availW) {
+            line = test;
+          } else {
+            if (line) lines.push(line);
+            if (ctx.measureText(word).width <= availW || size > minFont) {
+              line = word;
+            } else {
+              // Gracefully split an oversized single word only at minimum font size
+              let chunk = "";
+              for (const ch of word) {
+                if (chunk && ctx.measureText(chunk + ch).width > availW) {
+                  lines.push(chunk);
+                  chunk = ch;
+                } else {
+                  chunk += ch;
+                }
+              }
+              line = chunk;
+            }
+          }
+        }
+        if (line) lines.push(line);
+      }
+      return lines;
+    };
+
+    let lines = wrapText(fontSize);
+    while (
+      fontSize > minFont &&
+      (lines.length * fontSize * 1.18 > availH ||
+        lines.some((line) => ctx.measureText(line).width > availW))
+    ) {
+      fontSize -= 1;
+      lines = wrapText(fontSize);
+    }
+
+    const lineHeight = fontSize * 1.16;
+    const startY = y + h / 2 - ((lines.length - 1) * lineHeight) / 2;
+    ctx.lineJoin = "round";
+    lines.forEach((line, i) => {
+      const ty = startY + i * lineHeight;
+      if (isTransparentSfx) {
+        ctx.lineWidth = Math.max(2, fontSize * 0.16);
+        ctx.strokeStyle = "#0f172a";
+        ctx.strokeText(line, x + w / 2, ty, availW);
+        ctx.fillStyle = "#fde047";
+        ctx.fillText(line, x + w / 2, ty, availW);
+      } else {
+        ctx.lineWidth = Math.max(1.5, fontSize * 0.12);
+        ctx.strokeStyle = isDark ? "rgba(15, 23, 42, 0.85)" : "rgba(255, 255, 255, 0.85)";
+        ctx.strokeText(line, x + w / 2, ty, availW);
+        ctx.fillStyle = textColor;
+        ctx.fillText(line, x + w / 2, ty, availW);
+      }
+    });
+  }
+
   async function paintTranslatedPage(img, records) {
     if (!records.length) return;
     const layer = ensureLayer(img);
@@ -945,6 +1329,8 @@
     } catch {}
 
     const ctx = canvas.getContext("2d");
+    const rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
+    const displayScale = Math.max(1, canvas.width / Math.max(1, rect?.width || canvas.width));
 
     records.forEach((record) => {
       const text = String(record.vi || "").replace(/\r/g, "").trim();
@@ -963,86 +1349,7 @@
             isTransparentSfx: record.type === "sfx" || record.bgTone === "transparent"
           };
 
-      const { x, y, w, h, bgColor, textColor, isTransparentSfx } = info;
-      if (w < 8 || h < 8) return;
-
-      if (isTransparentSfx) {
-        // Non-destructive translucent pill for floating SFX so original artwork stays visible
-        ctx.save();
-        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
-        drawRoundedMask(ctx, x, y, w, h, Math.min(14, Math.min(w, h) * 0.25));
-        ctx.fill();
-        ctx.restore();
-      } else {
-        // Shape-aware soft rounded bubble inpainting (preserves hand-drawn outer ink curves)
-        ctx.save();
-        const isRect = record.type === "narration" || record.shape === "rect";
-        const cornerRadius = isRect ? Math.min(8, Math.min(w, h) * 0.12) : Math.min(w, h) * 0.36;
-        ctx.fillStyle = `rgb(${bgColor.join(",")})`;
-        drawRoundedMask(ctx, x - 1, y - 1, w + 2, h + 2, cornerRadius);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      const rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
-      const displayScale = Math.max(1, canvas.width / Math.max(1, rect?.width || canvas.width));
-      const minFont = Math.max(9, Math.round(9 * displayScale));
-      const maxFont = Math.max(34, Math.round(42 * displayScale));
-      const fontName = pickComicFont(record);
-      const padX = Math.max(6, Math.min(18, Math.round(w * 0.08)));
-      const padY = Math.max(4, Math.min(14, Math.round(h * 0.08)));
-      const availW = Math.max(12, w - padX * 2);
-      const availH = Math.max(12, h - padY * 2);
-
-      let fontSize = Math.max(minFont, Math.min(maxFont, Math.round(Math.min(h * 0.22, w * 0.18))));
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-
-      const wrapText = (size) => {
-        const style = record.font === "italic" || record.type === "thought" ? "italic" : "normal";
-        const weight = record.font === "brush" || record.type === "sfx" ? 900 : 700;
-        ctx.font = `${style} ${weight} ${size}px "${fontName}", "Segoe UI", Arial, sans-serif`;
-        const words = text.split(/\s+/);
-        const lines = [];
-        let line = "";
-        words.forEach((word) => {
-          const test = line ? `${line} ${word}` : word;
-          if (ctx.measureText(test).width <= availW) {
-            line = test;
-          } else {
-            if (line) lines.push(line);
-            line = word;
-          }
-        });
-        if (line) lines.push(line);
-        return lines;
-      };
-
-      let lines = wrapText(fontSize);
-      while (
-        fontSize > minFont &&
-        (lines.length * fontSize * 1.18 > availH ||
-          lines.some((line) => ctx.measureText(line).width > availW))
-      ) {
-        fontSize -= 1;
-        lines = wrapText(fontSize);
-      }
-
-      const lineHeight = fontSize * 1.16;
-      const startY = y + h / 2 - ((lines.length - 1) * lineHeight) / 2;
-      lines.forEach((line, i) => {
-        const ty = startY + i * lineHeight;
-        if (isTransparentSfx) {
-          ctx.lineWidth = Math.max(2, fontSize * 0.16);
-          ctx.strokeStyle = "#0f172a";
-          ctx.strokeText(line, x + w / 2, ty, availW);
-          ctx.fillStyle = "#fde047";
-          ctx.fillText(line, x + w / 2, ty, availW);
-        } else {
-          ctx.fillStyle = textColor;
-          ctx.fillText(line, x + w / 2, ty, availW);
-        }
-      });
+      paintSingleBubbleRecord(ctx, info, record, displayScale);
     });
 
     layer.querySelectorAll(".vie-manga-inpaint-canvas").forEach((el) => el.remove());
@@ -1065,6 +1372,10 @@
     }
     const records = [];
     let repaintTimer = null;
+    const scheduleRepaint = () => {
+      if (repaintTimer) clearTimeout(repaintTimer);
+      repaintTimer = setTimeout(() => paintTranslatedPage(img, records), 180);
+    };
     (ocr.regions || []).forEach((r, i) => {
       if (!r.text) return;
       const translatedText = String(translations[i]?.vi || translations[i] || r.translation || "").trim();
@@ -1075,7 +1386,7 @@
       el.style.top = `${Math.max(0, r.y || 0)}%`;
       el.style.width = `${Math.max(3, r.w || 8)}%`;
       el.style.height = `${Math.max(3, r.h || 5)}%`;
-      el.title = `${r.type || r.kind || "bubble"} · OCR ${Math.round((r.confidence || 0) * 100)}% · Gốc: ${r.text} · Bấm đúp để sửa`;
+      el.title = `Gốc: ${r.text}\nDịch: ${translatedText}\n(Nháy đúp để sửa • Kéo để di chuyển)`;
       const ta = document.createElement("textarea");
       ta.value = translatedText;
       el.appendChild(ta);
@@ -1098,37 +1409,48 @@
       records.push(record);
       ta.addEventListener("input", () => {
         record.vi = ta.value;
-        if (repaintTimer) clearTimeout(repaintTimer);
-        repaintTimer = setTimeout(() => paintTranslatedPage(img, records), 250);
+        el.title = `Gốc: ${record.orig}\nDịch: ${record.vi}\n(Nháy đúp để sửa • Kéo để di chuyển)`;
+        scheduleRepaint();
+      });
+      ta.addEventListener("blur", () => {
+        el.classList.remove("editing");
+        paintTranslatedPage(img, records);
+      });
+      ta.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          el.classList.remove("editing");
+          ta.blur();
+        }
       });
       ta.addEventListener("dblclick", (e) => e.stopPropagation());
-      el.addEventListener("dblclick", () => ta.focus());
-      makeDraggable(el, img, record);
+      el.addEventListener("dblclick", () => {
+        el.classList.add("editing");
+        ta.focus();
+      });
+      makeDraggable(el, img, record, () => paintTranslatedPage(img, records));
     });
     await paintTranslatedPage(img, records);
   }
 
-  async function revealLazyChapter() {
-    if (location.hostname === "reader.mangaplaza.com") return;
-    const originalScroll = { x: scrollX, y: scrollY };
-    const scrollers = collectAcrossShadowRoots("*").filter((element) => {
-      const style = getComputedStyle(element);
-      return element.scrollHeight > element.clientHeight + 500 &&
-        /(auto|scroll)/.test(`${style.overflowY} ${style.overflow}`);
-    });
-    scrollers.push(document.documentElement);
-    scrollers.push(document.body);
-
-    for (const scroller of [...new Set(scrollers)].slice(0, 30)) {
-      const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      if (!max) continue;
-      for (let y = 0; y <= max; y += Math.max(500, scroller.clientHeight || 500)) {
-        scroller.scrollTop = y;
-        await new Promise((resolve) => setTimeout(resolve, 220));
+  function sortImagesByViewportProximity(images) {
+    if (!Array.isArray(images) || images.length <= 1) return Array.isArray(images) ? [...images] : [];
+    const vh = (typeof window !== "undefined" && window.innerHeight) || 800;
+    const midY = vh * 0.5;
+    const dist = (el) => {
+      try {
+        const r = el.getBoundingClientRect();
+        if (r.bottom >= 0 && r.top <= vh) return Math.abs((r.top + r.bottom) * 0.5 - midY) * 0.01;
+        return r.top > vh ? r.top - vh + 100 : Math.abs(r.bottom) + 5000;
+      } catch {
+        return 99999;
       }
-      scroller.scrollTop = 0;
-    }
-    window.scrollTo(originalScroll.x, originalScroll.y);
+    };
+    return [...images].sort((a, b) => dist(a) - dist(b));
+  }
+
+  async function revealLazyChapter() {
+    // Non-disruptive lazy check: never hijack the user's scroll position!
+    return;
   }
 
   function findTextBlocks() {
@@ -1167,7 +1489,7 @@
       texts,
       videoTitle: document.title,
       videoContext: "Social post or fanfic/manga raw text context"
-    });
+    }, 30000);
     const translations = batch?.results || batch?.translations || [];
     blocks.forEach((el, i) => {
       state.textTranslations.set(el, {
@@ -1222,12 +1544,71 @@
   }
 
   function needsScan(img, retryEmpty = false) {
+    if (state.inFlightImages.has(img)) return false;
     const cached = state.cachedOcr.get(img);
     if (!cached) return true;
     if (retryEmpty && (!Array.isArray(cached.regions) || !cached.regions.length)) return true;
     const curSrc = getImageSrc(img);
     if (curSrc && cached._src && cached._src !== curSrc) return true;
     return false;
+  }
+
+  async function scanAndRenderSinglePage(img, renderNow = true) {
+    if (!img || !img.isConnected || state.inFlightImages.has(img)) return null;
+    state.inFlightImages.add(img);
+    if (renderNow) setPageBadge(img, "⏳ Đang dịch trang...");
+    try {
+      const ocr = await scanImage(img);
+      ocr._src = getImageSrc(img);
+      const texts = (ocr.regions || []).map((r) => r.text).filter(Boolean);
+      if (texts.length) {
+        ocr.translations = await translateMangaOcr(ocr);
+      } else {
+        ocr.translations = [];
+      }
+      state.cachedOcr.set(img, ocr);
+      if (renderNow && img.isConnected) {
+        await renderRegions(img, ocr);
+        state.scannedImages.add(img);
+      }
+      return ocr;
+    } finally {
+      state.inFlightImages.delete(img);
+      setPageBadge(img, "");
+    }
+  }
+
+  function updateToolbarScanSummary() {
+    const toolbar = document.getElementById("vie-manga-toolbar");
+    if (!toolbar) return;
+    const scanBtn = toolbar.querySelector('[data-action="scan"]');
+    if (!scanBtn) return;
+    const scannedCount = [...state.cachedOcr.entries()].reduce((sum, [img, ocr]) =>
+      img.isConnected ? sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length : sum, 0);
+    scanBtn.textContent = scannedCount ? `✅ ${scannedCount} vùng đã dịch` : "⚠️ Chưa dịch được vùng nào";
+  }
+
+  function ensureViewportAutoObserver() {
+    if (typeof IntersectionObserver === "undefined" || state.dismissed || !state.active) return;
+    if (!state.viewportObserver) {
+      state.viewportObserver = new IntersectionObserver(
+        (entries) => {
+          if (!state.active || state.dismissed) return;
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            const img = entry.target;
+            if (!isImageReadyForScan(img) || !needsScan(img, false)) return;
+            scanAndRenderSinglePage(img, true)
+              .then(() => updateToolbarScanSummary())
+              .catch((err) => console.warn("[VIE Manga auto-scroll]", err));
+          });
+        },
+        { rootMargin: "700px 0px" }
+      );
+    }
+    findPageImages().forEach((img) => {
+      try { state.viewportObserver.observe(img); } catch {}
+    });
   }
 
   async function scanVisiblePages() {
@@ -1237,9 +1618,9 @@
     await revealLazyChapter();
 
     let images = [];
-    for (let attempt = 0; attempt < 6 && !images.length; attempt++) {
-      images = findPageImages().filter(isImageReadyForScan).slice(0, 100);
-      if (!images.length) await new Promise((resolve) => setTimeout(resolve, 500));
+    for (let attempt = 0; attempt < 5 && !images.length; attempt++) {
+      images = sortImagesByViewportProximity(findPageImages().filter(isImageReadyForScan));
+      if (!images.length) await new Promise((resolve) => setTimeout(resolve, 400));
     }
     if (!images.length) {
       const toolbar = ensureToolbar();
@@ -1248,41 +1629,46 @@
       console.warn("[VIE Manga] Không tìm thấy ảnh/canvas truyện đang hiển thị.");
       return;
     }
-    const toolbar = ensureToolbar();
-    const pending = images.filter((img) => needsScan(img, true));
-    if (pending.length) {
-      if (toolbar) toolbar.querySelector('[data-action="scan"]').textContent = "⏳ Đang quét";
+
+    // Immediately render any already-cached pages so the reader sees results at 0ms
+    for (const [img, ocr] of state.cachedOcr) {
+      if (!img.isConnected) continue;
+      if (!state.scannedImages.has(img)) {
+        await renderRegions(img, ocr);
+        state.scannedImages.add(img);
+      }
     }
+
+    const toolbar = ensureToolbar();
+    // Scan visible & upcoming 5 pages first (viewport-first); remaining pages auto-scan via IntersectionObserver as user scrolls!
+    const allPending = images.filter((img) => needsScan(img, true));
+    const immediateBatch = allPending.slice(0, 5);
     let lastError = "";
-    for (let offset = 0; offset < pending.length; offset += 3) {
-      await Promise.all(pending.slice(offset, offset + 3).map(async (img) => {
+    let doneCount = 0;
+
+    for (let offset = 0; offset < immediateBatch.length; offset += 2) {
+      if (toolbar) {
+        toolbar.querySelector('[data-action="scan"]').textContent = `⏳ Đang dịch ${doneCount + 1}/${immediateBatch.length}...`;
+      }
+      await Promise.all(immediateBatch.slice(offset, offset + 2).map(async (img) => {
         try {
-          const ocr = await scanImage(img);
-          ocr._src = getImageSrc(img);
-          const texts = (ocr.regions || []).map((r) => r.text).filter(Boolean);
-          if (texts.length) {
-            ocr.translations = await translateMangaOcr(ocr);
-          }
-          state.cachedOcr.set(img, ocr);
+          await scanAndRenderSinglePage(img, true);
         } catch (err) {
           lastError = err?.message || lastError;
           console.warn("[VIE Manga]", err);
+        } finally {
+          doneCount++;
         }
       }));
     }
-    for (const [img, ocr] of state.cachedOcr) {
-      if (!img.isConnected) continue;
-      await renderRegions(img, ocr);
-      state.scannedImages.add(img);
-    }
+
     showTextTranslations();
     state.preflightDone = true;
+    ensureViewportAutoObserver();
+    updateToolbarScanSummary();
+
     const scannedCount = [...state.cachedOcr.entries()].reduce((sum, [img, ocr]) =>
       img.isConnected ? sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length : sum, 0);
-    if (toolbar) {
-      toolbar.querySelector('[data-action="scan"]').textContent =
-        scannedCount ? `✅ ${scannedCount} vùng đã dịch` : "⚠️ Chưa dịch được vùng nào";
-    }
     if (!scannedCount) {
       if (lastError) {
         showMangaNotice(`⚠️ ${lastError} — Mẹo: Thử bấm [📸 Chụp quét] hoặc [✂️ Khoanh vùng]!`);
@@ -1343,65 +1729,11 @@
       paintCanvas.width = cropCanvas.width;
       paintCanvas.height = cropCanvas.height;
       const ctx = paintCanvas.getContext("2d");
+      const displayScale = Math.max(1, paintCanvas.width / Math.max(1, rect.width || paintCanvas.width));
 
       records.forEach((record) => {
         const info = analyzeRegionPixels(analysisCtx, paintCanvas.width, paintCanvas.height, record);
-        const { x, y, w, h, bgColor, textColor, isTransparentSfx } = info;
-        if (w < 8 || h < 8) return;
-        ctx.save();
-        if (isTransparentSfx) {
-          ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
-          drawRoundedMask(ctx, x, y, w, h, Math.min(14, Math.min(w, h) * 0.25));
-        } else {
-          ctx.fillStyle = `rgb(${bgColor.join(",")})`;
-          drawRoundedMask(ctx, x - 1, y - 1, w + 2, h + 2, Math.min(w, h) * 0.34);
-        }
-        ctx.fill();
-        ctx.restore();
-
-        const fontName = pickComicFont(record);
-        const padX = Math.max(6, Math.min(14, Math.round(w * 0.08)));
-        const padY = Math.max(4, Math.min(10, Math.round(h * 0.08)));
-        const availW = Math.max(12, w - padX * 2);
-        const availH = Math.max(12, h - padY * 2);
-        let fontSize = Math.max(10, Math.min(34, Math.round(Math.min(h * 0.22, w * 0.18))));
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        const wrap = (sz) => {
-          const style = record.font === "italic" || record.type === "thought" ? "italic" : "normal";
-          const weight = record.font === "brush" || record.type === "sfx" ? 900 : 700;
-          ctx.font = `${style} ${weight} ${sz}px "${fontName}", "Segoe UI", Arial, sans-serif`;
-          const words = record.vi.split(/\s+/);
-          const out = [];
-          let cur = "";
-          words.forEach((wd) => {
-            const t = cur ? `${cur} ${wd}` : wd;
-            if (ctx.measureText(t).width <= availW) cur = t;
-            else { if (cur) out.push(cur); cur = wd; }
-          });
-          if (cur) out.push(cur);
-          return out;
-        };
-        let lines = wrap(fontSize);
-        while (fontSize > 10 && (lines.length * fontSize * 1.18 > availH || lines.some((l) => ctx.measureText(l).width > availW))) {
-          fontSize -= 1;
-          lines = wrap(fontSize);
-        }
-        const lh = fontSize * 1.16;
-        const sy = y + h / 2 - ((lines.length - 1) * lh) / 2;
-        lines.forEach((l, idx) => {
-          const ty = sy + idx * lh;
-          if (isTransparentSfx) {
-            ctx.lineWidth = Math.max(2, fontSize * 0.16);
-            ctx.strokeStyle = "#0f172a";
-            ctx.strokeText(l, x + w / 2, ty, availW);
-            ctx.fillStyle = "#fde047";
-            ctx.fillText(l, x + w / 2, ty, availW);
-          } else {
-            ctx.fillStyle = textColor;
-            ctx.fillText(l, x + w / 2, ty, availW);
-          }
-        });
+        paintSingleBubbleRecord(ctx, info, record, displayScale);
       });
 
       overlay.appendChild(paintCanvas);
@@ -1501,15 +1833,17 @@
         cropCanvas.height
       );
 
-      const croppedDataUrl = cropCanvas.toDataURL("image/jpeg", 0.92);
-      const imageBase64 = croppedDataUrl.replace(/^data:[^;]+;base64,/, "");
+      const ocrPayload = drawSourceToJpeg(cropCanvas, 1600, 2200, 0.9);
+      const imageBase64 = ocrPayload
+        ? ocrPayload.imageBase64
+        : cropCanvas.toDataURL("image/jpeg", 0.9).replace(/^data:[^;]+;base64,/, "");
 
       let ocr = await sendMessage({
         type: "SCAN_MANGA_PAGE",
         imageBase64,
         mimeType: "image/jpeg",
         previousLines: state.previousLines.slice(-5)
-      });
+      }, 45000);
 
       if (ocr?.ok && (!Array.isArray(ocr.regions) || !ocr.regions.length) && cropRect) {
         const textFallback = await sendMessage({
@@ -1517,7 +1851,7 @@
           imageBase64,
           mimeType: "image/jpeg",
           videoTitle: document.title
-        });
+        }, 30000);
         if (textFallback?.hasText && (textFallback.vi || textFallback.orig)) {
           ocr = {
             ok: true,
@@ -1542,7 +1876,10 @@
         return;
       }
 
-      const regions = deduplicateAndSortRegions(ocr.regions || [], ocr.readingOrder || "ltr");
+      let localCaptureBubbles = [];
+      try { localCaptureBubbles = detectSpeechBubblesLocal(cropCanvas); } catch {}
+      const refinedCaptureRegions = refineRegionsWithLocalBubbles(ocr.regions || [], localCaptureBubbles);
+      const regions = deduplicateAndSortRegions(refinedCaptureRegions, ocr.readingOrder || "ltr");
       if (!regions.length) {
         if (capBtn) capBtn.textContent = "📸 Chụp quét";
         showMangaNotice(`⚠️ AI (${ocr.modelUsed || "Vision"}) không thấy chữ thoại nào trong vùng chụp. Thử bấm ✂️ Khoanh vùng sát vào bong bóng thoại!`);
@@ -1657,8 +1994,8 @@
       if (e.target.closest(".vie-manga-snip-cancel")) return;
       const vw = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 1280);
       const vh = Math.max(320, window.innerHeight || document.documentElement.clientHeight || 720);
-      const boxW = Math.round(Math.min(280, vw * 0.65));
-      const boxH = Math.round(Math.min(200, vh * 0.35));
+      const boxW = Math.round(Math.min(360, vw * 0.72));
+      const boxH = Math.round(Math.min(280, vh * 0.42));
       const left = Math.max(0, Math.min(vw - boxW, Math.round(e.clientX - boxW / 2)));
       const top = Math.max(0, Math.min(vh - boxH, Math.round(e.clientY - boxH / 2)));
       cleanup();
@@ -1672,19 +2009,16 @@
     toolbar.querySelector('[data-action="scan"]').textContent = "⏳ Đang quét ngầm";
     await revealLazyChapter();
 
-    const images = findPageImages().filter(isImageReadyForScan).slice(0, 100);
-    const pending = images.filter(needsScan);
+    // On social platforms, avoid burning Vision OCR quota on random avatars/memes during auto-preflight
+    const images = isSocialOrArticlePlatform()
+      ? []
+      : sortImagesByViewportProximity(findPageImages().filter(isImageReadyForScan)).slice(0, 3);
+    const pending = images.filter((img) => needsScan(img, false));
     let lastError = "";
-    for (let offset = 0; offset < pending.length; offset += 3) {
-      await Promise.all(pending.slice(offset, offset + 3).map(async (img) => {
+    for (let offset = 0; offset < pending.length; offset += 2) {
+      await Promise.all(pending.slice(offset, offset + 2).map(async (img) => {
         try {
-          const ocr = await scanImage(img);
-          ocr._src = getImageSrc(img);
-          const texts = (ocr.regions || []).map((r) => r.text).filter(Boolean);
-          if (texts.length) {
-            ocr.translations = await translateMangaOcr(ocr);
-          }
-          state.cachedOcr.set(img, ocr);
+          await scanAndRenderSinglePage(img, false);
         } catch (err) {
           lastError = err?.message || lastError;
           console.warn("[VIE Manga preflight]", err);
@@ -1701,7 +2035,7 @@
     } else if (state.textTranslations.size) {
       toolbar.querySelector('[data-action="scan"]').textContent = `Xem bản dịch (${state.textTranslations.size})`;
     } else {
-      toolbar.querySelector('[data-action="scan"]').textContent = "⟳ Quét lại";
+      toolbar.querySelector('[data-action="scan"]').textContent = "⟳ Quét trang";
       if (lastError && images.length) {
         showMangaNotice(`⚠️ ${lastError}`);
       }
@@ -1714,11 +2048,15 @@
     state.preflightDone = false;
     hideTextTranslations();
     state.scannedImages.clear();
-    await preflightAllContent();
+    if (state.active) {
+      await scanVisiblePages();
+    } else {
+      await preflightAllContent();
+    }
   }
 
   function clearRegions() {
-    document.querySelectorAll(".vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay").forEach((el) => el.remove());
+    document.querySelectorAll(".vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay, .vie-manga-page-badge").forEach((el) => el.remove());
     hideTextTranslations();
     state.regions = [];
     state.scannedImages.clear();
@@ -1730,8 +2068,11 @@
   function dismissToolbar() {
     state.dismissed = true;
     state.forceEnabled = false;
+    state.active = false;
+    try { state.viewportObserver?.disconnect?.(); } catch {}
+    state.viewportObserver = null;
     clearRegions();
-    document.querySelectorAll("#vie-manga-toolbar, #vie-manga-notice, .vie-manga-snip-backdrop, .vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay").forEach((el) => el.remove());
+    document.querySelectorAll("#vie-manga-toolbar, #vie-manga-notice, .vie-manga-snip-backdrop, .vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay, .vie-manga-page-badge").forEach((el) => el.remove());
     document.querySelectorAll("img[data-vie-translated='1']").forEach((img) => {
       img.style.visibility = "";
       delete img.dataset.vieTranslated;
@@ -1782,7 +2123,7 @@
           const w = canvas.width * r.w / 100;
           const h = canvas.height * r.h / 100;
           ctx.fillStyle = r.bgTone === "dark" ? "#16161a" : "#ffffff";
-          drawRoundedMask(ctx, x - 1, y - 1, w + 2, h + 2, Math.min(w, h) * 0.3);
+          drawRoundedMask(ctx, x - 1, y - 1, w + 2, h + 2, Math.min(w, h) * 0.24);
           ctx.fill();
           ctx.fillStyle = r.bgTone === "dark" ? "#f8fafc" : "#111111";
           ctx.font = `700 ${Math.max(10, h * 0.16)}px "${pickComicFont(r)}", sans-serif`;
@@ -1881,6 +2222,10 @@
       computeRegionIoU,
       deduplicateAndSortRegions,
       detectSpeechBubblesLocal,
+      refineRegionsWithLocalBubbles,
+      computeTallStripSlices,
+      sortImagesByViewportProximity,
+      translateMangaOcr,
       analyzeRegionPixels,
       paintTranslatedPage,
       evaluateMangaQuality

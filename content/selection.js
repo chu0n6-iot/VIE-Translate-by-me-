@@ -30,7 +30,7 @@
     let selTimer = null;
     const scheduleSelectionEvaluate = (targetEl, delayMs = 30) => {
       if (!isEnabled) return;
-      if (targetEl?.closest?.("#vie-selection-bubble, .vie-overlay, .vie-toad-audio-btn, #vie-mobile-dock")) {
+      if (targetEl?.closest?.("#vie-selection-bubble, .vie-overlay, .vie-toad-audio-btn, #vie-mobile-dock, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel")) {
         return;
       }
       if (selTimer) clearTimeout(selTimer);
