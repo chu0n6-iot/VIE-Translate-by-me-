@@ -10,7 +10,8 @@
   const GITHUB_REPO = "VIE-Translate-by-me-";
   const GITHUB_BRANCH = "main";
   const REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
-  const CHECK_INTERVAL_MS = 3 * 60 * 60 * 1000;
+  const CHECK_INTERVAL_MS = 2 * 60 * 1000;
+  const LOCAL_BRIDGE_URL = "http://127.0.0.1:18765";
   const STATE_KEY = "vieUpdateState";
   const WATCHED_PREFIXES = [
     "manifest.json",
@@ -23,6 +24,33 @@
     "aistudio-"
   ];
   const WATCHED_EXT_RE = /\.(?:js|json|html|css|py)$/i;
+
+  const DISK_SIGNATURE_FILES = [
+    "manifest.json",
+    "utils/storage.js",
+    "background/background.js",
+    "api/gemini.js",
+    "api/groq.js",
+    "api/ollama.js",
+    "api/openai.js",
+    "api/whisper.js",
+    "api/gtx.js",
+    "api/lyrics.js",
+    "api/updater.js",
+    "content/dom.js",
+    "content/player-toolbar.js",
+    "content/selection.js",
+    "content/captions.js",
+    "content/manga.js",
+    "content/webpage.js",
+    "content/chat-translate.js",
+    "content/content.js",
+    "content/youtube-hook.js",
+    "content/overlay.css",
+    "popup/popup.html",
+    "popup/popup.css",
+    "popup/popup.js"
+  ];
 
   const DEFAULT_UPDATE_STATE = {
     lastCheckedAt: 0,
@@ -38,11 +66,14 @@
     knownSyncedRemoteSha: "",
     dismissedCommitSha: "",
     toastShownForSha: "",
+    lastAutoAppliedSha: "",
+    bridgeOnline: false,
     hasUpdate: false
   };
 
   let memoryUpdateState = { ...DEFAULT_UPDATE_STATE };
   let inFlightCheck = null;
+  let bootDiskSignature = "";
 
   function compareSemver(a, b) {
     const parse = (v) =>
@@ -352,7 +383,39 @@
       // Fall through to raw manifest.json check
     }
 
-    // Fallback when api.github.com is rate-limited (403/429) or unreachable
+    // Fallback 1: Atom feed (no 60 req/hr REST API rate limit) when api.github.com is rate-limited
+    try {
+      const atomUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/commits/${GITHUB_BRANCH}.atom?t=${Date.now()}`;
+      const atomRes = await fetchWithTimeout(atomUrl, { cache: "no-store" }, 4500);
+      if (atomRes.ok && typeof atomRes.text === "function") {
+        const xml = await atomRes.text();
+        const shaMatch = xml.match(/Commit\/([0-9a-f]{40})/i);
+        const entryBlock = xml.match(/<entry>([\s\S]*?)<\/entry>/i)?.[1] || "";
+        const titleMatch = entryBlock.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        if (shaMatch && shaMatch[1]) {
+          const atomSha = shaMatch[1].trim();
+          const atomMsg = (titleMatch?.[1] || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+          const remoteVersion = await fetchRemoteManifestVersion().catch(() => "");
+          const isNewCommit = Boolean(state.knownSyncedRemoteSha ? atomSha !== state.knownSyncedRemoteSha : atomSha !== state.remoteCommitSha);
+          const verCmp = remoteVersion ? compareSemver(remoteVersion, localVersion) : 0;
+          const nextState = {
+            ...state,
+            lastCheckedAt: Date.now(),
+            remoteCommitSha: atomSha,
+            remoteShortSha: atomSha.slice(0, 7),
+            remoteVersion: remoteVersion || state.remoteVersion || localVersion,
+            commitMessage: atomMsg || state.commitMessage,
+            commitUrl: `${REPO_URL}/commit/${atomSha}`,
+            hasUpdate: verCmp > 0 || isNewCommit
+          };
+          await saveUpdateState(nextState);
+          syncActionBadge(nextState, autoEnabled);
+          return { ...nextState, localVersion, updateId: computeUpdateId(nextState), repoUrl: REPO_URL };
+        }
+      }
+    } catch {}
+
+    // Fallback 2: raw manifest.json version check
     try {
       const remoteVersion = await fetchRemoteManifestVersion();
       if (remoteVersion) {
@@ -373,6 +436,112 @@
 
     syncActionBadge(state, autoEnabled);
     return { ...state, localVersion, updateId: computeUpdateId(state), repoUrl: REPO_URL };
+  }
+
+  async function computeLocalDiskSignature() {
+    if (
+      typeof chrome === "undefined" ||
+      typeof chrome.runtime?.getURL !== "function" ||
+      typeof crypto === "undefined" ||
+      !crypto.subtle
+    ) {
+      return "";
+    }
+    const parts = await Promise.all(
+      DISK_SIGNATURE_FILES.map(async (relPath) => {
+        try {
+          const res = await fetch(chrome.runtime.getURL(relPath), { cache: "no-store" });
+          if (!res.ok) return `${relPath}:missing`;
+          const buf = await res.arrayBuffer();
+          const sha = await computeGitBlobSha1(new Uint8Array(buf));
+          return `${relPath}:${sha}`;
+        } catch {
+          return `${relPath}:err`;
+        }
+      })
+    );
+    return parts.join("|");
+  }
+
+  async function captureBootDiskSignature() {
+    if (bootDiskSignature) return bootDiskSignature;
+    bootDiskSignature = await computeLocalDiskSignature();
+    return bootDiskSignature;
+  }
+
+  async function hasLocalDiskChangedSinceBoot() {
+    if (!bootDiskSignature) {
+      await captureBootDiskSignature();
+      return false;
+    }
+    const current = await computeLocalDiskSignature();
+    if (!current) return false;
+    return current !== bootDiskSignature;
+  }
+
+  async function probeLocalBridge() {
+    try {
+      const res = await fetchWithTimeout(
+        `${LOCAL_BRIDGE_URL}/health?t=${Date.now()}`,
+        {
+          method: "GET",
+          headers: { "X-VIE-Updater": "1" },
+          cache: "no-store"
+        },
+        1000
+      );
+      if (!res.ok) return { ok: false, online: false };
+      const data = await res.json().catch(() => ({}));
+      const online = Boolean(data && data.ok);
+      if (online !== memoryUpdateState.bridgeOnline) {
+        memoryUpdateState.bridgeOnline = online;
+        saveUpdateState(memoryUpdateState).catch(() => {});
+      }
+      return { ok: online, online, ...data };
+    } catch {
+      return { ok: false, online: false };
+    }
+  }
+
+  async function pullViaLocalBridge() {
+    try {
+      const res = await fetchWithTimeout(
+        `${LOCAL_BRIDGE_URL}/pull-update`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-VIE-Updater": "1"
+          },
+          body: JSON.stringify({ branch: GITHUB_BRANCH }),
+          cache: "no-store"
+        },
+        25000
+      );
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        return { ok: false, online: true, error: errBody?.error || `HTTP ${res.status}` };
+      }
+      const data = await res.json().catch(() => ({}));
+      return { ok: Boolean(data?.ok), online: true, ...data };
+    } catch (e) {
+      return { ok: false, online: false, error: e?.message || "Bridge offline" };
+    }
+  }
+
+  async function markSyncedCommit(commitSha) {
+    const state = await getUpdateState();
+    const sha = (commitSha || state.remoteCommitSha || "").trim();
+    const nextState = {
+      ...state,
+      knownSyncedRemoteSha: sha || state.knownSyncedRemoteSha,
+      lastAutoAppliedSha: sha || state.lastAutoAppliedSha,
+      changedFiles: [],
+      hasUpdate: false
+    };
+    await saveUpdateState(nextState);
+    syncActionBadge(nextState, true);
+    return nextState;
   }
 
   async function checkForUpdates(opts = {}) {
@@ -433,10 +602,17 @@
     GITHUB_BRANCH,
     REPO_URL,
     CHECK_INTERVAL_MS,
+    LOCAL_BRIDGE_URL,
     STATE_KEY,
     compareSemver,
     computeGitBlobSha1,
     diffLocalAgainstGithubTree,
+    computeLocalDiskSignature,
+    captureBootDiskSignature,
+    hasLocalDiskChangedSinceBoot,
+    probeLocalBridge,
+    pullViaLocalBridge,
+    markSyncedCommit,
     getUpdateState,
     saveUpdateState,
     syncActionBadge,

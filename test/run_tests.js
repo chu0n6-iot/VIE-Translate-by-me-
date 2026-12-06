@@ -4058,7 +4058,142 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra YouTube Live Chat, chặn Toad Dock trong iframe, targetLangOverride & Visual OCR chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 54 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 55. Test Automatic GitHub Push Sync, Disk Watcher & Zero-Refresh Hot Re-injection ---
+console.log("5️⃣5️⃣ Kiểm tra Tự động cập nhật GitHub Push (Auto-Sync Bridge, Disk Watcher & Hot Re-injection không cần F5)...");
+await (async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "manifest.json"), "utf8"));
+  assert.ok(
+    manifest.permissions.includes("scripting") && manifest.permissions.includes("alarms"),
+    "manifest.json phải có quyền scripting và alarms để hẹn giờ kiểm tra & tiêm nóng không cần F5!"
+  );
+
+  for (const rel of [
+    "tools/auto_updater.py",
+    "tools/auto_update_windows.ps1",
+    "tools/enable_auto_update.bat",
+    "tools/disable_auto_update.bat"
+  ]) {
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, rel)), `Thiếu công cụ tự động cập nhật: ${rel}`);
+  }
+
+  // 55A: Disk signature watcher detects file change on disk (e.g. git pull)
+  const diskFiles = {
+    "manifest.json": Buffer.from('{"version":"2.0.0"}', "utf8"),
+    "content/dom.js": Buffer.from("// dom v1", "utf8")
+  };
+  let bridgePullCalled = 0;
+  const mockFetch55 = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.startsWith("chrome-extension://mock/")) {
+      const rel = u.replace("chrome-extension://mock/", "");
+      const buf = diskFiles[rel] || Buffer.from("// stub", "utf8");
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+      };
+    }
+    if (u.includes("127.0.0.1:18765/health")) {
+      return makeMockResponse({ ok: true, status: 200, jsonData: { ok: true, mode: "git" } });
+    }
+    if (u.includes("127.0.0.1:18765/pull-update")) {
+      assert.strictEqual(opts.headers?.["X-VIE-Updater"], "1", "pullViaLocalBridge phải đính kèm header bảo mật X-VIE-Updater: 1!");
+      bridgePullCalled++;
+      diskFiles["content/dom.js"] = Buffer.from("// dom v2 pulled from github", "utf8");
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: { ok: true, updated: true, newSha: "abcdef1234567890abcdef1234567890abcdef12", commitMessage: "feat: auto sync" }
+      });
+    }
+    if (u.includes("commits/main.atom")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<feed><entry><id>tag:github.com,2008:Grit::Commit/fedcba0987654321fedcba0987654321fedcba09</id><title>Atom commit</title></entry></feed>`
+      };
+    }
+    return makeMockResponse({ ok: false, status: 403, jsonData: {} });
+  };
+
+  let storage55 = { autoCheckUpdates: true, autoApplyUpdates: true };
+  let reloadCount55 = 0;
+  let injectedCssCount = 0;
+  let injectedJsFiles = [];
+  let bgMsgHandler = null;
+
+  const ctx55 = createSandbox({
+    fetch: mockFetch55,
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctx55, p.replace(/^\//, ""))),
+    chrome: {
+      storage: {
+        local: {
+          get: (keys, cb) => cb({ ...(typeof keys === "object" && keys ? keys : {}), ...storage55 }),
+          set: (v, cb) => { storage55 = { ...storage55, ...v }; if (cb) cb(); },
+          remove: (keys) => { (Array.isArray(keys) ? keys : [keys]).forEach((k) => delete storage55[k]); }
+        },
+        onChanged: { addListener: () => {} }
+      },
+      runtime: {
+        id: "test55",
+        getURL: (p) => `chrome-extension://mock/${p}`,
+        getManifest: () => ({ version: "2.0.0" }),
+        reload: () => { reloadCount55++; },
+        onMessage: { addListener: (fn) => { bgMsgHandler = fn; } },
+        onInstalled: { addListener: () => {} }
+      },
+      alarms: {
+        create: () => {},
+        onAlarm: { addListener: () => {} }
+      },
+      tabs: {
+        query: (_q, cb) => cb([{ id: 42, active: true, url: "https://www.youtube.com/watch?v=test" }])
+      },
+      scripting: {
+        insertCSS: async ({ files }) => { if (files?.includes("content/overlay.css")) injectedCssCount++; },
+        executeScript: async ({ files }) => { if (Array.isArray(files)) injectedJsFiles = files; }
+      },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} }
+    }
+  });
+  loadModule(ctx55, "background/background.js");
+
+  await ctx55.VieUpdater.captureBootDiskSignature();
+  assert.strictEqual(await ctx55.VieUpdater.hasLocalDiskChangedSinceBoot(), false, "Chưa đổi file trên ổ cứng thì không báo thay đổi!");
+
+  // Test Atom feed commit detection when REST API returns 403
+  const atomSt = await ctx55.VieUpdater.checkForUpdates({ force: true });
+  assert.strictEqual(atomSt.hasUpdate, true, "Atom feed fallback phải phát hiện được commit mới khi API GitHub 403!");
+  assert.strictEqual(atomSt.remoteShortSha, "fedcba0");
+
+  // Test APPLY_GITHUB_UPDATE_NOW -> pulls via bridge, schedules reload & stores viePendingHotReinject
+  const applyRes = await new Promise((resolve) => {
+    bgMsgHandler({ type: "APPLY_GITHUB_UPDATE_NOW" }, {}, resolve);
+  });
+  assert.strictEqual(applyRes.ok, true);
+  assert.strictEqual(applyRes.reloading, true);
+  assert.strictEqual(applyRes.mode, "bridge-pulled");
+  assert.strictEqual(bridgePullCalled, 1);
+  assert.ok(storage55.viePendingHotReinject, "Phải lưu viePendingHotReinject trước khi reload để tiêm nóng khi khởi động lại!");
+
+  await new Promise((r) => setTimeout(r, 130));
+  assert.strictEqual(reloadCount55, 1, "Phải tự động gọi chrome.runtime.reload() sau khi kéo code mới!");
+
+  // Simulate Service Worker reboot picking up viePendingHotReinject -> hot-reinjects CSS + JS into open YouTube tab!
+  await ctx55.hotReinjectOpenTabs(storage55.viePendingHotReinject);
+  assert.strictEqual(injectedCssCount, 1, "Phải tiêm nóng lại content/overlay.css vào tab YouTube đang mở!");
+  assert.ok(
+    injectedJsFiles.includes("content/dom.js") &&
+      injectedJsFiles.includes("content/player-toolbar.js") &&
+      injectedJsFiles.includes("content/content.js"),
+    "Phải tiêm nóng đầy đủ content scripts vào tab đang mở mà không cần F5!"
+  );
+
+  console.log("   ✅ Đã kiểm tra xong Auto-Sync Bridge, Atom Fallback, Disk Watcher & Tiêm nóng không cần F5!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 55 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 

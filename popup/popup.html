@@ -44,10 +44,19 @@
     </div>
     <div id="updateBannerMeta" class="update-banner-meta"></div>
     <div class="update-banner-actions">
-      <a id="downloadZipUpdateLink" class="update-btn update-btn-primary" href="https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest" target="_blank" rel="noopener noreferrer" title="Không cần Git: Tải file .zip bản mới về giải nén đè lên thư mục cũ">📦 Tải bản ZIP</a>
-      <button type="button" id="copyGitPullBtn" class="update-btn" title="Dành cho người dùng Git">📋 Copy git pull</button>
-      <a id="openGithubUpdateLink" class="update-btn" href="https://github.com/chu0n6-iot/VIE-Translate-by-me-" target="_blank" rel="noopener noreferrer">⬇️ Mở GitHub</a>
-      <button type="button" id="reloadExtBtn" class="update-btn">🔄 Nạp lại</button>
+      <button type="button" id="reloadExtBtn" class="update-btn update-btn-primary" title="Tự động kéo code mới nhất từ GitHub (qua Auto-Sync) và nạp nóng ngay vào mọi tab mà không cần F5">⚡ Tự cập nhật &amp; Nạp lại</button>
+      <button type="button" id="setupAutoBridgeBtn" class="update-btn" title="Chỉ cần bật 1 lần duy nhất để từ nay mọi bản push mới trên GitHub tự tải &amp; tự nạp lại 100% hoàn toàn tự động!">🤖 Bật Auto-Update ngầm</button>
+      <a id="downloadZipUpdateLink" class="update-btn" href="https://github.com/chu0n6-iot/VIE-Translate-by-me-/archive/refs/heads/main.zip" target="_blank" rel="noopener noreferrer" title="Tải gói mã nguồn mới nhất từ nhánh main">📦 Tải ZIP mới</a>
+      <button type="button" id="copyGitPullBtn" class="update-btn" title="Copy lệnh git pull origin main">📋 Copy git pull</button>
+      <a id="openGithubUpdateLink" class="update-btn" href="https://github.com/chu0n6-iot/VIE-Translate-by-me-" target="_blank" rel="noopener noreferrer">⬇️ GitHub</a>
+    </div>
+    <div id="bridgeSetupGuideBox" style="display:none;margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(15,23,42,0.86);border:1px dashed rgba(56,189,248,0.55);font-size:11.3px;line-height:1.45;color:#e2e8f0;">
+      <div style="font-weight:700;color:#7dd3fc;margin-bottom:4px;">🤖 Bật Tự Động Cập Nhật 100% (Chỉ cần làm 1 lần duy nhất):</div>
+      <div>Trình duyệt chặn ghi đè file trực tiếp lên ổ cứng. Hãy mở file <code>tools\enable_auto_update.bat</code> trong thư mục tiện ích <b>HOẶC</b> bấm nút dưới để copy lệnh chạy trong <b>PowerShell (Win + X ➔ Terminal)</b>:</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+        <button type="button" id="copyAutoUpdateCmdBtn" class="update-btn update-btn-primary" style="font-size:11px;">📋 Copy lệnh bật Auto-Update vĩnh viễn (Windows)</button>
+        <button type="button" id="forceHotReloadBtn" class="update-btn" style="font-size:11px;" title="Nếu bạn vừa tự git pull xong, bấm vào đây để nạp nóng ngay vào các tab!">🔄 Đã pull xong ➔ Nạp nóng ngay</button>
+      </div>
     </div>
   </div>
 
@@ -233,9 +242,13 @@
         <input type="checkbox" id="mobileFloatingDock" checked>
         <span><b>Nút Cóc nổi Mobile</b> (thao tác chạm nhanh)</span>
       </label>
-      <label class="checkbox-row" title="Tự động kiểm tra thay đổi mới trên kho GitHub và thông báo khi có bản cập nhật">
+      <label class="checkbox-row" title="Tự động kiểm tra thay đổi mới trên kho GitHub mỗi 2 phút và thông báo khi có bản cập nhật">
         <input type="checkbox" id="autoCheckUpdates" checked>
-        <span><b>Tự báo cập nhật</b> khi GitHub có bản mới</span>
+        <span><b>Tự báo cập nhật</b> khi GitHub có push mới</span>
+      </label>
+      <label class="checkbox-row" title="Khi có push mới trên GitHub (hoặc khi bạn git pull), tự động kéo code &amp; nạp nóng vào mọi tab đang mở mà không cần bấm Reload thủ công">
+        <input type="checkbox" id="autoApplyUpdates" checked>
+        <span><b>Tự động cập nhật &amp; nạp nóng</b> <span id="autoBridgeStatusPill" style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.45);color:#7dd3fc;cursor:pointer;" title="Bấm để copy lệnh bật Cầu nối Auto-Sync chạy ngầm">⚙️ Bật cầu nối</span></span>
       </label>
     </div>
   </div>

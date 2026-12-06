@@ -6,6 +6,9 @@
 (function (root) {
   "use strict";
 
+  const myGen = (root.__vieGen = (Number(root.__vieGen) || 0) + 1);
+  const isCurrentGen = () => root.__vieGen === myGen;
+
   let settings = root.VieStorage ? { ...root.VieStorage.DEFAULT_SETTINGS } : {};
   const localCache = new Map();
   const knownVideos = new WeakSet();
@@ -251,7 +254,11 @@
 
   // Nếu video đã chạy một lúc mà vẫn chưa có phụ đề, gợi ý người dùng tải lại trang
   function startNoSubWatchdog() {
-    setInterval(() => {
+    const wdTimer = setInterval(() => {
+      if (!isCurrentGen()) {
+        clearInterval(wdTimer);
+        return;
+      }
       if (settings.enabled === false) return;
       const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
       if (!video) return;
@@ -260,8 +267,12 @@
       let stale = false;
       try { stale = !chrome.runtime?.id; } catch { stale = true; }
       if (stale) {
-        reloadHintVid = key;
-        showReloadHint(video, "Tiện ích vừa được cập nhật. Tải lại trang để phụ đề chạy lại.");
+        // Đợi 2.5s phòng trường hợp Service Worker đang tự tiêm nóng (hot-reinject) bản mới
+        setTimeout(() => {
+          if (!isCurrentGen() || reloadHintVid === key) return;
+          reloadHintVid = key;
+          showReloadHint(video, "Tiện ích vừa được cập nhật. Tải lại trang để phụ đề chạy lại.");
+        }, 2500);
         return;
       }
       const st = root.VieCaptions?.getVideoState?.(video);
@@ -305,7 +316,7 @@
   }
 
   function maybeShowGithubUpdateToast() {
-    if (settings.enabled === false || settings.autoCheckUpdates === false) return;
+    if (!isCurrentGen() || settings.enabled === false || settings.autoCheckUpdates === false) return;
     const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
     if (!video) return;
     try {
@@ -329,10 +340,18 @@
         const span = document.createElement("span");
         span.textContent = `🐸 VIE-Translate có cập nhật mới trên GitHub (${label})!`;
         const openBtn = document.createElement("button");
-        openBtn.textContent = "Cập nhật";
+        openBtn.textContent = res.bridgeOnline ? "⚡ Tự cập nhật ngay" : "Cập nhật";
         openBtn.onclick = () => {
-          chrome.runtime.sendMessage({ type: "OPEN_KEY_SETUP" }, () => void chrome.runtime.lastError);
-          el.remove();
+          openBtn.disabled = true;
+          openBtn.textContent = "⏳ Đang cập nhật...";
+          chrome.runtime.sendMessage({ type: "APPLY_GITHUB_UPDATE_NOW" }, (applyRes) => {
+            if (chrome.runtime.lastError || applyRes?.reloading) {
+              el.remove();
+              return;
+            }
+            chrome.runtime.sendMessage({ type: "OPEN_KEY_SETUP" }, () => void chrome.runtime.lastError);
+            el.remove();
+          });
         };
         const close = document.createElement("button");
         close.className = "vie-quota-close";
@@ -349,6 +368,7 @@
   }
 
   function onCaptionReceived(video, rawText, immediate = false, nextText = "") {
+    if (!isCurrentGen()) return;
     if (!settings.enabled) {
       root.VieDOM?.hideOverlay(video);
       return;
@@ -754,6 +774,7 @@
   function initHotkeys() {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     window.addEventListener("keydown", (e) => {
+      if (!isCurrentGen()) return;
       if (!e.altKey || e.ctrlKey || e.metaKey || settings.hotkeysEnabled === false) return;
       const tag = (e.target?.tagName || "").toUpperCase();
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
@@ -802,7 +823,7 @@
 
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-      if (!msg?.type) return;
+      if (!isCurrentGen() || !msg?.type) return;
       if (msg.type === "EXPORT_VIDEO_SRT") {
         Promise.resolve(exportBilingualSrt())
           .then(sendResponse)

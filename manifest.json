@@ -12,7 +12,9 @@
     "storage",
     "clipboardRead",
     "contextMenus",
-    "activeTab"
+    "activeTab",
+    "scripting",
+    "alarms"
   ],
   "host_permissions": [
     "<all_urls>",

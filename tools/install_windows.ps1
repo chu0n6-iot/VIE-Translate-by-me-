@@ -1,4 +1,4 @@
-﻿# VIE-Translate — Windows One-Click Installer / Updater (No Git Required)
+# VIE-Translate — Windows One-Click Installer / Updater (No Git Required)
 # Downloads the latest clean package from GitHub Releases (with main.zip fallback)
 # and extracts to %USERPROFILE%\VIE-Translate-by-me- so your Extension ID & settings stay intact on update.
 
@@ -22,16 +22,16 @@ $MainZipUrl = "https://github.com/$Repo/archive/refs/heads/main.zip"
 
 $downloaded = $false
 try {
-  Write-Host "[1/3] Dang tai ban dong goi sach tu GitHub Releases..." -ForegroundColor Cyan
-  Invoke-WebRequest -Uri $ReleaseUrl -OutFile $TempZip -UseBasicParsing -TimeoutSec 30
+  Write-Host "[1/3] Dang tai ma nguon moi nhat tu nhanh main (GitHub)..." -ForegroundColor Cyan
+  Invoke-WebRequest -Uri $MainZipUrl -OutFile $TempZip -UseBasicParsing -TimeoutSec 45
   $downloaded = $true
 } catch {
-  Write-Host "      Khong thay file release-latest.zip, chuyen sang tai nhanh main.zip..." -ForegroundColor DarkYellow
+  Write-Host "      Khong tai duoc main.zip, chuyen sang ban dong goi VIE-Translate-latest.zip..." -ForegroundColor DarkYellow
 }
 
 if (-not $downloaded) {
-  Write-Host "[1/3] Dang tai ma nguon ZIP tu nhanh main..." -ForegroundColor Cyan
-  Invoke-WebRequest -Uri $MainZipUrl -OutFile $TempZip -UseBasicParsing -TimeoutSec 45
+  Write-Host "[1/3] Dang tai ban dong goi tu GitHub Releases..." -ForegroundColor Cyan
+  Invoke-WebRequest -Uri $ReleaseUrl -OutFile $TempZip -UseBasicParsing -TimeoutSec 30
 }
 
 Write-Host "[2/3] Dang giai nen vao: $TargetDir" -ForegroundColor Cyan
@@ -61,14 +61,22 @@ foreach ($obsolete in @("popup\enhanced.html", "popup\language-options.js")) {
 Remove-Item -Path $TempZip -Force -ErrorAction SilentlyContinue
 Remove-Item -Path $TempExtract -Recurse -Force -ErrorAction SilentlyContinue
 
+# Tu dong bat dich vu Auto-Update ngam de moi push moi tren GitHub tu tai & tu nap nong!
+$AutoUpdatePs1 = Join-Path $TargetDir "tools\auto_update_windows.ps1"
+if (Test-Path $AutoUpdatePs1) {
+  try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $AutoUpdatePs1 -TargetDir $TargetDir
+  } catch {}
+}
+
 try { Set-Clipboard -Value $TargetDir } catch {}
 
-Write-Host "[3/3] Hoan tat! Thu muc Extension da san sang:" -ForegroundColor Green
+Write-Host "[3/3] Hoan tat! Thu muc Extension da san sang (kem Auto-Update chay ngam):" -ForegroundColor Green
 Write-Host "      $TargetDir (Da copy duong dan vao Clipboard)" -ForegroundColor White
 Write-Host ""
-Write-Host "Buoc tiep theo trong trinh duyet (Chrome / Edge / Brave / Coc Coc):" -ForegroundColor Yellow
-Write-Host "  1. Mo trinh duyet va truy cap: chrome://extensions  (hoac edge://extensions)"
+Write-Host "Buoc tiep theo trong trinh duyet (Chrome / Edge / Brave / Opera GX / Coc Coc):" -ForegroundColor Yellow
+Write-Host "  1. Mo trinh duyet va truy cap: chrome://extensions  (hoac opera://extensions)"
 Write-Host "  2. Bat cong tac 'Developer mode' (Che do nha phat trien)"
 Write-Host "  3. Neu cai lan dau: bam 'Load unpacked' -> Dan duong dan trong Clipboard -> Select Folder"
-Write-Host "  4. Neu dang cap nhat: chi can bam bieu tuong Reload (↻) tren the VIE-Translate!"
+Write-Host "  4. Tu nay moi push moi tren GitHub se TU DONG keo ve & TU DONG nap nong ma khong can bam Reload!"
 Write-Host ""

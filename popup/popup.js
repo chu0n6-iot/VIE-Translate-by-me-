@@ -51,6 +51,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   const selectionTranslateInput = document.getElementById("selectionTranslate");
   const hotkeysEnabledInput = document.getElementById("hotkeysEnabled");
   const autoCheckUpdatesInput = document.getElementById("autoCheckUpdates");
+  const autoApplyUpdatesInput = document.getElementById("autoApplyUpdates");
+  const autoBridgeStatusPill = document.getElementById("autoBridgeStatusPill");
   const mobileFloatingDockInput = document.getElementById("mobileFloatingDock");
   const quickWebTranslateBtn = document.getElementById("quickWebTranslateBtn");
   const quickChatTranslateBtn = document.getElementById("quickChatTranslateBtn");
@@ -72,6 +74,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   const copyGitPullBtn = document.getElementById("copyGitPullBtn");
   const openGithubUpdateLink = document.getElementById("openGithubUpdateLink");
   const reloadExtBtn = document.getElementById("reloadExtBtn");
+  const setupAutoBridgeBtn = document.getElementById("setupAutoBridgeBtn");
+  const bridgeSetupGuideBox = document.getElementById("bridgeSetupGuideBox");
+  const copyAutoUpdateCmdBtn = document.getElementById("copyAutoUpdateCmdBtn");
+  const forceHotReloadBtn = document.getElementById("forceHotReloadBtn");
   const connectedKeyBar = document.getElementById("connectedKeyBar");
   const connectedKeyText = document.getElementById("connectedKeyText");
   const changeKeyBtn = document.getElementById("changeKeyBtn");
@@ -568,6 +574,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     selectionTranslate: true,
     hotkeysEnabled: true,
     autoCheckUpdates: true,
+    autoApplyUpdates: true,
     mobileFloatingDock: true,
     savedVocab: [],
     toadStats: { xp: 0, streakDays: 0, lastStudyDate: "" },
@@ -618,6 +625,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (selectionTranslateInput) selectionTranslateInput.checked = stored.selectionTranslate !== false;
   if (hotkeysEnabledInput) hotkeysEnabledInput.checked = stored.hotkeysEnabled !== false;
   if (autoCheckUpdatesInput) autoCheckUpdatesInput.checked = stored.autoCheckUpdates !== false;
+  if (autoApplyUpdatesInput) autoApplyUpdatesInput.checked = stored.autoApplyUpdates !== false;
   if (mobileFloatingDockInput) mobileFloatingDockInput.checked = stored.mobileFloatingDock !== false;
   renderToadStats(stored.toadStats);
   if (autoPersonaInput) autoPersonaInput.checked = stored.autoPersona !== false;
@@ -823,8 +831,68 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
+  const AUTO_UPDATE_POWERSHELL_CMD =
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/auto_update_windows.ps1 | iex"';
+
+  function updateBridgeStatusUI(bridgeOnline) {
+    if (autoBridgeStatusPill) {
+      if (bridgeOnline) {
+        autoBridgeStatusPill.textContent = "🟢 Auto-Sync đang chạy";
+        autoBridgeStatusPill.style.background = "rgba(16, 185, 129, 0.2)";
+        autoBridgeStatusPill.style.borderColor = "rgba(52, 211, 153, 0.55)";
+        autoBridgeStatusPill.style.color = "#6ee7b7";
+        autoBridgeStatusPill.title = "Cầu nối tự động kéo GitHub đang chạy ngầm trên máy (127.0.0.1:18765)";
+      } else {
+        autoBridgeStatusPill.textContent = "⚡ Bật Auto-Sync (1 lần)";
+        autoBridgeStatusPill.style.background = "rgba(56, 189, 248, 0.16)";
+        autoBridgeStatusPill.style.borderColor = "rgba(56, 189, 248, 0.45)";
+        autoBridgeStatusPill.style.color = "#7dd3fc";
+        autoBridgeStatusPill.title = "Bấm để copy lệnh bật Tự động cập nhật ngầm vĩnh viễn trên máy";
+      }
+    }
+    if (setupAutoBridgeBtn) {
+      setupAutoBridgeBtn.style.display = bridgeOnline ? "none" : "inline-flex";
+    }
+  }
+
+  async function copyAutoUpdateSetupCommand() {
+    try {
+      await navigator.clipboard.writeText(AUTO_UPDATE_POWERSHELL_CMD);
+    } catch {}
+    if (bridgeSetupGuideBox) bridgeSetupGuideBox.style.display = "block";
+    triggerToadHop();
+    triggerMicroToast("📋 Đã copy lệnh bật Auto-Update!");
+    showStatus(
+      "✓ Đã copy lệnh! Mở PowerShell (Win + X ➔ Terminal), dán (Ctrl+V) và nhấn Enter 1 lần duy nhất — từ nay mọi push mới trên GitHub sẽ tự tải & tự nạp lại 100%!",
+      "ok"
+    );
+  }
+
+  autoBridgeStatusPill?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    copyAutoUpdateSetupCommand();
+  });
+
+  setupAutoBridgeBtn?.addEventListener("click", () => {
+    if (bridgeSetupGuideBox) {
+      bridgeSetupGuideBox.style.display = bridgeSetupGuideBox.style.display === "none" ? "block" : "none";
+    }
+    copyAutoUpdateSetupCommand();
+  });
+
+  copyAutoUpdateCmdBtn?.addEventListener("click", copyAutoUpdateSetupCommand);
+
+  forceHotReloadBtn?.addEventListener("click", () => {
+    triggerMicroToast("🔄 Đang nạp nóng vào mọi tab...");
+    chrome.runtime.sendMessage({ type: "APPLY_GITHUB_UPDATE_NOW", forceReloadAnyway: true }, () => void chrome.runtime.lastError);
+  });
+
   let currentUpdateId = "";
   function renderUpdateBanner(st) {
+    if (st && "bridgeOnline" in st) {
+      updateBridgeStatusUI(Boolean(st.bridgeOnline));
+    }
     if (!updateBanner) return;
     const autoOn = !autoCheckUpdatesInput || autoCheckUpdatesInput.checked;
     const shouldShow = Boolean(
@@ -839,7 +907,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     currentUpdateId = st.updateId || "";
-    const verChanged = st.remoteVersion && st.remoteVersion !== (st.localVersion || localManifestVersion);
+    const verChanged = Boolean(st.remoteVersion && st.remoteVersion !== (st.localVersion || localManifestVersion));
     if (updateBannerTitle) {
       updateBannerTitle.textContent = verChanged
         ? `🚀 Có bản mới v${st.remoteVersion}!`
@@ -848,14 +916,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (updateBannerMeta) {
       const msgPart = st.commitMessage ? `${st.commitMessage}` : "Phát hiện thay đổi mới trên nhánh main";
       const fileCount = Array.isArray(st.changedFiles) ? st.changedFiles.length : 0;
-      const hint = fileCount > 0
-        ? ` (${fileCount} file mới — bấm "Tải bản ZIP" giải nén đè hoặc git pull rồi bấm Nạp lại)`
-        : " (Tải bản ZIP mới giải nén đè hoặc git pull rồi bấm Nạp lại)";
+      const hint = st.bridgeOnline
+        ? ` (${fileCount || 1} file mới — bấm "⚡ Tự cập nhật & Nạp lại" để tự kéo về & áp dụng ngay không cần F5)`
+        : fileCount > 0
+        ? ` (${fileCount} file mới — bật Auto-Update ngầm 1 lần hoặc git pull rồi bấm Tự cập nhật & Nạp lại)`
+        : " (Bật Auto-Update ngầm 1 lần hoặc git pull rồi bấm Tự cập nhật & Nạp lại)";
       updateBannerMeta.textContent = `${msgPart}${hint}`;
     }
     if (downloadZipUpdateLink) {
-      downloadZipUpdateLink.href = st.remoteVersion
-        ? `https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest`
+      downloadZipUpdateLink.href = verChanged
+        ? "https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest"
         : "https://github.com/chu0n6-iot/VIE-Translate-by-me-/archive/refs/heads/main.zip";
     }
     if (openGithubUpdateLink) {
@@ -882,16 +952,23 @@ document.addEventListener("DOMContentLoaded", async () => {
           showStatus("⚠ Không kiểm tra được GitHub lúc này.", "err");
           return;
         }
+        updateBridgeStatusUI(Boolean(res.bridgeOnline));
+        if (res.autoReloading) {
+          triggerToadHop();
+          triggerMicroToast("⚡ Đang tự động cập nhật & nạp nóng!");
+          showStatus(`⚡ Đã tự động kéo bản mới (#${String(res.appliedSha || "").slice(0, 7)}) & đang nạp nóng vào mọi tab!`, "ok");
+          return;
+        }
         if (res.hasUpdate) {
           res._manualCheck = true;
           renderUpdateBanner(res);
           triggerToadHop();
           setToadSay("Ộp! Có bản mới trên GitHub rồi nè! 🐸🚀");
-          showStatus("🚀 Đã phát hiện thay đổi mới trên GitHub!", "ok");
+          showStatus("🚀 Đã phát hiện push mới trên GitHub!", "ok");
         } else {
           renderUpdateBanner(res);
           triggerMicroToast("✅ Đang ở bản mới nhất!");
-          showStatus("✓ Bạn đang dùng phiên bản mới nhất trên GitHub!", "ok");
+          showStatus("✓ Bạn đang dùng bản mới nhất khớp 100% với GitHub!", "ok");
         }
       });
     });
@@ -908,8 +985,27 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if (reloadExtBtn) {
     reloadExtBtn.addEventListener("click", () => {
-      triggerMicroToast("🔄 Đang nạp lại tiện ích...");
-      chrome.runtime.sendMessage({ type: "RELOAD_EXTENSION" }, () => void chrome.runtime.lastError);
+      reloadExtBtn.disabled = true;
+      const prevLabel = reloadExtBtn.textContent;
+      reloadExtBtn.textContent = "⏳ Đang đồng bộ...";
+      showStatus("⚡ Đang đồng bộ mã nguồn mới & tiêm nóng vào các tab...", "wait");
+      chrome.runtime.sendMessage({ type: "APPLY_GITHUB_UPDATE_NOW" }, (res) => {
+        reloadExtBtn.disabled = false;
+        reloadExtBtn.textContent = prevLabel;
+        if (chrome.runtime.lastError || res?.reloading) {
+          triggerMicroToast("⚡ Đã cập nhật & nạp nóng!");
+          return;
+        }
+        if (res?.needsBridgeSetup) {
+          if (bridgeSetupGuideBox) bridgeSetupGuideBox.style.display = "block";
+          showStatus(
+            "⚠ Thư mục trên ổ cứng chưa có file mới! Hãy bật 'Auto-Update ngầm' (chỉ 1 lần bên trên) hoặc chạy git pull để tự động nạp nhé.",
+            "err"
+          );
+          return;
+        }
+        showStatus(`⚠ ${res?.error || "Không thể tự động nạp lúc này."}`, "err");
+      });
     });
   }
 
@@ -1070,6 +1166,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       selectionTranslate: selectionTranslateInput ? selectionTranslateInput.checked : true,
       hotkeysEnabled: hotkeysEnabledInput ? hotkeysEnabledInput.checked : true,
       autoCheckUpdates: autoCheckUpdatesInput ? autoCheckUpdatesInput.checked : true,
+      autoApplyUpdates: autoApplyUpdatesInput ? autoApplyUpdatesInput.checked : true,
       mobileFloatingDock: mobileFloatingDockInput ? mobileFloatingDockInput.checked : true,
       autoPersona: autoPersonaInput ? autoPersonaInput.checked : true,
       smartMergeCaptions: smartMergeCaptionsInput ? smartMergeCaptionsInput.checked : true,
@@ -1105,6 +1202,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     [selectionTranslateInput, "Dịch khi bôi đen"],
     [hotkeysEnabledInput, "Phím tắt nhanh"],
     [autoCheckUpdatesInput, "Tự báo cập nhật"],
+    [autoApplyUpdatesInput, "Tự động cập nhật & nạp nóng"],
     [mobileFloatingDockInput, "Nút nổi Cóc Mobile"],
     [autoPersonaInput, "Nhận diện Persona"],
     [smartMergeCaptionsInput, "Ghép câu thông minh"],
@@ -2398,7 +2496,9 @@ document.addEventListener("DOMContentLoaded", async () => {
           softenProfanity: all.softenProfanity,
           hoverPauseDict: all.hoverPauseDict,
           selectionTranslate: all.selectionTranslate,
-          hotkeysEnabled: all.hotkeysEnabled
+          hotkeysEnabled: all.hotkeysEnabled,
+          autoCheckUpdates: all.autoCheckUpdates,
+          autoApplyUpdates: all.autoApplyUpdates
         },
         customGlossary: Array.isArray(all.customGlossary) ? all.customGlossary : [],
         savedVocab: Array.isArray(all.savedVocab) ? all.savedVocab : []
@@ -2428,6 +2528,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       if ("selectionTranslate" in s && selectionTranslateInput) selectionTranslateInput.checked = s.selectionTranslate !== false;
       if ("hotkeysEnabled" in s && hotkeysEnabledInput) hotkeysEnabledInput.checked = s.hotkeysEnabled !== false;
       if ("autoCheckUpdates" in s && autoCheckUpdatesInput) autoCheckUpdatesInput.checked = s.autoCheckUpdates !== false;
+      if ("autoApplyUpdates" in s && autoApplyUpdatesInput) autoApplyUpdatesInput.checked = s.autoApplyUpdates !== false;
       if ("mobileFloatingDock" in s && mobileFloatingDockInput) mobileFloatingDockInput.checked = s.mobileFloatingDock !== false;
       if ("toadStats" in s) renderToadStats(s.toadStats);
       if ("autoPersona" in s && autoPersonaInput) autoPersonaInput.checked = s.autoPersona !== false;

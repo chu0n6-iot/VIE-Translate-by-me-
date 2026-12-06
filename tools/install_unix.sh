@@ -14,10 +14,10 @@ echo "===================================================="
 RELEASE_URL="https://github.com/${REPO}/releases/latest/download/VIE-Translate-latest.zip"
 MAIN_URL="https://github.com/${REPO}/archive/refs/heads/main.zip"
 
-echo "[1/3] Downloading VIE-Translate package..."
-if ! curl -fsSL "$RELEASE_URL" -o "$TMP_ZIP"; then
-  echo "      Falling back to main.zip..."
-  curl -fsSL "$MAIN_URL" -o "$TMP_ZIP"
+echo "[1/3] Downloading latest VIE-Translate from main branch..."
+if ! curl -fsSL "$MAIN_URL" -o "$TMP_ZIP"; then
+  echo "      Falling back to release package..."
+  curl -fsSL "$RELEASE_URL" -o "$TMP_ZIP"
 fi
 
 echo "[2/3] Extracting into ${TARGET_DIR}..."
@@ -38,10 +38,15 @@ cp -R "${SRC_ROOT}/." "$TARGET_DIR/"
 
 rm -rf "$TMP_ZIP" "$TMP_EXTRACT"
 
+if command -v python3 >/dev/null 2>&1 && [ -f "${TARGET_DIR}/tools/auto_updater.py" ]; then
+  nohup python3 "${TARGET_DIR}/tools/auto_updater.py" --dir "$TARGET_DIR" >/dev/null 2>&1 &
+  echo "[✓] Started background GitHub Auto-Sync Bridge on 127.0.0.1:18765"
+fi
+
 echo "[3/3] Done! Extension folder: ${TARGET_DIR}"
 echo ""
-echo "Next steps in Chrome / Edge / Brave / Chromium:"
-echo "  1. Open chrome://extensions (or edge://extensions)"
+echo "Next steps in Chrome / Edge / Brave / Opera / Chromium:"
+echo "  1. Open chrome://extensions (or opera://extensions)"
 echo "  2. Enable 'Developer mode'"
 echo "  3. First install: click 'Load unpacked' -> choose ${TARGET_DIR}"
-echo "  4. Updating: click the Reload icon on the VIE-Translate card!"
+echo "  4. Future GitHub pushes will auto-sync & hot-reload automatically!"

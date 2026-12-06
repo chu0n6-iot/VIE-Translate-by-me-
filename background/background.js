@@ -1895,16 +1895,117 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
   }
 
   if (msg.type === "GET_UPDATE_STATUS") {
-    self.VieUpdater.getStatus()
-      .then((st) => sendResponse({ ok: true, ...st }))
+    Promise.all([
+      self.VieUpdater.getStatus(),
+      self.VieUpdater.probeLocalBridge().catch(() => ({ ok: false, online: false }))
+    ])
+      .then(([st, bridge]) => sendResponse({ ok: true, ...st, bridgeOnline: Boolean(bridge?.online), bridgeInfo: bridge }))
       .catch((e) => sendResponse({ ok: false, error: e.message }));
     return true;
   }
 
+  if (msg.type === "GET_BRIDGE_STATUS") {
+    self.VieUpdater.probeLocalBridge()
+      .then((bridge) => sendResponse({ ok: true, bridgeOnline: Boolean(bridge?.online), ...bridge }))
+      .catch((e) => sendResponse({ ok: false, bridgeOnline: false, error: e.message }));
+    return true;
+  }
+
   if (msg.type === "CHECK_GITHUB_UPDATE") {
-    self.VieUpdater.checkForUpdates({ force: true, verifyLocalSync: true })
-      .then((st) => sendResponse({ ok: true, ...st }))
+    Promise.all([
+      self.VieUpdater.checkForUpdates({ force: true, verifyLocalSync: true }),
+      self.VieUpdater.probeLocalBridge().catch(() => ({ ok: false, online: false }))
+    ])
+      .then(async ([st, bridge]) => {
+        const bridgeOnline = Boolean(bridge?.online);
+        const settings = await self.VieStorage.getSettings();
+        if (st.hasUpdate && bridgeOnline && settings.autoApplyUpdates !== false && msg.autoApply !== false) {
+          const pulled = await self.VieUpdater.pullViaLocalBridge();
+          if (pulled?.ok) {
+            await self.VieUpdater.markSyncedCommit(pulled.newSha || st.remoteCommitSha);
+            sendResponse({
+              ok: true,
+              ...st,
+              hasUpdate: false,
+              bridgeOnline: true,
+              autoReloading: true,
+              appliedSha: pulled.newSha || st.remoteCommitSha
+            });
+            scheduleSeamlessReload({
+              reason: "github_auto_pull",
+              sha: pulled.newSha || st.remoteCommitSha || "",
+              commitMessage: pulled.commitMessage || st.commitMessage || ""
+            });
+            return;
+          }
+        }
+        sendResponse({ ok: true, ...st, bridgeOnline });
+      })
       .catch((e) => sendResponse({ ok: false, error: e.message }));
+    return true;
+  }
+
+  if (msg.type === "APPLY_GITHUB_UPDATE_NOW") {
+    (async () => {
+      try {
+        // 1. Kiểm tra xem file trên ổ cứng đã được git pull / cập nhật sẵn chưa
+        const diskChanged = await self.VieUpdater.hasLocalDiskChangedSinceBoot();
+        if (diskChanged) {
+          const curSt = await self.VieUpdater.getStatus();
+          sendResponse({ ok: true, reloading: true, mode: "disk-changed" });
+          scheduleSeamlessReload({
+            reason: "manual_disk_changed",
+            sha: curSt?.remoteCommitSha || "",
+            commitMessage: curSt?.commitMessage || "",
+            preferActiveTab: true
+          });
+          return;
+        }
+
+        // 2. Gọi cầu nối Local Auto-Updater (127.0.0.1:18765) để tự kéo code mới từ GitHub
+        const pulled = await self.VieUpdater.pullViaLocalBridge();
+        if (pulled?.ok) {
+          await self.VieUpdater.markSyncedCommit(pulled.newSha || "");
+          sendResponse({
+            ok: true,
+            reloading: true,
+            mode: "bridge-pulled",
+            sha: pulled.newSha || ""
+          });
+          scheduleSeamlessReload({
+            reason: "bridge_manual_pull",
+            sha: pulled.newSha || "",
+            commitMessage: pulled.commitMessage || "",
+            preferActiveTab: true
+          });
+          return;
+        }
+
+        // 3. Kiểm tra lại trạng thái đồng bộ thực tế trên ổ cứng so với GitHub
+        const st = await self.VieUpdater.checkForUpdates({ force: true, verifyLocalSync: true });
+        if (!st.hasUpdate || msg.forceReloadAnyway) {
+          sendResponse({ ok: true, reloading: true, mode: st.hasUpdate ? "forced-reload" : "already-synced" });
+          scheduleSeamlessReload({
+            reason: "manual_reload",
+            sha: st.remoteCommitSha || "",
+            commitMessage: st.commitMessage || "",
+            preferActiveTab: true
+          });
+          return;
+        }
+
+        // 4. Ổ cứng vẫn đang giữ file cũ và chưa bật cầu nối tự động kéo GitHub
+        sendResponse({
+          ok: false,
+          needsBridgeSetup: true,
+          bridgeOnline: Boolean(pulled?.online),
+          bridgeError: pulled?.error || "",
+          ...st
+        });
+      } catch (err) {
+        sendResponse({ ok: false, error: err?.message || "Lỗi cập nhật." });
+      }
+    })();
     return true;
   }
 
@@ -1924,32 +2025,211 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
 
   if (msg.type === "RELOAD_EXTENSION") {
     sendResponse({ ok: true });
-    setTimeout(() => {
-      try { chrome.runtime.reload(); } catch {}
-    }, 80);
+    scheduleSeamlessReload({ reason: "direct_reload", preferActiveTab: true });
     return true;
   }
 });
 
-// Tự động kiểm tra cập nhật GitHub khi Service Worker khởi động & khi cài đặt / nạp lại extension
+const HOT_REINJECT_CONTENT_FILES = [
+  "utils/storage.js",
+  "content/dom.js",
+  "content/player-toolbar.js",
+  "content/selection.js",
+  "content/captions.js",
+  "content/manga.js",
+  "content/webpage.js",
+  "content/chat-translate.js",
+  "content/content.js"
+];
+
+let reloadScheduled = false;
+function scheduleSeamlessReload(meta = {}) {
+  if (reloadScheduled) return;
+  reloadScheduled = true;
+  const payload = {
+    at: Date.now(),
+    reason: meta.reason || "update",
+    sha: meta.sha || "",
+    commitMessage: meta.commitMessage || "",
+    preferActiveTab: Boolean(meta.preferActiveTab)
+  };
+  try {
+    chrome.storage.local.set({ viePendingHotReinject: payload }, () => {
+      setTimeout(() => {
+        try { chrome.runtime.reload(); } catch { reloadScheduled = false; }
+      }, 90);
+    });
+  } catch {
+    setTimeout(() => {
+      try { chrome.runtime.reload(); } catch { reloadScheduled = false; }
+    }, 90);
+  }
+}
+
+async function hotReinjectOpenTabs(noticeMeta = null) {
+  if (typeof chrome === "undefined" || !chrome.scripting || !chrome.tabs?.query) return;
+  try {
+    const tabs = await new Promise((resolve) => {
+      chrome.tabs.query({}, (list) => resolve(Array.isArray(list) ? list : []));
+    });
+    const eligibleTabs = tabs.filter((t) => {
+      const u = String(t?.url || "");
+      return t?.id && (u.startsWith("http://") || u.startsWith("https://"));
+    });
+    // Ưu tiên nạp nóng cho tab đang mở trước, sau đó đến các tab nền
+    eligibleTabs.sort((a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)));
+
+    const shortSha = noticeMeta?.sha ? `#${String(noticeMeta.sha).slice(0, 7)}` : "";
+    const toastMsg = shortSha
+      ? `🐸 VIE-Translate đã tự cập nhật bản mới (${shortSha}) — Áp dụng ngay!`
+      : "🐸 VIE-Translate đã tự nạp lại bản mới — Áp dụng ngay!";
+
+    for (const tab of eligibleTabs.slice(0, 18)) {
+      const showBanner = Boolean(tab.active && noticeMeta);
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: (bannerText, shouldShowToast) => {
+            try {
+              window.__vieGen = (window.__vieGen || 0) + 1;
+              document
+                .querySelectorAll(
+                  ".vie-overlay, .vie-player-panel, .vie-ctrl-yt, .vie-ctrl-native, .vie-ctrl-dock, .vie-toad-audio-btn, .vie-quick-sub-toggle, #vie-mobile-dock, #vie-selection-bubble, .vie-reload-hint, .vie-update-toast"
+                )
+                .forEach((el) => el.remove());
+              document.querySelectorAll("video").forEach((v) => {
+                try {
+                  delete v._vieOverlay;
+                  delete v._viePausedStateBound;
+                  delete v._vieLoopTimeUpdateBound;
+                } catch {}
+              });
+              if (shouldShowToast && document.body) {
+                const oldToast = document.getElementById("vie-hot-reload-toast");
+                if (oldToast) oldToast.remove();
+                const t = document.createElement("div");
+                t.id = "vie-hot-reload-toast";
+                t.textContent = bannerText;
+                t.style.cssText =
+                  "position:fixed;bottom:22px;right:22px;z-index:2147483647;padding:10px 16px;border-radius:999px;background:linear-gradient(135deg,rgba(15,23,42,0.96),rgba(6,78,59,0.95));border:1.5px solid rgba(52,211,153,0.8);color:#ecfdf5;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,0.45);pointer-events:none;transition:opacity 0.3s ease;";
+                document.body.appendChild(t);
+                setTimeout(() => {
+                  t.style.opacity = "0";
+                  setTimeout(() => t.remove(), 350);
+                }, 4200);
+              }
+            } catch {}
+          },
+          args: [toastMsg, showBanner]
+        });
+        await chrome.scripting.insertCSS({
+          target: { tabId: tab.id },
+          files: ["content/overlay.css"]
+        });
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: HOT_REINJECT_CONTENT_FILES
+        });
+      } catch {
+        // Tab bảo mật của trình duyệt (Chrome Web Store, PDF...) bỏ qua an toàn
+      }
+    }
+  } catch {}
+}
+
+let autoUpdateCycleRunning = false;
+async function runAutoUpdateCycle({ forceGithub = false } = {}) {
+  if (autoUpdateCycleRunning || reloadScheduled) return;
+  autoUpdateCycleRunning = true;
+  try {
+    const settings = self.VieStorage?.getSettings
+      ? await self.VieStorage.getSettings()
+      : { autoCheckUpdates: true, autoApplyUpdates: true };
+
+    // 1. Nếu file trên ổ cứng đã thay đổi (do auto_updater hoặc git pull thủ công), tự động nạp lại & tiêm nóng luôn!
+    if (settings.autoApplyUpdates !== false) {
+      const diskChanged = await self.VieUpdater?.hasLocalDiskChangedSinceBoot?.();
+      if (diskChanged) {
+        const st = await self.VieUpdater?.checkForUpdates?.({ force: false, verifyLocalSync: true }).catch(() => null);
+        scheduleSeamlessReload({
+          reason: "disk_watcher_auto",
+          sha: st?.remoteCommitSha || "",
+          commitMessage: st?.commitMessage || ""
+        });
+        return;
+      }
+    }
+
+    if (settings.autoCheckUpdates === false && !forceGithub) return;
+
+    // 2. Kiểm tra commit mới trên GitHub; nếu có và cầu nối Local Auto-Updater đang bật -> tự pull & tự nạp lại!
+    const st = await self.VieUpdater?.checkForUpdates?.({ force: forceGithub, verifyLocalSync: forceGithub });
+    if (st?.hasUpdate && settings.autoApplyUpdates !== false) {
+      const pulled = await self.VieUpdater?.pullViaLocalBridge?.();
+      if (pulled?.ok) {
+        await self.VieUpdater?.markSyncedCommit?.(pulled.newSha || st.remoteCommitSha);
+        scheduleSeamlessReload({
+          reason: "github_push_auto",
+          sha: pulled.newSha || st.remoteCommitSha || "",
+          commitMessage: pulled.commitMessage || st.commitMessage || ""
+        });
+      }
+    }
+  } catch {} finally {
+    autoUpdateCycleRunning = false;
+  }
+}
+
+// Khởi tạo chữ ký ổ cứng, khôi phục nạp nóng tab sau khi reload, và đặt lịch kiểm tra GitHub 2 phút/lần
 if (typeof chrome !== "undefined" && chrome.runtime?.id) {
-  setTimeout(() => self.VieUpdater?.maybeAutoCheck?.(), 3500);
+  self.VieUpdater?.captureBootDiskSignature?.().catch(() => {});
+
+  if (chrome.storage?.local) {
+    chrome.storage.local.get({ viePendingHotReinject: null }, (res) => {
+      const pending = res?.viePendingHotReinject;
+      if (pending && Date.now() - (pending.at || 0) < 60000) {
+        chrome.storage.local.remove(["viePendingHotReinject"]);
+        hotReinjectOpenTabs(pending).catch(() => {});
+        self.VieUpdater?.checkForUpdates?.({ force: true, verifyLocalSync: true })?.catch(() => {});
+      }
+    });
+  }
+
+  if (chrome.alarms?.create && chrome.alarms?.onAlarm) {
+    try {
+      chrome.alarms.create("vie_github_auto_update", { delayInMinutes: 1, periodInMinutes: 2 });
+      chrome.alarms.create("vie_disk_sync_watch", { delayInMinutes: 0.5, periodInMinutes: 0.5 });
+      chrome.alarms.onAlarm.addListener((alarm) => {
+        if (alarm?.name === "vie_github_auto_update") {
+          runAutoUpdateCycle({ forceGithub: false });
+        } else if (alarm?.name === "vie_disk_sync_watch") {
+          self.VieUpdater?.hasLocalDiskChangedSinceBoot?.()
+            .then((changed) => {
+              if (changed) runAutoUpdateCycle({ forceGithub: false });
+            })
+            .catch(() => {});
+        }
+      });
+    } catch {}
+  }
+
+  setTimeout(() => runAutoUpdateCycle({ forceGithub: false }), 2500);
 }
 
 self.VieStorage?.onChanged?.((changes) => {
-  if ("autoCheckUpdates" in changes) {
-    if (changes.autoCheckUpdates.newValue === false) {
+  if ("autoCheckUpdates" in changes || "autoApplyUpdates" in changes) {
+    if (changes.autoCheckUpdates?.newValue === false) {
       self.VieUpdater?.getStatus?.()
         .then((st) => self.VieUpdater.syncActionBadge(st, false))
         .catch(() => {});
     } else {
-      self.VieUpdater?.maybeAutoCheck?.();
+      runAutoUpdateCycle({ forceGithub: false });
     }
   }
 });
 
 // Context Menu (Right click to translate selected text or whole webpage)
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   chrome.contextMenus.create({
     id: "vie_translate_selection",
     title: "🐸 Dịch với VIE-Translate Toad",
@@ -1971,6 +2251,14 @@ chrome.runtime.onInstalled.addListener(() => {
     contexts: ["page", "image"]
   });
   self.VieUpdater?.checkForUpdates?.({ force: true, verifyLocalSync: true })?.catch(() => {});
+  // Ngay cả khi người dùng bấm nút Reload (↻) trong chrome://extensions hoặc opera://extensions, tự động tiêm lại script mới vào các tab đang mở!
+  if (details?.reason === "update" && chrome.storage?.local) {
+    chrome.storage.local.get({ viePendingHotReinject: null }, (res) => {
+      if (!res?.viePendingHotReinject) {
+        hotReinjectOpenTabs({ reason: "browser_extensions_reload" }).catch(() => {});
+      }
+    });
+  }
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {

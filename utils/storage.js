@@ -142,6 +142,7 @@
     webpageBilingualMode: true,
     mobileFloatingDock: true,
     autoCheckUpdates: true,
+    autoApplyUpdates: true,
     savedVocab: [],
     learningLang: "all",
     toadStats: { xp: 0, streakDays: 0, lastStudyDate: "" }
