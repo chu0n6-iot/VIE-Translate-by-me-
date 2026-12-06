@@ -924,9 +924,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       updateBannerMeta.textContent = `${msgPart}${hint}`;
     }
     if (downloadZipUpdateLink) {
-      downloadZipUpdateLink.href = verChanged
-        ? "https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest"
-        : "https://github.com/chu0n6-iot/VIE-Translate-by-me-/archive/refs/heads/main.zip";
+      downloadZipUpdateLink.href =
+        "https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest/download/VIE-Translate-latest.zip";
     }
     if (openGithubUpdateLink) {
       openGithubUpdateLink.href = st.commitUrl || st.repoUrl || "https://github.com/chu0n6-iot/VIE-Translate-by-me-";

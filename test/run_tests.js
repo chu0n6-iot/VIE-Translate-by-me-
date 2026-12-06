@@ -2594,9 +2594,17 @@ console.log("4️⃣0️⃣ Kiểm tra tùy chọn tải/cài không cần Git, 
     assert.ok(fs.existsSync(path.join(ROOT_DIR, relPath)), `Thiếu file cài đặt không cần Git: ${relPath}`);
   }
   const winPs1 = fs.readFileSync(path.join(ROOT_DIR, "tools/install_windows.ps1"), "utf8");
+  const buildZipPs1 = fs.readFileSync(path.join(ROOT_DIR, "tools/build_zip.ps1"), "utf8");
   assert.ok(winPs1.includes("VIE-Translate-latest.zip") && winPs1.includes("archive/refs/heads/main.zip"));
+  assert.ok(buildZipPs1.includes('"tools"'), "build_zip.ps1 phải đóng gói kèm thư mục tools/ cho người dùng mới!");
 
-  assert.ok(workflow.includes("workflow_dispatch") && workflow.includes("VIE-Translate-latest.zip"), "Release workflow phải hỗ trợ workflow_dispatch và gắn VIE-Translate-latest.zip!");
+  assert.ok(
+    workflow.includes("workflow_dispatch") &&
+      workflow.includes("VIE-Translate-latest.zip") &&
+      /branches:\s*\n\s*-\s*main/.test(workflow) &&
+      /\btools\b/.test(workflow),
+    "Release workflow phải tự động chạy khi push lên nhánh main, hỗ trợ workflow_dispatch và đóng gói kèm tools/ vào VIE-Translate-latest.zip!"
+  );
   assert.ok(readme.includes("releases/latest") && readme.includes("archive/refs/heads/main.zip") && readme.includes("install.bat"), "README phải hướng dẫn đầy đủ các cách tải không cần Git!");
   assert.ok(readme.includes("Kiwi Browser") && readme.includes("edge://extensions"), "README phải hướng dẫn cài trên Android và đa trình duyệt!");
   assert.ok(popupHtml.includes("downloadZipUpdateLink") && popupHtml.includes("quickMangaTranslateBtn"), "Popup phải có nút tải ZIP update và nút Dịch truyện!");

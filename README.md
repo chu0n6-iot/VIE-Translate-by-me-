@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>Manifest V3</b> • <b>Version 2.0.0 (Mobile &amp; Interactive Studio)</b> • <b>47/47 Tests Passing</b> • <b>MIT License</b> • <b>100% Free &amp; Open Source</b>
+  <b>Manifest V3</b> • <b>Version 2.0.0 (Mobile &amp; Interactive Studio)</b> • <b>55/55 Tests Passing</b> • <b>MIT License</b> • <b>100% Free &amp; Open Source</b>
 </p>
 
 Tiện ích mở rộng (Browser Extension) miễn phí, mã nguồn mở, **All-in-One Studio** giúp dịch phụ đề video song ngữ, dịch song ngữ cả trang web, dịch truyện tranh (OCR), tra từ điển ngữ cảnh &amp; ôn tập Flashcard bằng AI (**Local AI**, **OpenRouter / DeepSeek**, **Groq**, **Google Gemini**) hoặc **Google Translate Miễn Phí**. Hoàn toàn không quảng cáo.
@@ -14,37 +14,34 @@ Tiện ích mở rộng (Browser Extension) miễn phí, mã nguồn mở, **All
 
 ## 🚀 Tải về & Cài đặt (Nhiều cách — Không cần biết Git)
 
-Người dùng mới có thể chọn **1 trong 5 cách** dưới đây tùy theo thiết bị và thói quen (ưu tiên Cách 1 hoặc Cách 2 nếu bạn **không cài Git**):
+Người dùng mới có thể chọn **1 trong 5 cách** dưới đây tùy theo thiết bị (trên máy tính **khuyên dùng Cách 1** để tiện ích **tự động cập nhật ngầm 100%** mỗi khi có bản mới trên GitHub):
 
-### 🟢 Cách 1 (Khuyên dùng — Không cần Git): Tải file `.zip` đóng gói sạch từ GitHub Releases
-1. Bấm vào trang tải bản phát hành chính thức:
-   👉 **[Tải bản mới nhất tại GitHub Releases](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest)** *(hoặc link tải thẳng: [`VIE-Translate-latest.zip`](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest/download/VIE-Translate-latest.zip))*
-2. Tải file `VIE-Translate-v*.zip` về máy ➔ **Chuột phải ➔ Extract All / Giải nén** vào một thư mục cố định (ví dụ `C:\Users\<TênBạn>\VIE-Translate-by-me-`).
-3. Nạp vào trình duyệt (xem **Bước 2** bên dưới).
-   - *Khi cập nhật:* Tải file `.zip` mới ➔ giải nén **đè vào đúng thư mục cũ** ➔ bấm nút **🔄 Nạp lại** trong Popup (giữ nguyên toàn bộ API Key & Sổ từ vựng!).
-
-### 🟡 Cách 2 (Không cần Git — 1 chạm trên GitHub): Tải trực tiếp file ZIP nhánh `main`
-1. Bấm thẳng link tải trực tiếp từ GitHub:
-   👉 **[Tải toàn bộ mã nguồn mới nhất (`main.zip`)](https://github.com/chu0n6-iot/VIE-Translate-by-me-/archive/refs/heads/main.zip)**
-   *(Hoặc trên trang GitHub bấm nút màu xanh **`<> Code`** ➔ **`Download ZIP`**).*
-2. Giải nén file `VIE-Translate-by-me--main.zip` vừa tải.
-3. ⚠️ **Lưu ý quan trọng:** Khi bấm **Load unpacked**, hãy chọn **thư mục bên trong có chứa file `manifest.json`** (không chọn thư mục vỏ bọc bên ngoài).
-
-### 🔵 Cách 3 (Tự động 1 chạm — Không cần Git): Cài & Cập nhật bằng Script có sẵn
-- **Trên Windows (không cần gõ lệnh):**
-  1. Tải file [`tools/install.bat`](https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/install.bat) rồi **nhấp đúp chuột** để tự động tải bản mới nhất và giải nén vào `%USERPROFILE%\VIE-Translate-by-me-` (tự copy sẵn đường dẫn vào Clipboard!).
-  2. Hoặc mở **PowerShell** và dán 1 dòng lệnh sau:
+### 🟢 Cách 1 (Khuyên dùng trên Windows / macOS / Linux — Cài 1 chạm & Tự động cập nhật 100%)
+- **Trên Windows (không cần cài Git hay Python):**
+  1. Tải file [`tools/install.bat`](https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/install.bat) về máy rồi **nhấp đúp chuột** *(hoặc mở **PowerShell** bằng `Win + X` ➔ **Terminal**, dán dòng lệnh dưới và nhấn `Enter`)*:
      ```powershell
      irm https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/install_windows.ps1 | iex
      ```
+  2. Trình cài đặt sẽ tự tải bản mới nhất vào `%USERPROFILE%\VIE-Translate-by-me-`, **tự copy sẵn đường dẫn vào Clipboard** để bạn dán vào `Load unpacked` (Bước 2), đồng thời **bật sẵn Auto-Update chạy ngầm** — từ đó mọi bản push mới trên GitHub sẽ **tự kéo về & tự tiêm nóng ngay trên tab đang xem** mà không cần bấm Reload hay F5!
 - **Trên macOS / Linux:** Mở Terminal và chạy 1 dòng lệnh:
   ```bash
   curl -fsSL https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/install_unix.sh | bash
   ```
 
+### 🟡 Cách 2 (Không cần Git): Tải file `.zip` đóng gói sạch từ GitHub Releases (Tự động build mới sau mỗi lần push `main`)
+1. Tải thẳng gói tiện ích đóng gói sạch (luôn được GitHub Actions tự động cập nhật theo commit mới nhất trên `main`):
+   👉 **[`VIE-Translate-latest.zip`](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest/download/VIE-Translate-latest.zip)** *(hoặc xem trang [GitHub Releases](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest))*
+2. **Chuột phải ➔ Extract All / Giải nén** vào một thư mục cố định (ví dụ `C:\Users\<TênBạn>\VIE-Translate-by-me-`) rồi nạp vào trình duyệt (xem **Bước 2**).
+3. **Bật Tự động cập nhật ngầm (tùy chọn, chỉ làm 1 lần):** Nhấp đúp file `tools\enable_auto_update.bat` bên trong thư mục vừa giải nén (hoặc bấm nút **`🤖 Bật Auto-Update ngầm`** trong Popup). Nếu muốn tắt bất kỳ lúc nào, chạy `tools\disable_auto_update.bat`.
+
+### 🔵 Cách 3 (Tải trực tiếp mã nguồn nhánh `main`):
+1. Bấm tải trực tiếp từ GitHub:
+   👉 **[Tải mã nguồn nhánh `main` (`main.zip`)](https://github.com/chu0n6-iot/VIE-Translate-by-me-/archive/refs/heads/main.zip)** *(hoặc bấm nút xanh **`<> Code`** ➔ **`Download ZIP`**)*.
+2. Giải nén file `VIE-Translate-by-me--main.zip` ➔ khi bấm **Load unpacked**, chọn **thư mục bên trong có chứa file `manifest.json`** (không chọn thư mục vỏ bọc bên ngoài).
+
 ### 📱 Cách 4 (Điện thoại Android — Không cần máy tính, không cần giải nén):
 1. Cài trình duyệt hỗ trợ Extension Chrome trên Android: **Kiwi Browser**, **Mises Browser**, **Lemur Browser** hoặc **Edge Canary**.
-2. Tải **đúng file `VIE-Translate-latest.zip`** (hoặc `VIE-Translate-v2.0.0.zip`) từ [GitHub Releases](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest).
+2. Tải **đúng file [`VIE-Translate-latest.zip`](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest/download/VIE-Translate-latest.zip)** từ [GitHub Releases](https://github.com/chu0n6-iot/VIE-Translate-by-me-/releases/latest) *(tự động chứa các commit mới nhất của nhánh `main`)*.
    - ⚠️ **Lưu ý quan trọng:** KHÔNG import trực tiếp file `Source code / main.zip` trên điện thoại vì file mã nguồn có thêm thư mục vỏ bọc khiến trình duyệt báo thiếu `manifest.json`.
 3. Mở mục **Extensions** trong trình duyệt ➔ bật **Developer mode** ➔ bấm **`+ (from .zip/.crx/.user.js)`** ➔ chọn file `VIE-Translate-latest.zip` vừa tải là dùng được ngay!
 4. Trên điện thoại, nhấn vào nút nổi **`🐸 Toad AI`** ở góc phải dưới để bật nhanh Dịch Web, Dịch Chat, Dịch Truyện, Chụp quét hoặc Khoanh vùng mà không cần nhớ phím tắt PC.
@@ -53,21 +50,21 @@ Người dùng mới có thể chọn **1 trong 5 cách** dưới đây tùy the
 ```bash
 git clone https://github.com/chu0n6-iot/VIE-Translate-by-me-.git
 ```
-*(Khi cập nhật: chạy `git pull origin main`, rồi bấm **🔄 Nạp lại** trong Popup).*
+*(Chạy `tools\enable_auto_update.bat` hoặc `python3 tools/auto_updater.py` 1 lần để tự pull & nạp nóng tự động, hoặc chạy `git pull origin main` — tiện ích sẽ tự phát hiện file đổi trên ổ cứng và tự nạp nóng trong 30 giây!).*
 
 ---
 
-### Bước 2: Nạp Extension vào trình duyệt máy tính (Chrome, Edge, Cốc Cốc, Brave, Opera, Vivaldi)
+### Bước 2: Nạp Extension vào trình duyệt máy tính (Chrome, Edge, Cốc Cốc, Brave, Opera GX, Vivaldi)
 1. Mở trình duyệt và gõ vào thanh địa chỉ rồi nhấn `Enter`:
    - **Google Chrome**: `chrome://extensions`
+   - **Opera / Opera GX**: `opera://extensions`
    - **Microsoft Edge**: `edge://extensions`
    - **Cốc Cốc**: `coccoc://extensions`
-   - **Brave**: `brave://extensions`
-   - **Opera / Vivaldi**: `opera://extensions` hoặc `vivaldi://extensions`
+   - **Brave / Vivaldi**: `brave://extensions` hoặc `vivaldi://extensions`
 2. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển) ở góc trên.
 3. Bấm nút **Load unpacked** (Tải tiện ích đã giải nén) ➔ Chọn thư mục chứa `manifest.json` (`VIE-Translate-by-me-`).
 4. Bấm vào biểu tượng mảnh ghép (**Extensions**) ở góc trên bên phải trình duyệt ➔ **Ghim (Pin)** biểu tượng chú Cóc **Translate Toad** lên thanh công cụ.
-5. *Khi cập nhật phiên bản mới:* Giải nén đè bản `.zip` mới (hoặc chạy lại `install.bat` / `git pull`), sau đó bấm nút **🔄 Nạp lại** ngay trong Popup của Extension (hoặc bấm biểu tượng ↻ trong trang Extensions) và tải lại trang web (`F5`).
+5. *Cập nhật về sau:* Nếu đã cài qua **Cách 1** hoặc đã bật `enable_auto_update.bat`, tiện ích **tự động cập nhật & tự tiêm nóng 100%** khi GitHub có push mới mà không cần mở lại trang Extensions hay bấm F5!
 
 ---
 
