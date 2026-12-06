@@ -509,10 +509,15 @@
 
   function ensureMobileFloatingDock(curSettings = settings) {
     if (typeof document === "undefined" || !document.body) return;
-    const isNarrowOrTouch =
-      window.innerWidth <= 768 ||
-      (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
     const existing = document.getElementById("vie-mobile-dock");
+    // Never mount the floating dock inside narrow child iframes (e.g. YouTube Live Chat iframe)
+    if (typeof window !== "undefined" && window.top && window.top !== window.self) {
+      existing?.remove();
+      return;
+    }
+    const isCoarsePointer = Boolean(typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
+    const hasTouch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+    const isNarrowOrTouch = window.innerWidth <= 768 || (hasTouch && (isCoarsePointer || window.innerWidth <= 1024));
     if (curSettings?.mobileFloatingDock === false || !isNarrowOrTouch) {
       existing?.remove();
       return;
@@ -547,14 +552,31 @@
         const act = btn.dataset.act;
         dock.classList.remove("open");
         if (trigger) trigger.textContent = "🐸 Toad AI ▾";
-        if (act === "web") root.VieWebpage?.toggle?.();
-        else if (act === "chat") root.VieChatTranslate?.toggle?.();
-        else if (act === "manga") root.VieManga?.forceActivate?.();
-        else if (act === "capture") root.VieManga?.captureVisibleScreenAndScan?.();
-        else if (act === "snip") root.VieManga?.startSnipSelection?.();
-        else if (act === "ocr") {
+        if (act === "web") {
+          root.VieWebpage?.toggle?.();
+        } else if (act === "chat") {
+          const res = root.VieChatTranslate?.toggle?.();
+          const nextActive = Boolean(res?.active);
+          try {
+            chrome?.runtime?.sendMessage?.({
+              type: "RELAY_TAB_FRAMES",
+              payload: { type: "SET_CHAT_TRANSLATE", active: nextActive }
+            }, () => void chrome.runtime?.lastError);
+          } catch {}
+        } else if (act === "manga") {
+          root.VieManga?.forceActivate?.();
+        } else if (act === "capture") {
+          root.VieManga?.captureVisibleScreenAndScan?.();
+        } else if (act === "snip") {
+          root.VieManga?.startSnipSelection?.();
+        } else if (act === "ocr") {
           const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
-          if (v) root.VieDOM?.triggerVisualSceneOCR?.(v, v._vieOverlay);
+          if (v) {
+            const ov = v._vieOverlay || root.VieDOM?.getOrCreateOverlay?.(v, settings);
+            root.VieDOM?.triggerVisualSceneOCR?.(v, ov);
+          } else {
+            root.VieManga?.captureVisibleScreenAndScan?.();
+          }
         }
       });
     });

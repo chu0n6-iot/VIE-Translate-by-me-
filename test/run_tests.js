@@ -3920,9 +3920,148 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra backend tự động đổi key (429/401/402/403), tự lưu key mới & giữ cooldown sau restart chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 53 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 54. Test YouTube Live Chat, Iframe Mobile Dock Guard, targetLangOverride, Frame Relay & Visual OCR without Active Subtitles ---
+console.log("5️⃣4️⃣ Kiểm tra YouTube Live Chat, chặn Toad Dock nhầm trong iframe, targetLangOverride & Visual OCR không cần sub sẵn...");
+await (async () => {
+  // 54A: ensureMobileFloatingDock MUST NOT mount inside child iframes (e.g. narrow 400px YouTube Live Chat iframe)
+  let dockAppended = false;
+  const topWin = { id: "top" };
+  const childWin = { id: "child", innerWidth: 380, top: topWin, addEventListener: () => {} };
+  childWin.self = childWin;
+  const ctxIframe = createSandbox({
+    window: childWin,
+    navigator: { maxTouchPoints: 0 },
+    location: { hostname: "www.youtube.com", href: "https://www.youtube.com/live_chat?v=abc" },
+    document: {
+      readyState: "loading",
+      body: { appendChild: () => { dockAppended = true; } },
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      documentElement: null
+    },
+    chrome: {
+      storage: { local: { get: (d, cb) => cb({ ...d }), set: (_u, cb) => cb && cb() }, onChanged: { addListener: () => {} } },
+      runtime: { onMessage: { addListener: () => {} } }
+    }
+  });
+  ctxIframe.window = childWin;
+  ctxIframe.top = topWin;
+  ctxIframe.self = childWin;
+  loadModule(ctxIframe, "utils/storage.js");
+  loadModule(ctxIframe, "content/content.js");
+  const vieContentIframe = childWin.VieContent || ctxIframe.VieContent;
+  assert.ok(vieContentIframe && typeof vieContentIframe.ensureMobileFloatingDock === "function", "VieContent phải export ensureMobileFloatingDock");
+  vieContentIframe.ensureMobileFloatingDock({ mobileFloatingDock: true });
+  assert.strictEqual(dockAppended, false, "Không được gắn #vie-mobile-dock bên trong iframe con như YouTube Live Chat!");
+
+  // 54B: chat-translate.js collects YouTube Live Chat & Twitch messages, skips URL-only noise, and responds to SET_CHAT_TRANSLATE
+  let chatMsgListener = null;
+  const ytMsgEl = {
+    isConnected: true,
+    dataset: {},
+    innerText: "Great play bro!",
+    closest: () => null,
+    cloneNode: () => ({ innerText: "Great play bro!", querySelectorAll: () => [] }),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    appendChild: () => {}
+  };
+  const noiseUrlEl = {
+    isConnected: true,
+    dataset: {},
+    innerText: "https://wescan.vn/tiger1",
+    closest: () => null,
+    cloneNode: () => ({ innerText: "https://wescan.vn/tiger1", querySelectorAll: () => [] }),
+    querySelector: () => null
+  };
+  const ctxChat54 = createSandbox({
+    document: {
+      body: { appendChild: () => {} },
+      querySelector: () => ytMsgEl,
+      querySelectorAll: (sel) => (sel.includes("yt-live-chat-text-message-renderer") ? [ytMsgEl, noiseUrlEl] : []),
+      createElement: () => ({ className: "", style: {}, querySelector: () => null, appendChild: () => {}, remove: () => {} })
+    },
+    chrome: {
+      runtime: {
+        onMessage: { addListener: (fn) => { chatMsgListener = fn; } },
+        sendMessage: (_m, cb) => cb && cb({ results: {} })
+      }
+    }
+  });
+  loadModule(ctxChat54, "content/chat-translate.js");
+  const collected = ctxChat54.VieChatTranslate.collectBubbles(ctxChat54.document);
+  assert.strictEqual(collected.length, 1, "Phải bắt đúng tin nhắn YouTube Live Chat và bỏ qua tin chỉ chứa URL!");
+  assert.strictEqual(collected[0].text, "Great play bro!");
+  assert.strictEqual(typeof chatMsgListener, "function");
+  let setRes = null;
+  chatMsgListener({ type: "SET_CHAT_TRANSLATE", active: true }, {}, (r) => { setRes = r; });
+  assert.strictEqual(setRes?.active, true, "SET_CHAT_TRANSLATE phải bật được dịch chat đồng bộ trên iframe!");
+  chatMsgListener({ type: "SET_CHAT_TRANSLATE", active: false }, {}, (r) => { setRes = r; });
+  assert.strictEqual(setRes?.active, false, "SET_CHAT_TRANSLATE(false) phải tắt sạch dịch chat!");
+
+  // 54C: background.js honors targetLangOverride (for 🐸 Dịch ô nhập) and relays RELAY_TAB_FRAMES
+  let capturedGtxUrl = "";
+  let relayedPayload = null;
+  let bgHandler54 = null;
+  const ctxBg54 = createSandbox({
+    fetch: async (url) => {
+      const s = String(url || "");
+      if (s.includes("translate.googleapis.com")) {
+        capturedGtxUrl = s;
+        return makeMockResponse({ ok: true, status: 200, jsonData: [[["Hello everyone!", "Xin chào mọi người!"]]] });
+      }
+      return makeMockResponse({ ok: true, status: 200, jsonData: { version: "2.0.0" } });
+    },
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctxBg54, p.replace(/^\//, ""))),
+    chrome: {
+      storage: {
+        local: {
+          get: (keys, cb) => cb(keys && "translationCache" in keys ? { translationCache: [], vieKeyCooldowns: {} } : { ...(typeof keys === "object" && keys ? keys : {}), provider: "gtx", targetLang: "vi" }),
+          set: (_u, cb) => cb && cb(),
+          remove: () => {}
+        },
+        onChanged: { addListener: () => {} }
+      },
+      tabs: {
+        sendMessage: (tabId, payload, cb) => {
+          relayedPayload = { tabId, payload };
+          cb && cb();
+        }
+      },
+      runtime: {
+        id: "test54",
+        lastError: null,
+        onMessage: { addListener: (fn) => { bgHandler54 = fn; } },
+        onInstalled: { addListener: () => {} },
+        getManifest: () => ({ version: "2.0.0" })
+      },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} }
+    }
+  });
+  loadModule(ctxBg54, "background/background.js");
+  const overrideRes = await new Promise((r) => bgHandler54({ type: "TRANSLATE", text: "Xin chào mọi người!", targetLangOverride: "en" }, { tab: { id: 77 } }, r));
+  assert.ok(capturedGtxUrl.includes("tl=en"), `targetLangOverride="en" phải dịch sang tiếng Anh (URL: ${capturedGtxUrl})!`);
+  assert.strictEqual(overrideRes.vi, "Hello everyone!");
+  await new Promise((r) => bgHandler54({ type: "RELAY_TAB_FRAMES", payload: { type: "SET_CHAT_TRANSLATE", active: true } }, { tab: { id: 77 } }, r));
+  assert.strictEqual(relayedPayload?.tabId, 77);
+  assert.strictEqual(relayedPayload?.payload?.type, "SET_CHAT_TRANSLATE");
+
+  // 54D: dom.js triggerVisualSceneOCR auto-creates overlay and removes .vie-hidden when video has no active subtitles
+  const domSrc54 = fs.readFileSync(path.join(ROOT_DIR, "content/dom.js"), "utf8");
+  assert.ok(
+    domSrc54.includes("getOrCreateOverlay(video") && domSrc54.includes('overlay.classList.remove("vie-hidden")'),
+    "triggerVisualSceneOCR phải tự tạo & bỏ ẩn .vie-overlay ngay cả khi video chưa có phụ đề!"
+  );
+
+  console.log("   ✅ Đã kiểm tra YouTube Live Chat, chặn Toad Dock trong iframe, targetLangOverride & Visual OCR chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 54 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
+
 
 
 

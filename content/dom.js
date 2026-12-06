@@ -1368,12 +1368,15 @@
   }
 
   async function triggerVisualSceneOCR(video, overlay) {
-    if (!overlay) overlay = video?._vieOverlay;
+    if (!overlay && video) {
+      overlay = video._vieOverlay || getOrCreateOverlay(video, root.VieStorage?.DEFAULT_SETTINGS || { enabled: true });
+    }
     if (!overlay) return;
     const dictCard = overlay.querySelector(".vie-dict-card");
     if (!dictCard) return;
 
     overlay._isDictPinned = true;
+    overlay.classList.remove("vie-hidden");
     overlay.classList.add("vie-dict-open");
     dictCard.classList.remove("vie-dict-hidden");
     dictCard.classList.add("vie-scene-expanded");

@@ -6,11 +6,14 @@
 (function (root) {
   "use strict";
 
-  const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, td, th, dd";
+  const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, td, th, dd, #content-text, [data-testid='tweetText']";
   const SKIP_ANCESTOR_SELECTOR = [
     ".vie-overlay",
     ".vie-web-trans",
     ".vie-web-pill",
+    ".vie-chat-pill",
+    ".vie-player-panel",
+    "#vie-mobile-dock",
     "#vie-selection-bubble",
     "#vie-manga-toolbar",
     ".vie-manga-wrapper",
@@ -309,6 +312,7 @@
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (!msg?.type) return;
+      if (typeof window !== "undefined" && window.top && window.top !== window.self) return;
       if (msg.type === "TOGGLE_WEBPAGE_TRANSLATE") {
         toggle().then(sendResponse).catch((err) => sendResponse({ ok: false, error: err?.message }));
         return true;

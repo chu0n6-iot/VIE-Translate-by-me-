@@ -475,7 +475,7 @@ async function translateGtxBatch(texts, targetLang, glossaryList = []) {
   return Promise.all(preTexts.map((t) => translateGtxMultiline(t, targetLang, [])));
 }
 
-async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = false, nextText = "") {
+async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = false, nextText = "", targetLangOverride = "") {
   const settings = await self.VieStorage.getSettings();
   const splitMulti = settings.multiSpeakerSplit !== false;
   const cleanText = self.VieStorage?.formatMultiSpeakerDialogue
@@ -486,9 +486,10 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
   const { provider, rawKey } = resolveProviderConfig(settings);
   const targetProvider = fastPreviewOnly ? "gtx" : provider;
 
-  const targetLang = settings.targetLang || "vi";
-  const secondaryLang = settings.secondaryLang || "orig";
-  const baseCacheKey = self.VieStorage.getCacheKey(cleanText, settings);
+  const targetLang = (targetLangOverride || "").trim() || settings.targetLang || "vi";
+  const secondaryLang = targetLangOverride ? "none" : (settings.secondaryLang || "orig");
+  const effectiveSettings = targetLangOverride ? { ...settings, targetLang } : settings;
+  const baseCacheKey = self.VieStorage.getCacheKey(cleanText, effectiveSettings);
   const aiCacheKey = `${provider}:${baseCacheKey}`;
   const cacheKey = `${targetProvider}:${baseCacheKey}`;
 
@@ -909,10 +910,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "TRANSLATE") {
     self.VieUpdater?.maybeAutoCheck?.();
-    handleTranslate(msg.text, (msg.videoTitle || "") + (msg.videoContext ? " | Mô tả: " + msg.videoContext : ""), tabId, msg.fastPreviewOnly === true, msg.nextText || "")
+    handleTranslate(
+      msg.text,
+      (msg.videoTitle || "") + (msg.videoContext ? " | Mô tả: " + msg.videoContext : ""),
+      tabId,
+      msg.fastPreviewOnly === true,
+      msg.nextText || "",
+      msg.targetLangOverride || ""
+    )
       .then(sendResponse)
       .catch((err) => sendResponse({ error: err.message || "Lỗi dịch phụ đề" }));
     return true;
+  }
+
+  if (msg.type === "RELAY_TAB_FRAMES") {
+    if (sender?.tab?.id && msg.payload && chrome.tabs?.sendMessage) {
+      try {
+        chrome.tabs.sendMessage(sender.tab.id, msg.payload, () => void chrome.runtime?.lastError);
+      } catch {}
+    }
+    sendResponse({ ok: true });
+    return false;
   }
 
   if (msg.type === "TRANSLATE_BATCH") {

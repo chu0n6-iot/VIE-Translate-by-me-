@@ -387,10 +387,11 @@
       <div class="vie-pp-divider"></div>
 
       <div class="vie-pp-footer">
-        <span class="vie-pp-footer-label">Công cụ nhanh</span>
+        <span class="vie-pp-footer-label">Nhanh</span>
         <div class="vie-pp-footer-btns">
-          <button type="button" class="vie-pp-chip-btn" data-action="ocr-scene" title="Quét chữ & biển hiệu trên khung hình (Alt+S)">🔍 Quét OCR</button>
+          <button type="button" class="vie-pp-chip-btn" data-action="ocr-scene" title="Quét chữ & biển hiệu trên khung hình (Alt+S)">🔍 OCR</button>
           <button type="button" class="vie-pp-chip-btn" data-action="explain-scene" title="Phân tích ngữ cảnh câu phụ đề hiện tại">🎓 Ngữ cảnh</button>
+          <button type="button" class="vie-pp-chip-btn ${root.VieChatTranslate?.isActive?.() ? "is-active" : ""}" data-action="toggle-chat" title="Dịch song ngữ khung chat trực tiếp (YouTube Live Chat, Twitch...)">💬 Chat</button>
         </div>
       </div>
     `;
@@ -660,6 +661,21 @@
       setPanelOpen(inst, false);
       const ov = video?._vieOverlay || root.VieDOM?.getOrCreateOverlay?.(video, currentSettings);
       root.VieDOM?.triggerVisualSceneOCR?.(video, ov);
+    } else if (action === "toggle-chat") {
+      const res = root.VieChatTranslate?.toggle?.();
+      const nextActive = Boolean(res?.active);
+      root.VieDOM?.playUiSound?.(nextActive ? "toggle_on" : "toggle_off");
+      try {
+        chrome?.runtime?.sendMessage?.({
+          type: "RELAY_TAB_FRAMES",
+          payload: { type: "SET_CHAT_TRANSLATE", active: nextActive }
+        }, () => void chrome.runtime?.lastError);
+      } catch {}
+      root.VieCaptions?.showSyncToast?.(
+        video,
+        nextActive ? "💬 Đã bật dịch song ngữ khung chat trực tiếp!" : "💬 Đã tắt dịch khung chat"
+      );
+      renderPanelContent(inst);
     } else if (action === "explain-scene") {
       setPanelOpen(inst, false);
       const ov = video?._vieOverlay || inst.container?.querySelector?.(".vie-overlay");
