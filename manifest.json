@@ -82,12 +82,12 @@
       "matches": ["https://aistudio.google.com/*"],
       "run_at": "document_start",
       "world": "MAIN",
-      "js": ["aistudio-page-hook.js"]
+      "js": ["content/aistudio-page-hook.js"]
     },
     {
       "matches": ["https://aistudio.google.com/*"],
       "run_at": "document_idle",
-      "js": ["aistudio-helper.js"]
+      "js": ["content/aistudio-helper.js"]
     }
   ]
 }

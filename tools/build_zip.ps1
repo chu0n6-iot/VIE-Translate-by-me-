@@ -12,7 +12,6 @@ New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 
 $Items = @(
   "manifest.json", "LICENSE", "README.md", "CHANGELOG.md",
-  "aistudio-helper.js", "aistudio-page-hook.js",
   "api", "assets", "background", "content", "popup", "tools", "utils"
 )
 

@@ -1,10 +1,9 @@
 # AI Context Map — VIE-Translate (Translate Toad AI)
 
-> 💡 **Tự động kích hoạt cho AI**: Dự án đã tích hợp `.cursorrules` và `.agentrules` để AI tự động nạp ngữ cảnh từ file này trên **mọi prompt** mà không cần người dùng gõ tay `@AI_CONTEXT.md`.
+> 💡 **Tự động kích hoạt cho AI**: Dự án đã tích hợp `.cursorrules` để AI tự động nạp ngữ cảnh từ file này trên **mọi prompt** mà không cần người dùng gõ tay `@AI_CONTEXT.md`.
 
-## 0. Quy trình Làm việc & Tích hợp Agent Skills
-- **Bắt buộc trước mỗi phiên phát triển/sửa code**: Luôn chạy `git fetch origin` & `git pull` để đồng bộ commit mới nhất từ remote repository trước khi thực hiện bất kỳ thay đổi nào. Quy tắc này đã được khóa cố định tại `.agentrules` và `.cursorrules`.
-- **Google Agent Skills Catalog**: Dự án đã tích hợp đầy đủ bộ kỹ năng chính thức từ [google/skills](https://github.com/google/skills) (được định cấu hình tại `.agents/skills/` và khóa phiên bản qua `skills-lock.json`), hỗ trợ agent trong việc tích hợp Gemini API, Cloud Run, Firebase, và các giải pháp tối ưu AI/Cloud.
+## 0. Quy trình Làm việc
+- **Bắt buộc trước mỗi phiên phát triển/sửa code**: Luôn chạy `git fetch origin` & `git pull` để đồng bộ commit mới nhất từ remote repository trước khi thực hiện bất kỳ thay đổi nào.
 
 ## 1. Sơ đồ Module & Nhiệm vụ Từng File
 - [manifest.json](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/manifest.json): Cấu hình Chrome Extension Manifest V3 (v2.0.0), permissions & entry scripts.
@@ -17,7 +16,7 @@
 - [api/gtx.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/gtx.js): Bộ máy dự phòng Google Translate miễn phí tức thì + tra từ điển đa nghĩa/từ loại không cần Key (`lookupWord`, `explainScene`, cầu nối `tl=en` cho CJK/Pháp/Đức...).
 - [api/lyrics.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/lyrics.js): Tìm kiếm và parse lời bài hát đồng bộ thời gian (LRC) từ LRCLIB.
 - [api/updater.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/api/updater.js): Kiểm tra cập nhật GitHub 2 phút/lần (ETag + Atom fallback + diff SHA-1 blob cây `main`), theo dõi chữ ký file ổ cứng (`hasLocalDiskChangedSinceBoot`) & cầu nối Auto-Sync (`127.0.0.1:18765`, `tools/auto_updater.py`, `tools/auto_update_windows.ps1`).
-- [background/background.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/background/background.js): Service worker: điều phối, nhận diện Persona, định dạng Multi-Speaker, ép Glossary, khóa xưng hô, tự động kéo cập nhật & tiêm nóng (`hotReinjectOpenTabs`) không cần F5.
+- [background/background.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/background/background.js): Service worker: điều phối, nhận diện Persona, định dạng Multi-Speaker, ép Glossary, khóa xưng hô, tự động xoay tua/lưu API key khi hết lượt (`429/401/402/403`), tự động kéo cập nhật & tiêm nóng (`hotReinjectOpenTabs`) không cần F5.
 - [content/content.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/content.js): Entry point mỏng nhẹ điều phối phụ đề, giữ preview 0ms & smart boundary debounce.
 - [content/dom.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/dom.js): Tạo & render phụ đề (tách từ CJK/Thái bằng `Intl.Segmenter`), thẻ từ điển đa nghĩa (từ loại, đa nghĩa, mẫu câu/dấu câu) & coach.
 - [content/player-toolbar.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/player-toolbar.js): Nút công cụ VIE-Translate gắn trực tiếp trên thanh điều khiển YouTube (`.ytp-right-controls`), trình phát video lớn (Twitch, Bilibili, Video.js, Plyr, JWPlayer, Artplayer, DPlayer, Shaka, Vimeo, Netflix) & dock gọn trên web HTML5 kèm popover tối hiện đại.
@@ -26,14 +25,14 @@
 - [content/youtube-hook.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/youtube-hook.js): Hook MAIN-world bắt thụ động `/api/timedtext` của YouTube (hỗ trợ PO Token) & metadata player.
 - [content/manga.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/manga.js): Quét ưu tiên viewport + `IntersectionObserver` tự dịch khi cuộn, cắt dải dọc Webtoon (`computeTallStripSlices`), bám khung bong bóng thoại cục bộ (`refineRegionsWithLocalBubbles`), tái dùng bản dịch 1-pass không lặp API, Chụp quét (`CAPTURE_VISIBLE_MANGA`), Khoanh vùng (`Alt+X`), Chạm dịch 1 chạm, HiDPI inpainting, TTS (`🔊`), xuất PNG/PDF/Excel.
 - [content/webpage.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/webpage.js): Dịch song ngữ toàn trang web theo viewport (`IntersectionObserver`), chèn bản dịch gọn dưới đoạn văn bản gốc kèm pill điều khiển nổi.
-- [content/chat-translate.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/chat-translate.js): Dịch tin nhắn chat song ngữ bằng thẻ `.vie-chat-bilingual-card` không phá DOM gốc + nút `🐸 Dịch ô nhập` hỗ trợ trả lời nhanh.
+- [content/chat-translate.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/chat-translate.js): Dịch tin nhắn chat song ngữ (YouTube Live Chat, Twitch, Discord, Telegram, WhatsApp, Messenger) bằng thẻ `.vie-chat-bilingual-card` không phá DOM gốc + nút `🐸 Dịch ô nhập` & đồng bộ xuyên iframe.
 - [content/overlay.css](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/overlay.css): CSS responsive (`cqw` + `@container` / `@media`), mobile dock, popup từ điển, chat card & trang web song ngữ.
+- [content/aistudio-helper.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/aistudio-helper.js): Tự động phát hiện và trích xuất Gemini API Key từ tab Google AI Studio.
+- [content/aistudio-page-hook.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/content/aistudio-page-hook.js): Hook clipboard trong MAIN world trên AI Studio để bắt Key tức thì.
 - [popup/popup.html](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.html): Giao diện Studio v2.0.0 hợp nhất (6 Quick Action buttons, Toad XP/Streak, API, Ngôn ngữ, Giao diện, Sổ từ 29 ngôn ngữ, Tra từ nhanh & Flashcard SRS).
 - [popup/popup.css](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.css): Phong cách giao diện cài đặt (dark theme, glassmorphism, micro-animations).
 - [popup/popup.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/popup.js): Điều khiển cài đặt API Key, Persona, Smart Boundary, Multi-Speaker, Sổ từ & Glossary.
 - [popup/sfx.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/popup/sfx.js): Âm thanh tương tác WebAudio (tiếng cóc ộp, pop giọt nước, hợp âm lưu cài đặt).
-- [aistudio-helper.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/aistudio-helper.js): Tự động phát hiện và trích xuất Gemini API Key từ tab Google AI Studio.
-- [aistudio-page-hook.js](file:///home/antigravity/chu0n6-iot/VIE-Translate-by-me-/aistudio-page-hook.js): Hook clipboard trong MAIN world trên AI Studio để bắt Key tức thì.
 
 ## 2. Luồng Dữ liệu Chính (Data Flow)
 `Video/DOM/Selection` ➔ `captions.js` (Smart Merge & Multi-Speaker) ➔ `content.js` (0ms preview) ➔ `background.js` (Persona + Multi-Speaker + Glossary) ➔ `api/gemini.js` / `groq.js` / `ollama.js` ➔ `dom.js` (Render tách dòng Người A / Người B).

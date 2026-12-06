@@ -20,8 +20,7 @@
     "background/",
     "content/",
     "popup/",
-    "tools/",
-    "aistudio-"
+    "tools/"
   ];
   const WATCHED_EXT_RE = /\.(?:js|json|html|css|py)$/i;
 

@@ -51,8 +51,6 @@ jobs:
             LICENSE \
             README.md \
             CHANGELOG.md \
-            aistudio-helper.js \
-            aistudio-page-hook.js \
             api \
             assets \
             background \
