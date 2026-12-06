@@ -35,7 +35,3 @@ config.local.js
 __pycache__/
 venv/
 .venv/
-
-# Local AI Agent Skills (keep repo lightweight)
-.agents/
-skills-lock.json
