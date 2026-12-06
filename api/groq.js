@@ -245,7 +245,12 @@
       headers: { Authorization: `Bearer ${apiKey.trim()}` },
       body: form
     });
-    if (!res.ok) throw new Error(`Groq Whisper error ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(`Groq Whisper error ${res.status}`);
+      err.status = res.status;
+      if (res.status === 429) err.isQuotaExceeded = true;
+      throw err;
+    }
     const data = await res.json();
     return (data?.text || "").trim();
   }

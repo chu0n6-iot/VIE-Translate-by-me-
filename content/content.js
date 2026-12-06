@@ -288,9 +288,9 @@
     if (host.querySelector(".vie-quota-toast")) return;
     const el = document.createElement("div");
     el.className = "vie-quota-toast";
-    el.innerHTML = '<span>Key AI đã hết lượt hôm nay. Đang dùng Google Translate tạm.</span>';
+    el.innerHTML = '<span>Các Key AI tạm chạm giới hạn — Cóc đã tự chuyển Google Translate dự phòng và sẽ tự đổi lại AI khi hồi phục.</span>';
     const add = document.createElement("button");
-    add.textContent = "Thêm key";
+    add.textContent = "Thêm key dự phòng";
     add.onclick = () => {
       chrome.runtime.sendMessage({ type: "OPEN_KEY_SETUP" });
       el.remove();
@@ -301,7 +301,7 @@
     close.onclick = () => el.remove();
     el.append(add, close);
     host.appendChild(el);
-    setTimeout(() => el.remove(), 20000);
+    setTimeout(() => el.remove(), 12000);
   }
 
   function maybeShowGithubUpdateToast() {

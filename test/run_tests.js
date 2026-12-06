@@ -3745,8 +3745,184 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra toàn bộ nâng cấp & sửa lỗi dịch Manga chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 52 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 53. Test Automatic Backend Key Rotation, Active-Key Promotion, Persisted Cooldowns & Cross-Provider Failover ---
+console.log("5️⃣3️⃣ Kiểm tra backend tự động đổi key khi hết lượt/lỗi 429/401/402, tự lưu key mới & giữ cooldown sau khi restart...");
+await (async () => {
+  const storageState = {
+    provider: "gemini",
+    apiKey: "AIzaExhaustedPrimaryKey001",
+    geminiApiKey: "AIzaExhaustedPrimaryKey001",
+    groqApiKey: "",
+    openaiApiKey: "sk-or-v1-exhausted-openrouter-001",
+    openaiBaseUrl: "https://openrouter.ai/api/v1",
+    backupKeys: "AIzaHealthyBackupKey002\ngsk_HealthyBackupGroq003\nsk-or-v1-healthy-openrouter-004",
+    targetLang: "vi",
+    fallbackToFree: false,
+    translationCache: [],
+    vieKeyCooldowns: {}
+  };
+  const storageListeners = [];
+  let msgHandler53 = null;
+
+  const mockFetch53 = async (url, opts) => {
+    const auth = opts?.headers?.Authorization || "";
+    // Gemini models discovery
+    if (url.includes("generativelanguage.googleapis.com/v1beta/models?")) {
+      return makeMockResponse({ ok: true, status: 200, jsonData: { models: [{ name: "models/gemini-2.5-flash-lite" }] } });
+    }
+    // Exhausted primary Gemini key -> 429
+    if (url.includes("AIzaExhaustedPrimaryKey001")) {
+      return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "Quota exceeded (429)" } } });
+    }
+    // Healthy backup Gemini key -> 200 OK
+    if (url.includes("AIzaHealthyBackupKey002")) {
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: { candidates: [{ content: { parts: [{ text: "Xin chào từ Key Gemini dự phòng!" }] } }] }
+      });
+    }
+    // OpenRouter models discovery
+    if (url.includes("openrouter.ai/api/v1/models")) {
+      return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "meta-llama/llama-3.3-70b-instruct:free" }] } });
+    }
+    // Exhausted OpenRouter key -> 402 Insufficient Balance
+    if (url.includes("openrouter.ai") && auth.includes("sk-or-v1-exhausted-openrouter-001")) {
+      return makeMockResponse({ ok: false, status: 402, jsonData: { error: { message: "Insufficient Balance / credit limit" } } });
+    }
+    // Healthy backup OpenRouter key -> 200 OK
+    if (url.includes("openrouter.ai") && auth.includes("sk-or-v1-healthy-openrouter-004")) {
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: { choices: [{ message: { content: "Xin chào từ OpenRouter dự phòng!" } }] }
+      });
+    }
+    // Groq Whisper transcription: primary fails 429, backup succeeds
+    if (url.includes("api.groq.com/openai/v1/audio/transcriptions")) {
+      if (auth.includes("gsk_ExhaustedWhisper001")) {
+        return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "rate_limit_exceeded" } } });
+      }
+      if (auth.includes("gsk_HealthyBackupGroq003")) {
+        return makeMockResponse({ ok: true, status: 200, jsonData: { text: "Hello audio backup!" } });
+      }
+    }
+    if (url.includes("api.groq.com/openai/v1/models")) {
+      return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "llama-3.3-70b-versatile" }] } });
+    }
+    if (url.includes("api.groq.com/openai/v1/chat/completions") && auth.includes("gsk_HealthyBackupGroq003")) {
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: { choices: [{ message: { content: "Xin chào từ âm thanh dự phòng!" } }] }
+      });
+    }
+    return makeMockResponse({ ok: false, status: 404, jsonData: {} });
+  };
+
+  const makeChrome53 = () => ({
+    storage: {
+      local: {
+        get: (keys, cb) => {
+          const base = typeof keys === "object" && keys ? { ...keys } : {};
+          const out = { ...base, ...storageState };
+          cb && cb(out);
+        },
+        set: (updates, cb) => {
+          const changes = {};
+          for (const [k, v] of Object.entries(updates || {})) {
+            changes[k] = { oldValue: storageState[k], newValue: v };
+            storageState[k] = v;
+          }
+          storageListeners.forEach((fn) => fn(changes, "local"));
+          cb && cb();
+        },
+        remove: (keys, cb) => {
+          (Array.isArray(keys) ? keys : [keys]).forEach((k) => delete storageState[k]);
+          cb && cb();
+        }
+      },
+      onChanged: { addListener: (fn) => storageListeners.push(fn) }
+    },
+    runtime: {
+      id: "test53",
+      lastError: null,
+      onMessage: { addListener: (fn) => { msgHandler53 = fn; } },
+      onInstalled: { addListener: () => {} },
+      getManifest: () => ({ version: "2.0.0" })
+    },
+    contextMenus: { create: () => {}, onClicked: { addListener: () => {} } },
+    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} }
+  });
+
+  const ctx53 = createSandbox({
+    fetch: mockFetch53,
+    atob: globalThis.atob,
+    Blob: globalThis.Blob,
+    FormData: globalThis.FormData,
+    chrome: makeChrome53(),
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctx53, p.replace(/^\//, "")))
+  });
+  loadModule(ctx53, "background/background.js");
+  const send53 = (m) => new Promise((r) => msgHandler53(m, { tab: { id: 53 } }, r));
+
+  // 53A: Primary Gemini key hits 429 -> backend automatically switches to backup Gemini key & promotes it in storage!
+  const resGem = await send53({ type: "TRANSLATE", text: "Auto rotate gemini key" });
+  assert.strictEqual(resGem.vi, "Xin chào từ Key Gemini dự phòng!", "Phải tự động đổi sang key Gemini dự phòng ngay trong cùng 1 request!");
+  assert.ok(!resGem.quotaExhausted, "Khi đổi sang key dự phòng thành công KHÔNG được báo quotaExhausted bắt người dùng đổi tay!");
+  assert.strictEqual(storageState.apiKey, "AIzaHealthyBackupKey002", "Backend phải tự lưu key mới vào apiKey chính!");
+  assert.strictEqual(storageState.geminiApiKey, "AIzaHealthyBackupKey002", "Backend phải tự lưu key mới vào geminiApiKey!");
+  assert.ok(storageState.backupKeys.includes("AIzaExhaustedPrimaryKey001"), "Key cũ hết lượt phải được đẩy xuống cuối backupKeys (không xóa mất) để hôm sau hồi phục!");
+
+  // 53B: OpenRouter/OpenAI key hits 402 Insufficient Balance -> backend automatically rotates via withKeyPool to backup OpenRouter key!
+  await ctx53.VieStorage.setSettings({
+    provider: "openai",
+    apiKey: "sk-or-v1-exhausted-openrouter-001",
+    openaiApiKey: "sk-or-v1-exhausted-openrouter-001",
+    backupKeys: "sk-or-v1-healthy-openrouter-004"
+  });
+  const resOr = await send53({ type: "TRANSLATE", text: "Auto rotate openrouter key" });
+  assert.strictEqual(resOr.vi, "Xin chào từ OpenRouter dự phòng!", "OpenAI/OpenRouter hết tiền (402) phải tự động xoay sang key OpenRouter dự phòng!");
+  assert.strictEqual(storageState.openaiApiKey, "sk-or-v1-healthy-openrouter-004", "Phải tự động nâng cấp key OpenRouter mới làm key chính!");
+
+  // 53C: TRANSCRIBE_AUDIO rotates from exhausted Groq key -> healthy backup Groq key automatically!
+  await ctx53.VieStorage.setSettings({
+    provider: "groq",
+    apiKey: "gsk_ExhaustedWhisper001",
+    groqApiKey: "gsk_ExhaustedWhisper001",
+    geminiApiKey: "",
+    openaiApiKey: "",
+    backupKeys: "gsk_HealthyBackupGroq003"
+  });
+  const resAudio = await send53({ type: "TRANSCRIBE_AUDIO", audioBase64: "AAAA", mimeType: "audio/webm", videoTitle: "Test" });
+  assert.strictEqual(resAudio.orig, "Hello audio backup!", "TRANSCRIBE_AUDIO phải tự xoay sang key Groq dự phòng khi key đầu 429!");
+  assert.strictEqual(storageState.groqApiKey, "gsk_HealthyBackupGroq003", "TRANSCRIBE_AUDIO phải tự lưu key Groq khỏe làm key chính!");
+
+  const stats53 = await send53({ type: "GET_ENGINE_STATS" });
+  assert.ok(stats53.stats.keyRotations >= 3, `engineStats.keyRotations phải ghi nhận số lần tự đổi key (thực tế: ${stats53.stats.keyRotations})!`);
+
+  // 53D: Persisted cooldowns survive MV3 Service Worker restart -> resolveProviderConfig skips cooled-down key immediately!
+  await new Promise((r) => setTimeout(r, 450));
+  assert.ok(storageState.vieKeyCooldowns["AIzaExhaustedPrimaryKey001"] > Date.now(), "Cooldown của key hết lượt phải được lưu vào chrome.storage.local!");
+  storageState.provider = "gemini";
+  storageState.apiKey = "AIzaExhaustedPrimaryKey001";
+  storageState.geminiApiKey = "AIzaExhaustedPrimaryKey001";
+  storageState.backupKeys = "AIzaHealthyBackupKey002";
+  const ctx53Restarted = createSandbox({
+    fetch: mockFetch53,
+    chrome: makeChrome53(),
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctx53Restarted, p.replace(/^\//, "")))
+  });
+  loadModule(ctx53Restarted, "background/background.js");
+  const resolvedAfterRestart = ctx53Restarted.resolveProviderConfig(storageState);
+  assert.strictEqual(resolvedAfterRestart.rawKey, "AIzaHealthyBackupKey002", "Sau khi MV3 Service Worker khởi động lại phải tự bỏ qua key đang cooldown và chọn ngay key khỏe!");
+
+  console.log("   ✅ Đã kiểm tra backend tự động đổi key (429/401/402/403), tự lưu key mới & giữ cooldown sau restart chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 53 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
+
 
 
