@@ -3535,6 +3535,12 @@ console.log("5️⃣1️⃣ Kiểm tra thanh công cụ VIE-Translate trên YouT
     exportBilingualSrt: () => { srtExported++; }
   };
 
+  ctxTb.chrome = {
+    runtime: {
+      getURL: (p) => `chrome-extension://mock-id/${p}`
+    }
+  };
+
   loadModule(ctxTb, "content/player-toolbar.js");
 
   // 51A: YouTube (.ytp-right-controls) native injection
@@ -3550,6 +3556,7 @@ console.log("5️⃣1️⃣ Kiểm tra thanh công cụ VIE-Translate trên YouT
   assert.strictEqual(ytInst.platform, "youtube");
   assert.strictEqual(ytRight.children[0], ytInst.button, "Nút VIE-Translate phải đứng đầu trong .ytp-right-controls (trước CC/Settings)!");
   assert.ok(ytInst.button.classList.contains("ytp-button") && ytInst.button.classList.contains("vie-ctrl-yt"));
+  assert.ok(ytInst.button.innerHTML.includes("assets/translate-toad.png"), "Nút toolbar phải dùng logo Translate Toad (assets/translate-toad.png) thay cho biểu tượng bong bóng chat!");
   assert.ok(ytPlayer.classList.contains("vie-toolbar-mounted"), "Container phải gắn class .vie-toolbar-mounted để ẩn nút góc cũ!");
 
   // Open popover & interact with switch, segmented size pill, SRT export, AI audio capture
@@ -3557,7 +3564,8 @@ console.log("5️⃣1️⃣ Kiểm tra thanh công cụ VIE-Translate trên YouT
   assert.strictEqual(ytInst.open, true, "Bấm nút trên thanh công cụ phải mở bảng điều khiển popover!");
   assert.ok(ytInst.panel.classList.contains("vie-open"));
   assert.ok(ytPlayer.classList.contains("vie-panel-open"), "Khi mở panel phải bật .vie-panel-open để giữ control bar YouTube không tự ẩn!");
-  assert.ok(ytInst.panel.innerHTML.includes("VIE-Translate") && ytInst.panel.innerHTML.includes("Tải phụ đề") && ytInst.panel.innerHTML.includes("AI Nghe &amp; Dịch") || ytInst.panel.innerHTML.includes("AI Nghe & Dịch"));
+  assert.ok(ytInst.panel.innerHTML.includes("assets/translate-toad.png"), "Header popover trên video phải dùng logo app Translate Toad!");
+  assert.ok(ytInst.panel.innerHTML.includes("VIE-Translate") && ytInst.panel.innerHTML.includes("Tải phụ đề") && (ytInst.panel.innerHTML.includes("AI Nghe &amp; Dịch") || ytInst.panel.innerHTML.includes("AI Nghe & Dịch")));
 
   // Click toggle switch directly (regression check for button inside row!)
   ytInst.panel.dispatchEvent("click", { target: { closest: () => ({ dataset: { action: "toggle-sub" } }) } });

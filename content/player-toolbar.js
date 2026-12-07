@@ -132,13 +132,26 @@
       .replace(/'/g, "&#39;");
   }
 
-  function getBadgeSvg(size = 22) {
-    return `<svg class="vie-ctrl-svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M4.5 4.2h15c1.27 0 2.3 1.03 2.3 2.3v9.2c0 1.27-1.03 2.3-2.3 2.3h-7.8l-3.9 2.95c-.48.36-1.16.02-1.16-.58V18H4.5c-1.27 0-2.3-1.03-2.3-2.3V6.5c0-1.27 1.03-2.3 2.3-2.3z" fill="currentColor"/>
-      <rect x="6.5" y="9.4" width="1.9" height="3.4" rx="0.95" fill="#121417"/>
-      <rect x="9.6" y="7.5" width="1.9" height="7.2" rx="0.95" fill="#121417"/>
-      <rect x="12.7" y="8.6" width="1.9" height="5.0" rx="0.95" fill="#121417"/>
-      <rect x="15.8" y="9.8" width="1.9" height="2.6" rx="0.95" fill="#121417"/>
+  function getAppLogoUrl() {
+    try {
+      if (typeof chrome !== "undefined" && typeof chrome.runtime?.getURL === "function") {
+        return chrome.runtime.getURL("assets/translate-toad.png");
+      }
+    } catch {}
+    return "";
+  }
+
+  function getToadLogoHtml(size = 24, variant = "ctrl") {
+    const logoUrl = getAppLogoUrl();
+    const imgCls = variant === "panel" ? "vie-pp-logo-img" : "vie-ctrl-logo-img";
+    if (logoUrl) {
+      return `<img class="${imgCls}" src="${escapeHtml(logoUrl)}" width="${size}" height="${size}" alt="Translate Toad" draggable="false" />`;
+    }
+    return `<svg class="vie-ctrl-svg ${imgCls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="10.5" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
+      <circle cx="8.6" cy="9.2" r="1.7" fill="#0f172a"/>
+      <circle cx="15.4" cy="9.2" r="1.7" fill="#0f172a"/>
+      <path d="M8.5 14.2c1.2 1.6 5.8 1.6 7 0" stroke="#059669" stroke-width="1.8" stroke-linecap="round"/>
     </svg>`;
   }
 
@@ -327,7 +340,7 @@
     return `
       <div class="vie-pp-header">
         <div class="vie-pp-brand">
-          <span class="vie-pp-logo ${subOn ? "is-on" : ""}">${getBadgeSvg(20)}</span>
+          <span class="vie-pp-logo ${subOn ? "is-on" : ""}">${getToadLogoHtml(24, "panel")}</span>
           <span class="vie-pp-title">VIE-Translate</span>
         </div>
         <span class="vie-pp-status vie-pp-status-${status.cls}">${escapeHtml(status.text)}</span>
@@ -805,7 +818,7 @@
     btn.type = "button";
     btn.setAttribute("aria-haspopup", "dialog");
     btn.setAttribute("aria-expanded", "false");
-    btn.innerHTML = `${getBadgeSvg(22)}<span class="vie-ctrl-dot" aria-hidden="true"></span>`;
+    btn.innerHTML = `<span class="vie-ctrl-logo-wrap">${getToadLogoHtml(24, "ctrl")}</span><span class="vie-ctrl-dot" aria-hidden="true"></span>`;
     stopPlayerPropagation(btn);
 
     const panel = document.createElement("div");
