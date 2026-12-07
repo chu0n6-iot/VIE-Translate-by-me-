@@ -787,7 +787,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       triggerToadHop();
       if (res?.ok) {
         triggerMicroToast("📚 Đang quét & dịch truyện tranh!");
-        showStatus(`✓ Đã kích hoạt dịch truyện tranh (${res.images || 0} trang ảnh).`, "ok");
+        const countMsg = (res.images || 0) > 0
+          ? ` (${res.images} trang ảnh)`
+          : " (tự động dò & chụp vùng đang xem)";
+        showStatus(`✓ Đã kích hoạt dịch truyện tranh${countMsg}.`, "ok");
         window.close?.();
       } else {
         showStatus(`⚠ ${res?.error || "Không thể kích hoạt dịch truyện trên tab này."}`, "err");

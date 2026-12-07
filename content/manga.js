@@ -61,41 +61,117 @@
     return found;
   }
 
+  function isPlaceholderSrc(src) {
+    const s = String(src || "").trim().toLowerCase();
+    if (!s || s === "about:blank") return true;
+    if (s.startsWith("data:image/gif") || s.startsWith("data:image/svg+xml")) return true;
+    if (s.startsWith("data:image/") && s.length < 220) return true;
+    return /(?:^|[/_-])(?:loading|spinner|placeholder|blank|lazy|dummy|spacer|transparent)(?:[._-]|$)/i.test(s);
+  }
+
+  function extractCssBgUrl(el) {
+    if (!el || el.tagName === "IMG" || el.tagName === "CANVAS") return "";
+    const ds = el.dataset || {};
+    const directAttr = ds.bg || ds.background || ds.backgroundImage || el.getAttribute?.("data-bg") || el.getAttribute?.("data-background-image") || "";
+    if (directAttr && !isPlaceholderSrc(directAttr)) return String(directAttr).trim();
+    const inlineBg = el.style?.backgroundImage || "";
+    let rawBg = inlineBg;
+    if (!rawBg && typeof getComputedStyle === "function") {
+      try {
+        rawBg = getComputedStyle(el)?.backgroundImage || "";
+      } catch {}
+    }
+    const match = String(rawBg || "").match(/url\(\s*["']?([^"')]+)["']?\s*\)/i);
+    const url = match?.[1]?.trim() || "";
+    return url && !isPlaceholderSrc(url) ? url : "";
+  }
+
   function getImageSrc(img) {
     if (!img) return "";
-    let src =
-      img.currentSrc ||
-      img.src ||
-      img.dataset?.src ||
-      img.dataset?.lazySrc ||
-      img.dataset?.original ||
-      img.dataset?.url ||
-      img.dataset?.echo ||
-      img.dataset?.cfsrc ||
-      img.getAttribute("data-src") ||
-      img.getAttribute("data-lazy-src") ||
-      img.getAttribute("data-original") ||
-      "";
-    if (!src && img.srcset) {
-      src = img.srcset.split(",")[0]?.trim().split(/\s+/)[0] || "";
+    if (img.tagName && img.tagName !== "IMG" && img.tagName !== "CANVAS") {
+      return extractCssBgUrl(img);
     }
-    return String(src || "").trim();
+    const ds = img.dataset || {};
+    const attr = (name) => (typeof img.getAttribute === "function" ? img.getAttribute(name) : "") || "";
+    const lazyCandidates = [
+      ds.src,
+      ds.lazySrc,
+      ds.original,
+      ds.lazy,
+      ds.url,
+      ds.fullSrc,
+      ds.image,
+      ds.img,
+      ds.file,
+      ds.echo,
+      ds.cfsrc,
+      attr("data-src"),
+      attr("data-lazy-src"),
+      attr("data-original"),
+      attr("data-lazy"),
+      attr("data-url"),
+      attr("data-full-src"),
+      attr("data-image"),
+      attr("data-img"),
+      attr("data-file")
+    ].map((v) => String(v || "").trim()).filter(Boolean);
+
+    const rawSrcset = ds.srcset || attr("data-srcset") || img.srcset || "";
+    let srcsetUrl = "";
+    if (rawSrcset) {
+      srcsetUrl = rawSrcset.split(",")[0]?.trim().split(/\s+/)[0] || "";
+    }
+    if (!srcsetUrl && img.parentElement?.tagName === "PICTURE") {
+      try {
+        const sources = img.parentElement.querySelectorAll?.("source") || [];
+        for (const sEl of sources) {
+          const candSet = sEl.dataset?.srcset || sEl.getAttribute?.("data-srcset") || sEl.srcset || "";
+          const first = candSet.split(",")[0]?.trim().split(/\s+/)[0] || "";
+          if (first && !isPlaceholderSrc(first)) {
+            srcsetUrl = first;
+            break;
+          }
+        }
+      } catch {}
+    }
+
+    const primary = String(img.currentSrc || img.src || "").trim();
+    const tinyLoaded = (img.naturalWidth || 0) > 0 && (img.naturalWidth || 0) <= 4 && (img.naturalHeight || 0) <= 4;
+    if (primary && !isPlaceholderSrc(primary) && !tinyLoaded) {
+      return primary;
+    }
+
+    const realLazy = lazyCandidates.find((c) => !isPlaceholderSrc(c));
+    if (realLazy) return realLazy;
+    if (srcsetUrl && !isPlaceholderSrc(srcsetUrl)) return srcsetUrl;
+    return primary || lazyCandidates[0] || srcsetUrl || "";
   }
 
   function findPageImages() {
-    const candidates = [
+    const imgsAndCanvases = [
       ...collectAcrossShadowRoots("img"),
       ...collectAcrossShadowRoots("canvas")
     ];
+    const bgContainers = collectAcrossShadowRoots("[style*='background-image'], [data-bg], [data-background-image], .manga-page, .comic-page, .reader-page");
+    const candidates = [...imgsAndCanvases];
+    for (const el of bgContainers) {
+      if (el.tagName === "IMG" || el.tagName === "CANVAS") continue;
+      if (el.querySelector?.("img, canvas")) continue;
+      if (extractCssBgUrl(el)) candidates.push(el);
+    }
+
     return candidates.filter((element) => {
       if (element.closest?.("#vie-manga-toolbar, .vie-manga-layer, .vie-overlay, .vie-player-panel")) return false;
-      const r = element.getBoundingClientRect();
+      const r = element.getBoundingClientRect ? element.getBoundingClientRect() : { width: 0, height: 0 };
       if (element.tagName === "CANVAS") {
         if (element.classList?.contains("vie-manga-inpaint-canvas")) return false;
         return element.width >= 240 && element.height >= 300;
       }
+      if (element.tagName && element.tagName !== "IMG") {
+        return r.width >= 220 && r.height >= 200 && Boolean(extractCssBgUrl(element));
+      }
       const src = getImageSrc(element);
-      const hasSource = Boolean(src);
+      const hasSource = Boolean(src) && !isPlaceholderSrc(src);
       const isMangaPlazaPage =
         location.hostname === "reader.mangaplaza.com" &&
         src.startsWith("blob:") &&
@@ -103,13 +179,18 @@
         element.naturalHeight >= 220;
       if (isMangaPlazaPage) return true;
       if (r.width < 220 || r.height < 200) {
-        if ((element.naturalWidth || 0) >= 400 && (element.naturalHeight || 0) >= 350 && hasSource) {
+        if ((element.naturalWidth || 0) >= 400 && (element.naturalHeight || 0) >= 350 && (hasSource || Boolean(src))) {
+          return true;
+        }
+        // Accept un-laid-out lazy manga images (height 0 before decode) when width >= 220 or inside reader viewport
+        const isNotUiIcon = !/(?:avatar|logo|icon|favicon|badge|spinner|emoji|ads)/i.test(src);
+        if (hasSource && isNotUiIcon && ((r.width >= 220 && r.height === 0) || (r.width === 0 && r.height === 0 && Boolean(element.dataset?.src || element.dataset?.lazySrc || element.dataset?.original || element.getAttribute?.("data-src"))))) {
           return true;
         }
         return false;
       }
       if (r.height < 280 && (element.naturalWidth || 0) < 600) return false;
-      return hasSource || Boolean(element.naturalWidth || element.width);
+      return hasSource || Boolean(src) || Boolean(element.naturalWidth || element.width);
     });
   }
 
@@ -122,10 +203,13 @@
     if (state.forceEnabled) return true;
     if (isSocialOrArticlePlatform()) return true;
     const host = (location.hostname || "").toLowerCase();
-    const knownHosts = /mangaplus|mangadex\.org|mangaplaza\.com|webtoons\.com|tapas\.io|bato\.to|xbato\.com|comick\.io|mangareader|rawkuma|klmanga|weloma|senmanga|comic-walker|shonenjumpplus|tonarinoyj|yanmaga|comic-days|mangakakalot|manganato|chapmanganato|mangabat|asuracomic|mangafire|mangapark|nettruyen|truyenqq|pixiv\.net|seiga\.nicovideo|manga\.|comic\.|\.reader\.|reader\./;
+    const knownHosts = /mangaplus|mangadex\.org|mangaplaza\.com|webtoons\.com|tapas\.io|bato\.to|xbato\.com|comick\.io|mangareader|mangarw\.com|mangaraw|mangakoma|rawkuma|rawdevart|rawotaku|klmanga|klz9|weloma|senmanga|nicomanga|comic-walker|shonenjumpplus|tonarinoyj|yanmaga|comic-days|mangakakalot|manganato|chapmanganato|mangabat|asuracomic|mangafire|mangapark|nettruyen|truyenqq|pixiv\.net|seiga\.nicovideo|manga\.|comic\.|\.reader\.|reader\./;
     if (knownHosts.test(host)) return true;
     const path = `${host}${location.pathname}`.toLowerCase();
     if (/(?:^|[/_-])(?:manga|mangareader|comic|comics|webtoon|manhwa|manhua|speedreader|raw)(?:[/_-]|$)/.test(path)) {
+      return true;
+    }
+    if (/\/read(?:[/?]|$)/.test(location.pathname.toLowerCase()) && /(manga|raw|comic|chap|id=)/i.test(`${host}${location.search}${document.title}`)) {
       return true;
     }
     try {
@@ -134,13 +218,13 @@
       for (const img of imgs) {
         const nw = img.naturalWidth || 0;
         const nh = img.naturalHeight || 0;
-        const r = img.getBoundingClientRect();
+        const r = img.getBoundingClientRect ? img.getBoundingClientRect() : { width: 0, height: 0 };
         if ((nw >= 450 && nh >= 550) || (r.width >= 360 && r.height >= 450)) {
           tallComicImgs++;
           if (tallComicImgs >= 3) break;
         }
       }
-      if (tallComicImgs >= 3 && /(manga|manhwa|manhua|webtoon|comic|chapter|chap|raw)/i.test(`${document.title} ${location.href}`)) {
+      if (tallComicImgs >= 3 && /(manga|manhwa|manhua|webtoon|comic|chapter|chap|raw|read)/i.test(`${document.title} ${location.href}`)) {
         return true;
       }
     } catch {}
@@ -322,8 +406,14 @@
         throw new Error("Canvas truyện đang bị bảo vệ bởi nguồn chéo.");
       }
     }
-    const src = getImageSrc(img);
-    if (!src) throw new Error("Trang không có ảnh đọc được.");
+    const rawSrc = getImageSrc(img);
+    if (!rawSrc || isPlaceholderSrc(rawSrc)) throw new Error("Trang không có ảnh đọc được.");
+    let src = rawSrc;
+    if (!src.startsWith("data:") && !src.startsWith("blob:")) {
+      try {
+        src = new URL(rawSrc, location.href).href;
+      } catch {}
+    }
 
     if (src.startsWith("data:image/")) {
       img._vieMangaDataUrl = src;
@@ -331,7 +421,7 @@
       return await compressDataUrlIfNeeded(src, mime);
     }
 
-    if (src.startsWith("blob:") || (img.complete && img.naturalWidth > 0)) {
+    if (img.tagName === "IMG" && (src.startsWith("blob:") || (img.complete && img.naturalWidth > 0))) {
       try {
         // Keep full-res dataUrl on img._vieMangaDataUrl if tall webtoon strip so slice OCR can read sharp tiles!
         const rawW = img.naturalWidth || img.width;
@@ -350,7 +440,7 @@
         }
       } catch (err) {
         if (src.startsWith("blob:")) {
-          throw new Error("Blob trang MangaPlaza không thể decode: " + err.message);
+          throw new Error("Blob trang truyện không thể decode: " + err.message);
         }
       }
     }
@@ -361,15 +451,20 @@
         const res = await fetch(src, { credentials: "include" });
         if (res.ok) {
           const blob = await res.blob();
-          const dataUrl = await blobToDataUrl(blob);
-          img._vieMangaDataUrl = dataUrl;
-          return await compressDataUrlIfNeeded(dataUrl, blob.type || "image/jpeg");
+          const ct = (blob?.type || "").split(";")[0].trim().toLowerCase();
+          const validType = !ct || ct.startsWith("image/") || ct === "application/octet-stream";
+          const validSize = typeof blob?.size !== "number" || blob.size >= 256;
+          if (validType && validSize) {
+            const dataUrl = await blobToDataUrl(blob);
+            img._vieMangaDataUrl = dataUrl;
+            return await compressDataUrlIfNeeded(dataUrl, ct.startsWith("image/") ? ct : "image/jpeg");
+          }
         }
       } catch {}
     }
 
     // Tier 3: Background Service Worker fetch (bypasses CORS via host_permissions)
-    const fetched = await sendMessage({ type: "FETCH_MANGA_IMAGE", url: src }, 25000);
+    const fetched = await sendMessage({ type: "FETCH_MANGA_IMAGE", url: src, referrer: location.href }, 25000);
     if (fetched?.ok) {
       const fullDataUrl = `data:${fetched.mimeType || "image/jpeg"};base64,${fetched.imageBase64}`;
       img._vieMangaDataUrl = fullDataUrl;
@@ -1448,9 +1543,31 @@
     return [...images].sort((a, b) => dist(a) - dist(b));
   }
 
+  function hydrateLazyImagesSync() {
+    let hydrated = 0;
+    const imgs = collectAcrossShadowRoots("img");
+    for (const img of imgs) {
+      if (img.closest?.("#vie-manga-toolbar, .vie-manga-layer, .vie-overlay, .vie-player-panel")) continue;
+      const cur = String(img.currentSrc || img.src || "").trim();
+      const brokenOrPlaceholder = !cur || isPlaceholderSrc(cur) || (img.complete && (img.naturalWidth || 0) === 0);
+      if (!brokenOrPlaceholder) continue;
+      const lazyUrl = getImageSrc(img);
+      if (!lazyUrl || isPlaceholderSrc(lazyUrl) || lazyUrl === cur) continue;
+      try {
+        if ("loading" in img) img.loading = "eager";
+        img.src = lazyUrl;
+        hydrated++;
+      } catch {}
+    }
+    return hydrated;
+  }
+
   async function revealLazyChapter() {
-    // Non-disruptive lazy check: never hijack the user's scroll position!
-    return;
+    // Non-disruptive lazy hydration: trigger eager load via attributes without hijacking user scroll!
+    const count = hydrateLazyImagesSync();
+    if (count > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
   }
 
   function findTextBlocks() {
@@ -1535,12 +1652,19 @@
   }
 
   function isImageReadyForScan(img) {
+    if (!img) return false;
+    if (img.tagName === "CANVAS") return img.width >= 240 && img.height >= 300;
     const src = getImageSrc(img);
+    const hasValidSrc = Boolean(src) && !isPlaceholderSrc(src);
     if (location.hostname === "reader.mangaplaza.com" && src.startsWith("blob:") && (img.naturalWidth || 0) >= 400) {
       return true;
     }
-    const r = img.getBoundingClientRect();
-    return (r.width >= 220 && r.height >= 200) || ((img.naturalWidth || 0) >= 400 && (img.naturalHeight || 0) >= 350);
+    const r = img.getBoundingClientRect ? img.getBoundingClientRect() : { width: 0, height: 0 };
+    if ((r.width >= 220 && r.height >= 200) || ((img.naturalWidth || 0) >= 400 && (img.naturalHeight || 0) >= 350)) {
+      return true;
+    }
+    const isNotUiIcon = !/(?:avatar|logo|icon|favicon|badge|spinner|emoji|ads)/i.test(src);
+    return hasValidSrc && isNotUiIcon && (r.width >= 220 || Boolean(img.dataset?.src || img.dataset?.lazySrc || img.dataset?.original || img.getAttribute?.("data-src")));
   }
 
   function needsScan(img, retryEmpty = false) {
@@ -1618,11 +1742,16 @@
     await revealLazyChapter();
 
     let images = [];
-    for (let attempt = 0; attempt < 5 && !images.length; attempt++) {
+    for (let attempt = 0; attempt < 3 && !images.length; attempt++) {
       images = sortImagesByViewportProximity(findPageImages().filter(isImageReadyForScan));
       if (!images.length) await new Promise((resolve) => setTimeout(resolve, 400));
     }
     if (!images.length) {
+      if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+        showMangaNotice("ℹ️ Không thấy thẻ <img> đọc được — tự động chụp vùng truyện đang xem để dịch...", 4000);
+        await captureVisibleScreenAndScan();
+        return;
+      }
       const toolbar = ensureToolbar();
       if (toolbar) toolbar.querySelector('[data-action="scan"]').textContent = "⚠️ Chưa thấy trang";
       showMangaNotice("⚠️ Chưa thấy ảnh truyện đang hiển thị. Hãy cuộn tới trang truyện hoặc bấm [📸 Chụp quét] / [✂️ Khoanh vùng]!");
@@ -1670,6 +1799,12 @@
     const scannedCount = [...state.cachedOcr.entries()].reduce((sum, [img, ocr]) =>
       img.isConnected ? sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length : sum, 0);
     if (!scannedCount) {
+      const isImageAccessBlocked = /(?:tải được ảnh|không có ảnh|cloudflare|anti-hotlink|bảo vệ|bị chặn|http\s*40[13]|http\s*404|decode|canvas|giữ chỗ)/i.test(lastError);
+      if (isImageAccessBlocked && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+        showMangaNotice("ℹ️ Ảnh nguồn bị chặn hotlink/CORS — tự động chụp vùng màn hình để dịch...", 4000);
+        await captureVisibleScreenAndScan();
+        return;
+      }
       if (lastError) {
         showMangaNotice(`⚠️ ${lastError} — Mẹo: Thử bấm [📸 Chụp quét] hoặc [✂️ Khoanh vùng]!`);
       } else {
@@ -2083,6 +2218,7 @@
     state.dismissed = false;
     state.forceEnabled = true;
     ensureToolbar();
+    hydrateLazyImagesSync();
     const imgs = findPageImages();
     scanVisiblePages().catch((err) => console.warn("[VIE Manga] Force scan:", err));
     return { ok: true, images: imgs.length };
@@ -2217,6 +2353,8 @@
       exportPNG,
       exportPDF,
       exportExcel,
+      getImageSrc,
+      hydrateLazyImagesSync,
       findPageImages,
       isSupportedMangaOrTextPage,
       computeRegionIoU,

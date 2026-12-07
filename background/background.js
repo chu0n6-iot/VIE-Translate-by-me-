@@ -1335,16 +1335,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (!res.ok) throw new Error(`Không tải được ảnh (HTTP ${res.status}).`);
       const blob = await res.blob();
+      const headerCt = (res.headers?.get?.("content-type") || "").toLowerCase();
+      const blobCt = (blob?.type || headerCt || "").split(";")[0].trim().toLowerCase();
+      if (blobCt && !blobCt.startsWith("image/") && blobCt !== "application/octet-stream") {
+        throw new Error(`Nguồn ảnh trả về ${blobCt} thay vì ảnh (Cloudflare/Anti-hotlink).`);
+      }
+      if (typeof blob?.size === "number" && blob.size > 0 && blob.size < 256) {
+        throw new Error("Ảnh tải về quá nhỏ hoặc là ảnh giữ chỗ.");
+      }
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
         reader.onerror = () => reject(new Error("Không đọc được dữ liệu ảnh."));
         reader.readAsDataURL(blob);
       });
+      const mimeOut = blobCt.startsWith("image/") ? blobCt : "image/jpeg";
       return {
         ok: true,
         imageBase64: String(dataUrl).replace(/^data:[^;]+;base64,/, ""),
-        mimeType: blob.type || "image/jpeg"
+        mimeType: mimeOut
       };
     })()
       .then(sendResponse)
@@ -1530,6 +1539,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       let lastErrMsg = "";
       let sawQuotaErr = false;
       let sawBillingErr = false;
+      let sawAuthErr = false;
+      const hasAnyVisionKey = geminiKeys.length > 0 || openAiKeys.length > 0 || groqKeys.length > 0;
       const normalizeVisionResult = (res) => {
         if (!res || !Array.isArray(res.regions)) return res;
         const sanitized = self.VieGemini?.sanitizeMangaRegions
@@ -1576,6 +1587,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               sawQuotaErr = true;
               markKeyCooldown(apiKey, err);
             } else if (isAuthError(err)) {
+              sawAuthErr = true;
               markKeyCooldown(apiKey, err);
             }
           }
@@ -1610,6 +1622,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               sawQuotaErr = true;
               markKeyCooldown(apiKey, err);
             } else if (isBillingError(err) || isAuthError(err)) {
+              if (isBillingError(err)) sawBillingErr = true;
+              if (isAuthError(err)) sawAuthErr = true;
               markKeyCooldown(apiKey, err);
             }
           }
@@ -1646,6 +1660,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               sawQuotaErr = true;
               markKeyCooldown(apiKey, err);
             } else if (isBillingError(err) || isAuthError(err)) {
+              if (isBillingError(err)) sawBillingErr = true;
+              if (isAuthError(err)) sawAuthErr = true;
               markKeyCooldown(apiKey, err);
             }
           }
@@ -1706,10 +1722,18 @@ Return ONLY valid JSON:
         };
       }
 
+      if (hasAnyVisionKey || lastErrMsg) {
+        return {
+          ok: false,
+          error: sawAuthErr ? "AUTH_ERROR" : "OCR_FAILED",
+          message: lastErrMsg || "Không OCR được trang truyện với key/model hiện tại."
+        };
+      }
+
       return {
         ok: false,
         error: "NO_KEY",
-        message: lastErrMsg || "OCR truyện hiện cần key Gemini, Groq Vision, OpenRouter Vision hoặc Vision Model cục bộ (Qwen2.5-VL / Gemma 3 trên Ollama/LM Studio)."
+        message: "OCR truyện hiện cần key Gemini, Groq Vision, OpenRouter Vision hoặc Vision Model cục bộ (Qwen2.5-VL / Gemma 3 trên Ollama/LM Studio)."
       };
     })()
       .then(sendResponse)

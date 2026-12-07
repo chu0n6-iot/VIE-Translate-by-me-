@@ -4209,7 +4209,184 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Auto-Sync Bridge, Atom Fallback, Disk Watcher & Tiêm nóng không cần F5!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 55 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// ==========================================
+// TEST 56: MangaReaderWeb (mangarw.com), Lazy Placeholder Hydration, Cloudflare HTML Guard & NO_KEY Error Accuracy
+// ==========================================
+await (async function test56_mangarwAndOcrDiagnostics() {
+  console.log("📌 Test 56: Kiểm tra quét ảnh mangarw.com, chống HTML Cloudflare & không báo nhầm NO_KEY...");
+
+  // 56A: mangarw.com support, placeholder override, CSS background-image panel, hydrateLazyImagesSync & auto-capture fallback
+  const fakeLazyImg = {
+    tagName: "IMG",
+    src: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+    currentSrc: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+    dataset: { src: "https://cdn.mangarw.com/ch6124/001.jpg" },
+    complete: true,
+    naturalWidth: 1,
+    naturalHeight: 1,
+    loading: "lazy",
+    closest: () => null,
+    getAttribute: (n) => (n === "data-src" ? "https://cdn.mangarw.com/ch6124/001.jpg" : ""),
+    getBoundingClientRect: () => ({ top: 40, left: 0, width: 800, height: 0 })
+  };
+  const fakeBgPanel = {
+    tagName: "DIV",
+    className: "manga-page",
+    dataset: {},
+    style: { backgroundImage: 'url("https://cdn.mangarw.com/ch6124/002.webp")' },
+    closest: () => null,
+    querySelector: () => null,
+    getAttribute: () => "",
+    getBoundingClientRect: () => ({ top: 1200, left: 0, width: 800, height: 1150 })
+  };
+
+  let allImgs56 = [fakeLazyImg];
+  let bgEls56 = [fakeBgPanel];
+  let captureCalls56 = 0;
+  let noticeEl56 = { id: "vie-manga-notice", className: "", style: {}, textContent: "" };
+  const toolbarBtn56 = { textContent: "", addEventListener: () => {} };
+  const toolbarEl56 = {
+    id: "vie-manga-toolbar",
+    className: "",
+    style: {},
+    querySelector: () => toolbarBtn56,
+    addEventListener: () => {}
+  };
+
+  const ctx56m = createSandbox({
+    window: { innerWidth: 1280, innerHeight: 900, scrollX: 0, scrollY: 0 },
+    location: { hostname: "mangarw.com", pathname: "/read", search: "?id=6124", href: "https://mangarw.com/read?id=6124" },
+    document: {
+      title: "One Piece Raw - mangarw.com",
+      body: { appendChild: () => {} },
+      documentElement: { clientWidth: 1280, clientHeight: 900 },
+      getElementById: (id) => (id === "vie-manga-toolbar" ? toolbarEl56 : id === "vie-manga-notice" ? noticeEl56 : null),
+      querySelectorAll: (sel) => {
+        if (sel === "img") return allImgs56;
+        if (sel.includes("background-image")) return bgEls56;
+        return [];
+      },
+      createElement: (tag) => ({
+        tagName: String(tag || "div").toUpperCase(),
+        style: {},
+        classList: { add: () => {}, contains: () => false },
+        addEventListener: () => {},
+        querySelector: () => toolbarBtn56,
+        remove: () => {}
+      })
+    },
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage: (msg, cb) => {
+          if (msg.type === "CAPTURE_VISIBLE_MANGA") {
+            captureCalls56++;
+            cb({ ok: false, error: "Mock capture stop" });
+            return;
+          }
+          cb({ ok: false, error: "Cloudflare blocked" });
+        }
+      }
+    }
+  });
+  loadModule(ctx56m, "content/manga.js");
+
+  assert.strictEqual(ctx56m.VieManga.isSupportedMangaOrTextPage(), true, "mangarw.com/read?id=6124 phải được nhận diện là trang đọc truyện!");
+  assert.strictEqual(
+    ctx56m.VieManga.getImageSrc(fakeLazyImg),
+    "https://cdn.mangarw.com/ch6124/001.jpg",
+    "getImageSrc phải bỏ qua placeholder 1x1 GIF và lấy URL thật từ data-src!"
+  );
+  assert.strictEqual(
+    ctx56m.VieManga.getImageSrc(fakeBgPanel),
+    "https://cdn.mangarw.com/ch6124/002.webp",
+    "getImageSrc phải đọc được ảnh từ CSS background-image!"
+  );
+  const found56 = ctx56m.VieManga.findPageImages();
+  assert.strictEqual(found56.length, 2, "findPageImages phải tìm thấy cả ảnh lazy height=0 và panel background-image!");
+
+  const hydrated56 = ctx56m.VieManga.hydrateLazyImagesSync();
+  assert.strictEqual(hydrated56, 1, "hydrateLazyImagesSync phải gán URL thật vào img.src!");
+  assert.strictEqual(fakeLazyImg.src, "https://cdn.mangarw.com/ch6124/001.jpg");
+  assert.strictEqual(fakeLazyImg.loading, "eager");
+
+  // When DOM is completely empty (e.g. shadow/canvas obfuscation), scanVisiblePages must auto-trigger CAPTURE_VISIBLE_MANGA!
+  allImgs56 = [];
+  bgEls56 = [];
+  await ctx56m.VieManga.scanVisiblePages();
+  assert.strictEqual(captureCalls56, 1, "Khi không thấy <img> đọc được, scanVisiblePages phải tự động chụp màn hình (CAPTURE_VISIBLE_MANGA)!");
+
+  // 56B: FETCH_MANGA_IMAGE must reject Cloudflare text/html responses, and SCAN_MANGA_PAGE must NOT report NO_KEY when keys exist!
+  let bgHandler56 = null;
+  const ctx56bg = createSandbox({
+    FileReader: class {
+      readAsDataURL(blob) {
+        this.result = `data:${blob.type};base64,SGVsbG8=`;
+        if (this.onload) this.onload();
+      }
+    },
+    fetch: async (url) => {
+      if (String(url).includes("cloudflare-html")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "text/html; charset=utf-8" },
+          blob: async () => ({ type: "text/html", size: 4200 })
+        };
+      }
+      return {
+        ok: false,
+        status: 400,
+        text: async () => JSON.stringify({ error: { message: "Unable to process input image (400)" } })
+      };
+    },
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctx56bg, p.replace(/^\//, ""))),
+    chrome: {
+      storage: {
+        local: {
+          get: (keys, cb) => cb({ ...(typeof keys === "object" && keys ? keys : {}), provider: "gemini", apiKey: "AIzaFakeKey1234567890" }),
+          set: (_v, cb) => cb && cb()
+        },
+        onChanged: { addListener: () => {} }
+      },
+      runtime: {
+        id: "test56",
+        getURL: (p) => `chrome-extension://mock/${p}`,
+        getManifest: () => ({ version: "2.0.0" }),
+        onMessage: { addListener: (fn) => { bgHandler56 = fn; } },
+        onInstalled: { addListener: () => {} }
+      },
+      alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} }
+    }
+  });
+  loadModule(ctx56bg, "background/background.js");
+
+  const htmlFetchRes = await new Promise((resolve) => {
+    bgHandler56({ type: "FETCH_MANGA_IMAGE", url: "https://cdn.mangarw.com/cloudflare-html.jpg" }, {}, resolve);
+  });
+  assert.strictEqual(htmlFetchRes.ok, false, "FETCH_MANGA_IMAGE phải từ chối trang text/html do Cloudflare trả về!");
+  assert.ok(htmlFetchRes.error.includes("text/html"), "Lỗi FETCH_MANGA_IMAGE phải nêu rõ text/html!");
+
+  // Override VieGemini.scanMangaPage to fail with HTTP 400 (non-quota, non-billing) while Gemini key exists
+  ctx56bg.VieGemini = {
+    scanMangaPage: async () => {
+      throw new Error("HTTP 400: Unable to process input image");
+    }
+  };
+  const ocrErrRes = await new Promise((resolve) => {
+    bgHandler56({ type: "SCAN_MANGA_PAGE", imageBase64: "AAAA", mimeType: "image/jpeg" }, { tab: { id: 1 } }, resolve);
+  });
+  assert.strictEqual(ocrErrRes.ok, false);
+  assert.notStrictEqual(ocrErrRes.error, "NO_KEY", "Khi đã có API Key nhưng Vision lỗi 400, KHÔNG được trả về error NO_KEY!");
+  assert.strictEqual(ocrErrRes.error, "OCR_FAILED", "Phải trả về error OCR_FAILED cùng chi tiết lỗi thật!");
+  assert.ok(ocrErrRes.message.includes("HTTP 400"), "Phải giữ nguyên thông báo lỗi HTTP 400!");
+
+  console.log("   ✅ Đã kiểm tra xong mangarw.com, Cloudflare HTML Guard & chẩn đoán OCR chính xác!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 56 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 
