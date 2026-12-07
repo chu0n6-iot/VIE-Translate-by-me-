@@ -227,32 +227,100 @@
     throw cd;
   }
 
-  async function transcribeWithGroqWhisper(audioBase64, mimeType, apiKey, prompt = "") {
-    const binary = atob(audioBase64);
+  function extFromMime(mimeType) {
+    const m = String(mimeType || "").toLowerCase();
+    if (m.includes("mp4") || m.includes("m4a") || m.includes("aac")) return "audio.mp4";
+    if (m.includes("mpeg") || m.includes("mp3")) return "audio.mp3";
+    if (m.includes("webm")) return "audio.webm";
+    if (m.includes("ogg") || m.includes("opus")) return "audio.ogg";
+    if (m.includes("wav")) return "audio.wav";
+    return "audio.webm";
+  }
+
+  function toAudioBlob(audioInput, mimeType) {
+    const cleanMime = String(mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
+    if (typeof Blob !== "undefined" && audioInput instanceof Blob) {
+      return audioInput.type ? audioInput : new Blob([audioInput], { type: cleanMime });
+    }
+    if (audioInput instanceof Uint8Array) {
+      return new Blob([audioInput], { type: cleanMime });
+    }
+    if (audioInput instanceof ArrayBuffer) {
+      return new Blob([new Uint8Array(audioInput)], { type: cleanMime });
+    }
+    if (ArrayBuffer.isView(audioInput)) {
+      return new Blob([new Uint8Array(audioInput.buffer, audioInput.byteOffset, audioInput.byteLength)], { type: cleanMime });
+    }
+    if (Array.isArray(audioInput)) {
+      return new Blob([new Uint8Array(audioInput)], { type: cleanMime });
+    }
+    const binary = atob(String(audioInput || ""));
     const len = binary.length;
     const bytes = new Uint8Array(len);
     for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
-    const blob = new Blob([bytes], { type: mimeType || "audio/webm" });
+    return new Blob([bytes], { type: cleanMime });
+  }
+
+  async function callGroqWhisper(audioInput, mimeType, apiKey, prompt = "", responseFormat = "json") {
+    const blob = toAudioBlob(audioInput, mimeType);
+    const filename = extFromMime(mimeType || blob.type);
 
     const form = new FormData();
-    form.append("file", blob, "audio.webm");
+    form.append("file", blob, filename);
     form.append("model", "whisper-large-v3-turbo");
-    form.append("response_format", "json");
+    form.append("response_format", responseFormat);
     if (prompt) form.append("prompt", prompt.slice(0, 200));
 
-    const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey.trim()}` },
-      body: form
-    });
-    if (!res.ok) {
-      const err = new Error(`Groq Whisper error ${res.status}`);
-      err.status = res.status;
-      if (res.status === 429) err.isQuotaExceeded = true;
-      throw err;
+    const ctrl = new AbortController();
+    const timeoutMs = responseFormat === "verbose_json" ? 30000 : 20000;
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: { Authorization: `Bearer ${String(apiKey || "").trim()}` },
+        body: form
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        const msg = errJson?.error?.message || `Groq Whisper error ${res.status}`;
+        const err = new Error(msg);
+        err.status = res.status;
+        if (res.status === 429 || /rate_limit|quota/i.test(msg)) err.isQuotaExceeded = true;
+        throw err;
+      }
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
     }
-    const data = await res.json();
+  }
+
+  async function transcribeWithGroqWhisper(audioBase64, mimeType, apiKey, prompt = "") {
+    const data = await callGroqWhisper(audioBase64, mimeType, apiKey, prompt, "json");
     return (data?.text || "").trim();
+  }
+
+  async function transcribeSegmentsWithGroqWhisper(audioInput, mimeType, apiKey, prompt = "") {
+    const data = await callGroqWhisper(audioInput, mimeType, apiKey, prompt, "verbose_json");
+    const fullText = String(data?.text || "").trim();
+    const rawSegs = Array.isArray(data?.segments) ? data.segments : [];
+    const segments = rawSegs
+      .map((seg) => {
+        const text = String(seg?.text || "").trim();
+        if (!text) return null;
+        const start = Number.isFinite(Number(seg?.start)) ? Math.max(0, Number(seg.start)) : 0;
+        const rawEnd = Number.isFinite(Number(seg?.end)) ? Number(seg.end) : start + 4;
+        const end = Math.max(start + 0.4, rawEnd);
+        return { start, end, text };
+      })
+      .filter(Boolean);
+    if (!segments.length && fullText) {
+      segments.push({ start: 0, end: 4, text: fullText });
+    }
+    return {
+      text: fullText || segments.map((s) => s.text).join(" "),
+      segments
+    };
   }
 
   async function callGroqJson(prompt, apiKey, maxTokens = 1200, timeoutMs = 9000) {
@@ -403,6 +471,7 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly enclosing each bubble.
     callGroqChat,
     translateWithGroqAuto,
     transcribeWithGroqWhisper,
+    transcribeSegmentsWithGroqWhisper,
     lookupWordWithGroq,
     explainSceneWithGroq,
     scanMangaPageWithGroq

@@ -903,6 +903,328 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
   return out;
 }
 
+const MAX_MEDIA_SEGMENTS_CACHE = 40;
+const MAX_MEDIA_FETCH_BYTES = 24 * 1024 * 1024;
+const MAX_GEMINI_INLINE_BYTES = 15 * 1024 * 1024;
+const mediaSegmentsCache = new Map();
+const mediaInFlight = new Map();
+
+function hashMediaInput(input) {
+  let h = 2166136261;
+  if (input instanceof Uint8Array) {
+    const step = Math.max(1, Math.floor(input.length / 2048));
+    for (let i = 0; i < input.length; i += step) {
+      h ^= input[i];
+      h = Math.imul(h, 16777619);
+    }
+    return `b:${input.length}:${(h >>> 0).toString(36)}`;
+  }
+  const s = String(input || "");
+  const step = Math.max(1, Math.floor(s.length / 2048));
+  for (let i = 0; i < s.length; i += step) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `s:${s.length}:${(h >>> 0).toString(36)}`;
+}
+
+function getCachedMediaSegments(key) {
+  if (!mediaSegmentsCache.has(key)) return null;
+  const val = mediaSegmentsCache.get(key);
+  mediaSegmentsCache.delete(key);
+  mediaSegmentsCache.set(key, val);
+  return val;
+}
+
+function setCachedMediaSegments(key, val) {
+  if (!val || !val.ok) return;
+  if (mediaSegmentsCache.has(key)) mediaSegmentsCache.delete(key);
+  else if (mediaSegmentsCache.size >= MAX_MEDIA_SEGMENTS_CACHE) {
+    const oldestKey = mediaSegmentsCache.keys().next().value;
+    mediaSegmentsCache.delete(oldestKey);
+  }
+  mediaSegmentsCache.set(key, val);
+}
+
+function inferMediaMime(contentType, mediaUrl, fallbackMime) {
+  const ct = String(contentType || "").split(";")[0].trim().toLowerCase();
+  if (ct && (ct.startsWith("audio/") || ct.startsWith("video/"))) {
+    return ct;
+  }
+  const cleanPath = String(mediaUrl || "").split(/[?#]/)[0].toLowerCase();
+  if (/\.(mp4|m4v)$/i.test(cleanPath)) return "video/mp4";
+  if (/\.(m4a|aac)$/i.test(cleanPath)) return "audio/mp4";
+  if (/\.webm$/i.test(cleanPath)) return "video/webm";
+  if (/\.mp3$/i.test(cleanPath)) return "audio/mpeg";
+  if (/\.(ogg|oga|opus)$/i.test(cleanPath)) return "audio/ogg";
+  if (/\.wav$/i.test(cleanPath)) return "audio/wav";
+  return String(fallbackMime || "").split(";")[0].trim() || "video/mp4";
+}
+
+function uint8ToBase64(bytes) {
+  if (!bytes || !bytes.length) return "";
+  const CHUNK = 0x8000;
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
+  }
+  return btoa(parts.join(""));
+}
+
+function base64ByteLength(b64) {
+  const s = String(b64 || "").replace(/=+$/, "");
+  return Math.floor((s.length * 3) / 4);
+}
+
+async function fetchMediaBytes(mediaUrl, fallbackMime) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error("MEDIA_FETCH_TIMEOUT")), 20000);
+  try {
+    const res = await fetch(mediaUrl, { signal: ctrl.signal, credentials: "include" });
+    if (!res.ok) {
+      return { ok: false, error: `MEDIA_HTTP_${res.status}` };
+    }
+    const contentLength = Number(res.headers.get("content-length") || 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_MEDIA_FETCH_BYTES) {
+      try { ctrl.abort(); } catch {}
+      return { ok: false, error: "MEDIA_TOO_LARGE" };
+    }
+    const mimeType = inferMediaMime(res.headers.get("content-type"), mediaUrl, fallbackMime);
+    if (res.body && typeof res.body.getReader === "function") {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || !value.byteLength) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_MEDIA_FETCH_BYTES) {
+          try { ctrl.abort(); } catch {}
+          try { await reader.cancel(); } catch {}
+          return { ok: false, error: "MEDIA_TOO_LARGE" };
+        }
+        chunks.push(value);
+      }
+      const combined = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const c of chunks) {
+        combined.set(c, offset);
+        offset += c.byteLength;
+      }
+      return { ok: true, bytes: combined, mimeType };
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > MAX_MEDIA_FETCH_BYTES) {
+      return { ok: false, error: "MEDIA_TOO_LARGE" };
+    }
+    return { ok: true, bytes: buf, mimeType };
+  } catch (err) {
+    return { ok: false, error: err?.message || "MEDIA_FETCH_FAILED" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleTranscribeMediaSegments(msg, tabId) {
+  const rawUrl = typeof msg.mediaUrl === "string" ? msg.mediaUrl.trim() : "";
+  const cleanMediaUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
+
+  let inlineBytes = null;
+  let inlineBase64 = "";
+  if (!cleanMediaUrl) {
+    const rawByteSource = msg.audioBytes || msg.bytes || (typeof msg.audioBase64 !== "string" ? msg.audioBase64 : null);
+    if (rawByteSource instanceof Uint8Array) {
+      inlineBytes = rawByteSource;
+    } else if (rawByteSource instanceof ArrayBuffer) {
+      inlineBytes = new Uint8Array(rawByteSource);
+    } else if (ArrayBuffer.isView(rawByteSource)) {
+      inlineBytes = new Uint8Array(rawByteSource.buffer, rawByteSource.byteOffset, rawByteSource.byteLength);
+    } else if (Array.isArray(rawByteSource)) {
+      inlineBytes = new Uint8Array(rawByteSource);
+    } else if (typeof msg.audioBase64 === "string" && msg.audioBase64.trim()) {
+      inlineBase64 = msg.audioBase64.trim();
+    }
+    if (!inlineBytes && !inlineBase64) {
+      return { ok: false, error: "EMPTY_MEDIA", cues: [] };
+    }
+    const inlineSize = inlineBytes ? inlineBytes.byteLength : base64ByteLength(inlineBase64);
+    if (inlineSize > MAX_MEDIA_FETCH_BYTES) {
+      return { ok: false, error: "MEDIA_TOO_LARGE", cues: [] };
+    }
+  }
+
+  const s = await self.VieStorage.getSettings();
+  const targetLang = s.targetLang || "vi";
+  const secondaryLang = s.secondaryLang || "orig";
+  const timeOffsetSec = Number(msg.timeOffsetSec) || 0;
+  const sourceId = cleanMediaUrl || hashMediaInput(inlineBytes || inlineBase64);
+  const cacheKey = `${sourceId}|${targetLang}|${secondaryLang}|${timeOffsetSec}`;
+
+  const cached = getCachedMediaSegments(cacheKey);
+  if (cached) return cached;
+  if (mediaInFlight.has(cacheKey)) return mediaInFlight.get(cacheKey);
+
+  const task = (async () => {
+    try {
+      const now = Date.now();
+      const allPool = buildKeyPool(s, s.apiKey || s.groqApiKey || s.geminiApiKey || "");
+      const groqKeys = allPool.filter((k) => getKeyProvider(k, s) === "groq");
+      const geminiKeys = allPool.filter((k) => getKeyProvider(k, s) === "gemini");
+      const availGroq = groqKeys.filter((k) => (keyCooldown.get(k) || 0) <= now);
+      const availGemini = geminiKeys.filter((k) => (keyCooldown.get(k) || 0) <= now);
+      const tryGroqList = availGroq.length ? availGroq : groqKeys;
+      const tryGeminiList = availGemini.length ? availGemini : geminiKeys;
+
+      if (!s.whisperEnabled && !tryGroqList.length && !tryGeminiList.length) {
+        return { ok: false, error: "NO_KEY", cues: [] };
+      }
+
+      let audioInput;
+      let mimeType;
+      let byteLength;
+      if (cleanMediaUrl) {
+        const fetched = await fetchMediaBytes(cleanMediaUrl, msg.mimeType);
+        if (!fetched.ok) {
+          return { ok: false, error: fetched.error || "MEDIA_FETCH_FAILED", cues: [] };
+        }
+        audioInput = fetched.bytes;
+        mimeType = fetched.mimeType;
+        byteLength = fetched.bytes.byteLength;
+      } else {
+        audioInput = inlineBytes || inlineBase64;
+        mimeType = inferMediaMime("", "", msg.mimeType || "audio/webm");
+        byteLength = inlineBytes ? inlineBytes.byteLength : base64ByteLength(inlineBase64);
+      }
+
+      if (!audioInput || !byteLength) {
+        return { ok: false, error: "EMPTY_MEDIA", cues: [] };
+      }
+
+      let rawResult = null;
+      let lastErr = null;
+      const promptHint = (msg.videoTitle || "").trim();
+
+      if (s.whisperEnabled) {
+        try {
+          const wRes = await self.VieWhisper.transcribeSegments(s, audioInput, mimeType, promptHint);
+          if (wRes && Array.isArray(wRes.segments)) {
+            rawResult = { segments: wRes.segments };
+          }
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+
+      if (!rawResult && tryGroqList.length) {
+        const failedGroq = [];
+        for (const gk of tryGroqList) {
+          try {
+            const gRes = await self.VieGroq.transcribeSegmentsWithGroqWhisper(audioInput, mimeType, gk, promptHint);
+            if (failedGroq.length > 0) promoteWorkingKey(s, gk, "groq", failedGroq);
+            if (gRes && Array.isArray(gRes.segments)) {
+              rawResult = { segments: gRes.segments };
+            }
+            break;
+          } catch (err) {
+            lastErr = err;
+            failedGroq.push(gk);
+            if (isQuotaError(err) || isBillingError(err) || isAuthError(err)) markKeyCooldown(gk, err);
+          }
+        }
+      }
+
+      if (!rawResult && tryGeminiList.length) {
+        if (byteLength <= MAX_GEMINI_INLINE_BYTES) {
+          const b64 = typeof audioInput === "string" ? audioInput : uint8ToBase64(audioInput);
+          const failedGem = [];
+          for (const gemKey of tryGeminiList) {
+            try {
+              const gemRes = await self.VieGemini.transcribeSegmentsWithGeminiAudio({
+                audioBase64: b64,
+                mimeType,
+                geminiKey: gemKey,
+                targetLang
+              });
+              if (gemRes && Array.isArray(gemRes.segments)) {
+                if (failedGem.length > 0) promoteWorkingKey(s, gemKey, "gemini", failedGem);
+                rawResult = { segments: gemRes.segments };
+                break;
+              }
+            } catch (err) {
+              lastErr = err;
+              failedGem.push(gemKey);
+              if (isQuotaError(err) || isBillingError(err) || isAuthError(err)) markKeyCooldown(gemKey, err);
+            }
+          }
+        } else if (!lastErr) {
+          lastErr = new Error("MEDIA_TOO_LARGE");
+        }
+      }
+
+      if (!rawResult) {
+        return { ok: false, error: lastErr?.message || "TRANSCRIBE_FAILED", cues: [] };
+      }
+
+      const splitMulti = s.multiSpeakerSplit !== false;
+      const normalizedCues = [];
+      for (const seg of rawResult.segments) {
+        if (!seg || typeof seg !== "object") continue;
+        const rawText = String(seg.orig || seg.text || "").trim();
+        const text = self.VieStorage?.formatMultiSpeakerDialogue
+          ? self.VieStorage.formatMultiSpeakerDialogue(rawText, splitMulti)
+          : rawText;
+        if (!text || isWhisperNoise(text) || self.VieStorage?.isAiMetaOrPromptLeak?.(text)) continue;
+
+        let vi = String(seg.vi || "").trim();
+        if (vi && self.VieStorage?.isAiMetaOrPromptLeak?.(vi)) vi = "";
+
+        const start = Math.max(0, (Number(seg.start) || 0) + timeOffsetSec);
+        const rawEnd = (Number.isFinite(Number(seg.end)) ? Number(seg.end) : (Number(seg.start) || 0) + 3) + timeOffsetSec;
+        const end = Math.max(start + 0.8, rawEnd);
+        normalizedCues.push({ start, end, text, vi, sub2: "" });
+      }
+
+      const needsSub2 = Boolean(secondaryLang && secondaryLang !== "orig" && secondaryLang !== "none" && secondaryLang !== targetLang);
+      const textsToTranslate = [];
+      const seen = new Set();
+      for (const cue of normalizedCues) {
+        if ((!cue.vi || needsSub2) && !seen.has(cue.text)) {
+          seen.add(cue.text);
+          textsToTranslate.push(cue.text);
+        }
+      }
+
+      if (textsToTranslate.length > 0) {
+        const contextStr = (msg.videoTitle || "") + (msg.videoContext ? " | Mô tả: " + msg.videoContext : "");
+        const viMap = {};
+        const sub2Map = {};
+        for (let i = 0; i < textsToTranslate.length; i += 12) {
+          const chunk = textsToTranslate.slice(i, i + 12);
+          try {
+            const batchRes = await handleTranslateBatch(chunk, contextStr, tabId);
+            if (batchRes?.results) Object.assign(viMap, batchRes.results);
+            if (batchRes?.sub2Results) Object.assign(sub2Map, batchRes.sub2Results);
+          } catch {}
+        }
+        for (const cue of normalizedCues) {
+          if (!cue.vi && viMap[cue.text]) cue.vi = viMap[cue.text];
+          if (needsSub2 && sub2Map[cue.text]) cue.sub2 = sub2Map[cue.text];
+        }
+      }
+
+      const out = { ok: true, cues: normalizedCues };
+      setCachedMediaSegments(cacheKey, out);
+      return out;
+    } finally {
+      mediaInFlight.delete(cacheKey);
+    }
+  })();
+
+  mediaInFlight.set(cacheKey, task);
+  return task;
+}
+
 // Message Dispatcher
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.type) return;
@@ -1012,6 +1334,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })()
       .then(sendResponse)
       .catch(() => sendResponse({ orig: "", vi: "" }));
+    return true;
+  }
+
+  if (msg.type === "TRANSCRIBE_MEDIA_SEGMENTS") {
+    handleTranscribeMediaSegments(msg, tabId)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err?.message || "TRANSCRIBE_FAILED", cues: [] }));
     return true;
   }
 
@@ -2112,7 +2441,7 @@ async function hotReinjectOpenTabs(noticeMeta = null) {
       const showBanner = Boolean(tab.active && noticeMeta);
       try {
         await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
+          target: { tabId: tab.id, allFrames: true },
           func: (bannerText, shouldShowToast) => {
             try {
               window.__vieGen = (window.__vieGen || 0) + 1;
@@ -2128,7 +2457,7 @@ async function hotReinjectOpenTabs(noticeMeta = null) {
                   delete v._vieLoopTimeUpdateBound;
                 } catch {}
               });
-              if (shouldShowToast && document.body) {
+              if (shouldShowToast && window === window.top && document.body) {
                 const oldToast = document.getElementById("vie-hot-reload-toast");
                 if (oldToast) oldToast.remove();
                 const t = document.createElement("div");
@@ -2146,12 +2475,19 @@ async function hotReinjectOpenTabs(noticeMeta = null) {
           },
           args: [toastMsg, showBanner]
         });
+        try {
+          await chrome.scripting.executeScript({
+            target: { tabId: tab.id, allFrames: true },
+            world: "MAIN",
+            files: ["content/media-hook.js"]
+          });
+        } catch {}
         await chrome.scripting.insertCSS({
-          target: { tabId: tab.id },
+          target: { tabId: tab.id, allFrames: true },
           files: ["content/overlay.css"]
         });
         await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
+          target: { tabId: tab.id, allFrames: true },
           files: HOT_REINJECT_CONTENT_FILES
         });
       } catch {

@@ -4386,7 +4386,505 @@ await (async function test56_mangarwAndOcrDiagnostics() {
   console.log("   ✅ Đã kiểm tra xong mangarw.com, Cloudflare HTML Guard & chẩn đoán OCR chính xác!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 56 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// ==========================================
+// TEST 57: Universal Messenger & Cross-Platform Sent Video Subtitle Overlays
+// ==========================================
+await (async function test57_messengerAndUniversalVideoSubtitles() {
+  console.log("5️⃣7️⃣ Kiểm tra Video gửi Messenger/Chat, Container thông minh, Non-stealing Multi-Video, WebVTT/SRT Sync, CORS & MIME...");
+
+  function matchSingleSelector(node, sel) {
+    if (!node || !sel) return false;
+    const parts = sel.split(",").map((s) => s.trim()).filter(Boolean);
+    return parts.some((part) => {
+      let rem = part;
+      // Strip optional tag prefix
+      const tagMatch = rem.match(/^([a-zA-Z0-9_-]+)/);
+      if (tagMatch) {
+        if (String(node.tagName || "").toLowerCase() !== tagMatch[1].toLowerCase()) return false;
+        rem = rem.slice(tagMatch[1].length);
+      }
+      // Check classes, ids, and attributes in remainder
+      const classMatches = [...rem.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+      for (const cls of classMatches) {
+        if (!node.classList?.contains(cls)) return false;
+      }
+      const idMatches = [...rem.matchAll(/#([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+      for (const id of idMatches) {
+        if (node.id !== id) return false;
+      }
+      const attrMatches = [...rem.matchAll(/\[([^\]=*^$]+)(?:([*^$]?=)['"]?([^'"\]]+)['"]?)?\]/g)];
+      for (const [, attr, op, val] of attrMatches) {
+        const actual = node.getAttribute?.(attr);
+        if (actual == null) return false;
+        if (op === "=" && actual !== val) return false;
+        if (op === "*=" && !actual.includes(val)) return false;
+        if (op === "^=" && !actual.startsWith(val)) return false;
+        if (op === "$=" && !actual.endsWith(val)) return false;
+      }
+      return classMatches.length > 0 || idMatches.length > 0 || attrMatches.length > 0 || Boolean(tagMatch);
+    });
+  }
+
+  function makeDomEl(tag = "div", { id = "", className = "", attrs = {}, rect = null } = {}) {
+    const classes = new Set(className ? className.split(/\s+/).filter(Boolean) : []);
+    const attrMap = { ...attrs };
+    const cssVars = {};
+    const listeners = {};
+    const children = [];
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id,
+      dataset: {},
+      children,
+      parentElement: null,
+      isConnected: true,
+      innerHTML: "",
+      textContent: "",
+      style: {
+        position: "",
+        display: "",
+        left: "",
+        setProperty: (k, v) => { cssVars[k] = String(v); },
+        getPropertyValue: (k) => cssVars[k] || ""
+      },
+      get firstChild() { return children[0] || null; },
+      get className() { return Array.from(classes).join(" "); },
+      set className(v) {
+        classes.clear();
+        String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => {
+          const on = f === undefined ? !classes.has(c) : Boolean(f);
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => { attrMap[k] = String(v); },
+      getAttribute: (k) => (k in attrMap ? attrMap[k] : null),
+      removeAttribute: (k) => { delete attrMap[k]; },
+      hasAttribute: (k) => k in attrMap,
+      matches: (sel) => matchSingleSelector(el, sel),
+      closest: (sel) => {
+        let cur = el;
+        while (cur) {
+          if (cur.matches?.(sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      contains: (target) => {
+        let cur = target;
+        while (cur) {
+          if (cur === el) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      },
+      appendChild: (child) => {
+        if (child.parentElement && child.parentElement !== el) {
+          const prevIdx = child.parentElement.children.indexOf(child);
+          if (prevIdx >= 0) child.parentElement.children.splice(prevIdx, 1);
+        }
+        child.parentElement = el;
+        child.isConnected = el.isConnected;
+        if (!children.includes(child)) children.push(child);
+        return child;
+      },
+      insertBefore: (child, ref) => {
+        if (child.parentElement && child.parentElement !== el) {
+          const prevIdx = child.parentElement.children.indexOf(child);
+          if (prevIdx >= 0) child.parentElement.children.splice(prevIdx, 1);
+        }
+        child.parentElement = el;
+        child.isConnected = el.isConnected;
+        const idx = children.indexOf(ref);
+        if (idx >= 0) children.splice(idx, 0, child);
+        else children.unshift(child);
+        return child;
+      },
+      remove: () => {
+        if (el.parentElement) {
+          const i = el.parentElement.children.indexOf(el);
+          if (i >= 0) el.parentElement.children.splice(i, 1);
+          el.parentElement = null;
+        }
+        el.isConnected = false;
+      },
+      addEventListener: (ev, fn) => {
+        listeners[ev] = listeners[ev] || [];
+        listeners[ev].push(fn);
+      },
+      dispatchEvent: (ev, eventObj = {}) => {
+        const e = { preventDefault: () => {}, stopPropagation: () => {}, target: el, ...eventObj };
+        (listeners[ev] || []).forEach((fn) => fn(e));
+      },
+      querySelectorAll: (sel) => {
+        const out = [];
+        const parts = sel.split(",").map((s) => s.trim()).filter(Boolean);
+        const directOnly = parts.every((p) => p.startsWith(":scope >"));
+        if (directOnly) {
+          const stripped = parts.map((p) => p.replace(/^:scope\s*>\s*/, "")).join(", ");
+          for (const ch of children) {
+            if (matchSingleSelector(ch, stripped)) out.push(ch);
+          }
+          return out;
+        }
+        const cleanSel = parts.map((p) => p.replace(/^:scope\s*>\s*/, "")).join(", ");
+        const walk = (node) => {
+          for (const ch of node.children) {
+            if (matchSingleSelector(ch, cleanSel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+      getBoundingClientRect: () => rect || { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }
+    };
+    return el;
+  }
+
+  // 57A: VieDOM.getContainer, VieDOM.isDecorativeOrTinyVideo, compact overlay/safe-zone & ViePlayerToolbar.mountForVideo
+  const body57 = makeDomEl("body", { rect: { left: 0, top: 0, width: 1280, height: 900, right: 1280, bottom: 900 } });
+  const doc57 = {
+    body: body57,
+    readyState: "complete",
+    addEventListener: () => {},
+    createElement: (tag) => makeDomEl(tag),
+    createTextNode: (txt) => ({ nodeType: 3, textContent: txt }),
+    querySelectorAll: (sel) => body57.querySelectorAll(sel),
+    querySelector: (sel) => body57.querySelector(sel)
+  };
+  const ctx57a = createSandbox({
+    location: { hostname: "www.messenger.com", origin: "https://www.messenger.com", href: "https://www.messenger.com/t/123" },
+    innerWidth: 1280,
+    innerHeight: 900,
+    addEventListener: () => {},
+    getComputedStyle: (el) => ({ position: el?.style?.position || "static" }),
+    speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} },
+    document: doc57,
+    chrome: {
+      runtime: { getURL: (p) => `chrome-extension://mock/${p}` },
+      storage: { local: { get: (d, cb) => cb({ ...d }), set: (_u, cb) => cb && cb() }, onChanged: { addListener: () => {} } }
+    }
+  });
+  loadModule(ctx57a, "utils/storage.js");
+  loadModule(ctx57a, "content/dom.js");
+  loadModule(ctx57a, "content/player-toolbar.js");
+
+  // Messenger dialog with textbox & 2 videos; video wrapped in inner tight wrapper inside outer tight wrapper inside oversized message row
+  const dialogEl = makeDomEl("div", {
+    attrs: { role: "dialog" },
+    rect: { left: 820, top: 260, width: 420, height: 620, right: 1240, bottom: 880 }
+  });
+  const msgPagelet = makeDomEl("div", {
+    attrs: { "data-pagelet": "VideoChatBubble" },
+    rect: { left: 830, top: 300, width: 400, height: 540, right: 1230, bottom: 840 }
+  });
+  const chatTextbox = makeDomEl("div", { attrs: { role: "textbox", contenteditable: "true" } });
+  const msgRow = makeDomEl("div", { rect: { left: 840, top: 340, width: 380, height: 260, right: 1220, bottom: 600 } });
+  const outerTightWrap = makeDomEl("div", { rect: { left: 850, top: 350, width: 204, height: 116, right: 1054, bottom: 466 } });
+  const innerTightWrap = makeDomEl("div", { rect: { left: 852, top: 352, width: 200, height: 112, right: 1052, bottom: 464 } });
+  const chatLandscapeVideo = makeDomEl("video", { rect: { left: 852, top: 352, width: 200, height: 112, right: 1052, bottom: 464 } });
+  const clickOverlaySibling = makeDomEl("div", { rect: { left: 852, top: 352, width: 200, height: 112, right: 1052, bottom: 464 } });
+  const secondChatVideo = makeDomEl("video", { rect: { left: 852, top: 500, width: 135, height: 240, right: 987, bottom: 740 } });
+
+  innerTightWrap.appendChild(chatLandscapeVideo);
+  outerTightWrap.appendChild(innerTightWrap);
+  outerTightWrap.appendChild(clickOverlaySibling);
+  msgRow.appendChild(outerTightWrap);
+  msgPagelet.appendChild(msgRow);
+  msgPagelet.appendChild(chatTextbox);
+  msgPagelet.appendChild(secondChatVideo);
+  dialogEl.appendChild(msgPagelet);
+  body57.appendChild(dialogEl);
+
+  const resolvedContainer = ctx57a.VieDOM.getContainer(chatLandscapeVideo);
+  assert.strictEqual(
+    resolvedContainer,
+    outerTightWrap,
+    "VieDOM.getContainer phải từ chối div[role='dialog']/pagelet chứa textbox và leo qua inner wrapper để chọn outerTightWrap ôm sát video!"
+  );
+
+  // Compact landscape (200x112) & vertical (135x240) videos: NOT decorative/tiny, marked compact, safe-zone <= 34px, toolbar mounts!
+  assert.strictEqual(ctx57a.VieDOM.isDecorativeOrTinyVideo(chatLandscapeVideo), false, "Video chat 200x112 không phải decorative/tiny!");
+  assert.strictEqual(ctx57a.VieDOM.isDecorativeOrTinyVideo(secondChatVideo), false, "Video chat dọc 135x240 không phải decorative/tiny!");
+
+  const compactOverlay = ctx57a.VieDOM.getOrCreateOverlay(chatLandscapeVideo, ctx57a.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(compactOverlay.getAttribute("data-compact"), "1", "Video 200x112 phải gắn data-compact='1' trên overlay!");
+  assert.ok(outerTightWrap.classList.contains("vie-compact-video"), "Container video 200x112 phải có class .vie-compact-video!");
+  const compactSafePx = parseInt(compactOverlay.style.getPropertyValue("--vie-yt-controls-px"), 10);
+  assert.ok(compactSafePx > 0 && compactSafePx <= 34, `Safe-zone của video compact phải <= 34px thay vì 56-76px (thực tế: ${compactSafePx}px)!`);
+
+  const verticalWrap = makeDomEl("div", { rect: { left: 852, top: 500, width: 135, height: 240, right: 987, bottom: 740 } });
+  const chatVerticalVideo = makeDomEl("video", { rect: { left: 852, top: 500, width: 135, height: 240, right: 987, bottom: 740 } });
+  verticalWrap.appendChild(chatVerticalVideo);
+  body57.appendChild(verticalWrap);
+  const verticalOverlay = ctx57a.VieDOM.getOrCreateOverlay(chatVerticalVideo, ctx57a.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(verticalOverlay.getAttribute("data-compact"), "1", "Video chat dọc 135x240 phải gắn data-compact='1'!");
+  assert.ok(verticalWrap.classList.contains("vie-compact-video"), "Container video chat dọc 135x240 phải có class .vie-compact-video!");
+
+  const tbLandscape = ctx57a.ViePlayerToolbar.mountForVideo(chatLandscapeVideo, ctx57a.VieStorage.DEFAULT_SETTINGS);
+  const tbVertical = ctx57a.ViePlayerToolbar.mountForVideo(chatVerticalVideo, ctx57a.VieStorage.DEFAULT_SETTINGS);
+  assert.ok(tbLandscape && tbLandscape.button, "ViePlayerToolbar.mountForVideo phải gắn được toolbar cho video 200x112!");
+  assert.ok(tbVertical && tbVertical.button, "ViePlayerToolbar.mountForVideo phải gắn được toolbar cho video 135x240!");
+
+  // Tiny 48x48 avatar & muted looping <=4s sticker (<130x130) must be rejected
+  const tinyVideo48 = makeDomEl("video", { rect: { left: 0, top: 0, width: 48, height: 48, right: 48, bottom: 48 } });
+  const stickerVideo = makeDomEl("video", { rect: { left: 0, top: 0, width: 110, height: 110, right: 110, bottom: 110 } });
+  stickerVideo.loop = true;
+  stickerVideo.muted = true;
+  stickerVideo.duration = 2.8;
+  const zeroRectVideo = makeDomEl("video", { rect: { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 } });
+
+  assert.strictEqual(ctx57a.VieDOM.isDecorativeOrTinyVideo(tinyVideo48), true, "Video 48x48 phải bị loại bỏ là decorative/tiny!");
+  assert.strictEqual(ctx57a.VieDOM.isDecorativeOrTinyVideo(stickerVideo), true, "Sticker muted+loop <=4s nhỏ hơn 130x130 phải bị loại bỏ!");
+  assert.strictEqual(ctx57a.VieDOM.isDecorativeOrTinyVideo(zeroRectVideo), false, "Video chưa layout (0x0) không được đánh nhầm là tiny!");
+  assert.strictEqual(ctx57a.ViePlayerToolbar.mountForVideo(tinyVideo48, ctx57a.VieStorage.DEFAULT_SETTINGS), null, "Không gắn toolbar lên video 48x48!");
+  assert.strictEqual(ctx57a.ViePlayerToolbar.mountForVideo(stickerVideo, ctx57a.VieStorage.DEFAULT_SETTINGS), null, "Không gắn toolbar lên sticker video!");
+
+  // 57B: Multi-video non-stealing in VieCaptions.ensureToadAudioButton(video)
+  const body57b = makeDomEl("body", { rect: { left: 0, top: 0, width: 1280, height: 900, right: 1280, bottom: 900 } });
+  const doc57b = {
+    body: body57b,
+    readyState: "complete",
+    title: "Facebook",
+    addEventListener: () => {},
+    createElement: (tag) => makeDomEl(tag),
+    querySelectorAll: (sel) => body57b.querySelectorAll(sel),
+    querySelector: (sel) => body57b.querySelector(sel)
+  };
+  const ctx57b = createSandbox({
+    location: { hostname: "www.facebook.com", origin: "https://www.facebook.com", href: "https://www.facebook.com/" },
+    addEventListener: () => {},
+    getComputedStyle: () => ({ position: "relative" }),
+    speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} },
+    document: doc57b,
+    chrome: {
+      runtime: { getURL: (p) => `chrome-extension://mock/${p}`, onMessage: { addListener: () => {} }, sendMessage: (_m, cb) => cb && cb({}) },
+      storage: { local: { get: (d, cb) => cb({ ...d }), set: (_u, cb) => cb && cb() }, onChanged: { addListener: () => {} } }
+    }
+  });
+  loadModule(ctx57b, "utils/storage.js");
+  loadModule(ctx57b, "content/dom.js");
+  loadModule(ctx57b, "content/captions.js");
+
+  const feedWrap57 = makeDomEl("div", { rect: { left: 100, top: 80, width: 640, height: 360, right: 740, bottom: 440 } });
+  const feedVid57 = makeDomEl("video", { rect: { left: 100, top: 80, width: 640, height: 360, right: 740, bottom: 440 } });
+  feedWrap57.appendChild(feedVid57);
+
+  const chatWrap57 = makeDomEl("div", { rect: { left: 900, top: 520, width: 200, height: 112, right: 1100, bottom: 632 } });
+  const chatVid57 = makeDomEl("video", { rect: { left: 900, top: 520, width: 200, height: 112, right: 1100, bottom: 632 } });
+  chatWrap57.appendChild(chatVid57);
+
+  body57b.appendChild(feedWrap57);
+  body57b.appendChild(chatWrap57);
+
+  ctx57b.VieCaptions.ensureToadAudioButton(feedVid57);
+  ctx57b.VieCaptions.ensureToadAudioButton(chatVid57);
+  ctx57b.VieCaptions.ensureToadAudioButton(feedVid57);
+
+  const feedAudioBtns = feedWrap57.querySelectorAll(":scope > .vie-toad-audio-btn");
+  const chatAudioBtns = chatWrap57.querySelectorAll(":scope > .vie-toad-audio-btn");
+  const feedSubBtns = feedWrap57.querySelectorAll(":scope > .vie-quick-sub-toggle");
+  const chatSubBtns = chatWrap57.querySelectorAll(":scope > .vie-quick-sub-toggle");
+
+  assert.strictEqual(feedAudioBtns.length, 1, "Video Feed phải giữ nguyên 1 nút .vie-toad-audio-btn trong container riêng!");
+  assert.strictEqual(chatAudioBtns.length, 1, "Video Messenger chat phải có 1 nút .vie-toad-audio-btn riêng!");
+  assert.strictEqual(feedSubBtns.length, 1, "Video Feed phải giữ nguyên 1 nút .vie-quick-sub-toggle!");
+  assert.strictEqual(chatSubBtns.length, 1, "Video Messenger chat phải có 1 nút .vie-quick-sub-toggle riêng!");
+  assert.notStrictEqual(feedAudioBtns[0], chatAudioBtns[0], "Hai video không được cướp nút của nhau!");
+  assert.notStrictEqual(feedSubBtns[0], chatSubBtns[0], "Hai video không được cướp nút bật/tắt sub của nhau!");
+
+  // 57C: parseSubtitleFileToCues (WebVTT + SRT), renderVideoSyncedCuesByTime & exportBilingualSrt from syncedCues
+  const overlay57c = makeDomEl("div", { className: "vie-overlay vie-hidden" });
+  const origEl57c = makeDomEl("div", { className: "vie-orig" });
+  const viEl57c = makeDomEl("div", { className: "vie-vi" });
+  const sub2El57c = makeDomEl("div", { className: "vie-sub2" });
+  overlay57c.appendChild(origEl57c);
+  overlay57c.appendChild(viEl57c);
+  overlay57c.appendChild(sub2El57c);
+
+  const container57c = makeDomEl("div", { rect: { left: 0, top: 0, width: 220, height: 124, right: 220, bottom: 124 } });
+  const video57c = makeDomEl("video", { rect: { left: 0, top: 0, width: 220, height: 124, right: 220, bottom: 124 } });
+  video57c.currentSrc = "https://video.xx.fbcdn.net/v/messenger-clip.mp4";
+  video57c.currentTime = 0;
+  video57c._vieOverlay = overlay57c;
+  container57c.appendChild(video57c);
+  container57c.appendChild(overlay57c);
+
+  let capturedSrtBlob = null;
+  let capturedDownloadName = "";
+  const ctx57c = createSandbox({
+    location: { hostname: "www.messenger.com", origin: "https://www.messenger.com", href: "https://www.messenger.com/t/999" },
+    Blob: class {
+      constructor(parts, opts) { this.parts = parts; this.type = opts?.type; }
+    },
+    URL: class extends URL {
+      static createObjectURL(blob) { capturedSrtBlob = blob; return "blob:mock-srt-57"; }
+      static revokeObjectURL() {}
+    },
+    addEventListener: () => {},
+    getComputedStyle: () => ({ position: "relative" }),
+    speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} },
+    document: {
+      readyState: "loading",
+      title: "Messenger Video Clip",
+      body: container57c,
+      addEventListener: () => {},
+      querySelector: (sel) => (sel === "video" ? video57c : container57c.querySelector(sel)),
+      querySelectorAll: (sel) => (sel === "video" ? [video57c] : container57c.querySelectorAll(sel)),
+      createElement: (tag) => {
+        const node = makeDomEl(tag);
+        if (String(tag).toLowerCase() === "a") {
+          node.click = () => { capturedDownloadName = node.download || ""; };
+        }
+        return node;
+      }
+    },
+    chrome: {
+      storage: {
+        local: { get: (d, cb) => cb({ ...d, enabled: true, provider: "gtx", dualSub: true }), set: (_u, cb) => cb && cb() },
+        onChanged: { addListener: () => {} }
+      },
+      runtime: {
+        lastError: null,
+        getURL: (p) => `chrome-extension://mock/${p}`,
+        onMessage: { addListener: () => {} },
+        sendMessage: (msg, cb) => {
+          if (msg.type === "TRANSLATE") cb && cb({ vi: `[VI] ${msg.text}`, sub2: "", provider: "gtx" });
+          else cb && cb({ results: {} });
+        }
+      }
+    }
+  });
+  ctx57c.VieDOM = {
+    getContainer: () => container57c,
+    getOrCreateOverlay: () => overlay57c,
+    hideOverlay: (v) => {
+      const ov = v?._vieOverlay || overlay57c;
+      if (!ov.classList.contains("vie-dict-open") && !ov._isDictPinned) ov.classList.add("vie-hidden");
+    },
+    formatSubtitleDecorations: (o, v) => ({ formattedOrig: o, formattedVi: v }),
+    renderInteractiveWords: (el, txt) => { el.textContent = txt; },
+    renderStableViText: (el, txt) => { el.textContent = txt; },
+    applySettingsToDOM: () => {},
+    playUiSound: () => {}
+  };
+  loadModule(ctx57c, "utils/storage.js");
+  loadModule(ctx57c, "content/captions.js");
+  loadModule(ctx57c, "content/content.js");
+  await new Promise((r) => setTimeout(r, 15));
+
+  const sampleVtt = [
+    "WEBVTT",
+    "",
+    "00:01.000 --> 00:03.500 align:start position:0%",
+    "<c.colorE5E5E5>Hey, check out this clip!</c>",
+    "",
+    "00:01:02.250 --> 00:01:05.000",
+    "<b>That jump was insane!</b>"
+  ].join("\n");
+  const vttCues = ctx57c.VieCaptions.parseSubtitleFileToCues(sampleVtt);
+  assert.strictEqual(vttCues.length, 2, "parseSubtitleFileToCues phải parse đủ 2 cue WebVTT!");
+  assert.strictEqual(vttCues[0].start, 1.0);
+  assert.strictEqual(vttCues[0].end, 3.5);
+  assert.strictEqual(vttCues[0].text, "Hey, check out this clip!");
+  assert.strictEqual(vttCues[1].start, 62.25);
+  assert.strictEqual(vttCues[1].end, 65.0);
+  assert.strictEqual(vttCues[1].text, "That jump was insane!");
+
+  const sampleSrt = [
+    "1",
+    "00:00:01,000 --> 00:00:03,500",
+    "Good morning everyone",
+    "",
+    "2",
+    "00:00:04,200 --> 00:00:07,000",
+    "Line one",
+    "Line two"
+  ].join("\n");
+  const srtCues = ctx57c.VieCaptions.parseSubtitleFileToCues(sampleSrt);
+  assert.strictEqual(srtCues.length, 2, "parseSubtitleFileToCues phải parse đủ 2 cue SRT!");
+  assert.strictEqual(srtCues[0].start, 1.0);
+  assert.strictEqual(srtCues[0].end, 3.5);
+  assert.strictEqual(srtCues[0].text, "Good morning everyone");
+  assert.strictEqual(srtCues[1].start, 4.2);
+  assert.strictEqual(srtCues[1].end, 7.0);
+  assert.ok(srtCues[1].text.includes("Line one") && srtCues[1].text.includes("Line two"));
+
+  // Render syncedCues by video.currentTime on non-YouTube Messenger video
+  const st57c = ctx57c.VieCaptions.getVideoState(video57c);
+  st57c.syncedCues = [
+    { start: 1.0, end: 3.5, text: "Good morning everyone", vi: "Chào buổi sáng mọi người" },
+    { start: 5.0, end: 8.0, text: "Let's go now!", vi: "Chúng ta đi ngay thôi!" }
+  ];
+  video57c.currentTime = 2.0;
+  ctx57c.VieCaptions.renderVideoSyncedCuesByTime(video57c);
+  assert.strictEqual(overlay57c.classList.contains("vie-hidden"), false, "Khi currentTime khớp cue 1 phải hiện phụ đề trên video non-YouTube!");
+  assert.strictEqual(viEl57c.textContent, "Chào buổi sáng mọi người", "Phải hiển thị đúng bản dịch tiếng Việt của cue 1!");
+
+  video57c.currentTime = 4.2; // silent gap
+  ctx57c.VieCaptions.renderVideoSyncedCuesByTime(video57c);
+  assert.strictEqual(overlay57c.classList.contains("vie-hidden"), true, "Khi ở khoảng lặng giữa các cue phải ẩn overlay gọn gàng!");
+
+  video57c.currentTime = 6.0;
+  ctx57c.VieCaptions.renderVideoSyncedCuesByTime(video57c);
+  assert.strictEqual(overlay57c.classList.contains("vie-hidden"), false, "Khi sang cue 2 phải hiển thị ngay cue 2!");
+  assert.strictEqual(viEl57c.textContent, "Chúng ta đi ngay thôi!");
+
+  // Export bilingual SRT from state.syncedCues
+  const srtExportRes = await ctx57c.VieContent.exportBilingualSrt(video57c);
+  assert.strictEqual(srtExportRes.ok, true, "exportBilingualSrt phải xuất thành công từ state.syncedCues!");
+  assert.strictEqual(srtExportRes.count, 2);
+  const exportedText = String(capturedSrtBlob?.parts?.[0] || "");
+  assert.ok(exportedText.includes("00:00:01,000 --> 00:00:03,500"), "SRT xuất ra phải có timestamp cue 1 chuẩn!");
+  assert.ok(exportedText.includes("Good morning everyone") && exportedText.includes("Chào buổi sáng mọi người"), "SRT xuất ra phải có song ngữ gốc + Việt!");
+  assert.ok(capturedDownloadName.endsWith(".srt"));
+
+  // 57D: VieCaptions.isCrossOriginWithoutCors
+  assert.strictEqual(
+    ctx57c.VieCaptions.isCrossOriginWithoutCors({ currentSrc: "https://video.xx.fbcdn.net/v/clip.mp4", src: "", crossOrigin: null }),
+    true,
+    "Video cross-origin fbcdn không có crossOrigin phải trả về true để tránh câm tiếng WebAudio!"
+  );
+  assert.strictEqual(
+    ctx57c.VieCaptions.isCrossOriginWithoutCors({ currentSrc: "https://video.xx.fbcdn.net/v/clip.mp4", src: "", crossOrigin: "anonymous" }),
+    false,
+    "Video cross-origin đã bật crossOrigin='anonymous' trả về false!"
+  );
+  assert.strictEqual(
+    ctx57c.VieCaptions.isCrossOriginWithoutCors({ currentSrc: "https://www.messenger.com/local.mp4", src: "", crossOrigin: null }),
+    false,
+    "Video same-origin trả về false!"
+  );
+  assert.strictEqual(
+    ctx57c.VieCaptions.isCrossOriginWithoutCors({ currentSrc: "blob:https://www.messenger.com/abc-123", src: "", crossOrigin: null }),
+    false,
+    "Video blob: URL cùng nguồn không được coi là cross-origin lỗi!"
+  );
+
+  // 57E: MIME-to-filename mapping (VieWhisper.extFromMime)
+  const ctxWhisper57 = createSandbox({});
+  loadModule(ctxWhisper57, "api/whisper.js");
+  assert.strictEqual(ctxWhisper57.VieWhisper.extFromMime("video/mp4"), "audio.mp4");
+  assert.strictEqual(ctxWhisper57.VieWhisper.extFromMime("audio/mp4"), "audio.mp4");
+  assert.strictEqual(ctxWhisper57.VieWhisper.extFromMime("audio/mp4; codecs=mp4a.40.2"), "audio.mp4");
+  assert.strictEqual(ctxWhisper57.VieWhisper.extFromMime("audio/mpeg"), "audio.mp3");
+  assert.strictEqual(ctxWhisper57.VieWhisper.extFromMime("audio/ogg"), "audio.ogg");
+  assert.strictEqual(ctxWhisper57.VieWhisper.extFromMime("audio/wav"), "audio.wav");
+  assert.strictEqual(ctxWhisper57.VieWhisper.extFromMime("audio/webm"), "audio.webm");
+  assert.strictEqual(ctxWhisper57.VieWhisper.extFromMime(""), "audio.webm");
+
+  console.log("   ✅ Đã kiểm tra xong Video Messenger/Chat, Container thông minh, Multi-Video Non-Stealing, WebVTT/SRT Sync, CORS & MIME!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 57 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 

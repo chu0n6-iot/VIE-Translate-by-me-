@@ -399,10 +399,13 @@
     ".watch-video",
     ".art-video-player",
     ".dplayer",
-    // Facebook Video Containers (Feed, Watch, Reels, Modal Dialog)
+    "shreddit-player",
+    "[data-testid='shreddit-player-wrapper']",
+    ".media-viewer-aspecter",
+    ".ckin__player",
+    // Facebook Video Containers (Feed, Watch, Reels)
     "div[data-video-id]",
     "div[data-pagelet*='Video']",
-    "div[role='dialog']",
     "div[data-visualcompletion='video-renderer']",
     "div.x1y1aw1k",
     // Twitter / X
@@ -417,29 +420,114 @@
     ".watch-player"
   ].join(", ");
 
+  const TRUSTED_CORE_PLAYER_SELECTORS = [
+    ".html5-video-player",
+    ".video-js",
+    ".jwplayer",
+    ".plyr",
+    ".shaka-video-container",
+    ".bpx-player-video-area",
+    ".watch-video",
+    ".art-video-player",
+    ".dplayer"
+  ].join(", ");
+
+  function isDecorativeOrTinyVideo(video) {
+    if (!video || typeof video.getBoundingClientRect !== "function") return false;
+    try {
+      const r = video.getBoundingClientRect();
+      if (!r || !(r.width > 0 && r.height > 0)) return false;
+      if (r.width < 88 || r.height < 64) return true;
+      if (
+        video.loop &&
+        video.muted &&
+        r.width < 130 &&
+        r.height < 130 &&
+        Number.isFinite(video.duration) &&
+        video.duration > 0 &&
+        video.duration <= 4
+      ) {
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function isUnsafeChatOrMultiVideoAncestor(el) {
+    if (!el) return false;
+    const role = el.getAttribute?.("role");
+    if (role === "dialog" || role === "log" || role === "feed" || role === "main") {
+      return true;
+    }
+    if ((el.querySelectorAll?.("video")?.length || 0) > 1) {
+      return true;
+    }
+    if (el.querySelector?.("[role='textbox'][contenteditable='true']")) {
+      return true;
+    }
+    return false;
+  }
+
   function getContainer(video) {
     if (!video) return document.body;
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
     if (fsEl && fsEl !== video && fsEl.contains(video)) {
       return fsEl;
     }
-    const knownPlayer = video.closest(PLAYER_WRAPPER_SELECTORS);
+
+    const vRect = typeof video.getBoundingClientRect === "function" ? video.getBoundingClientRect() : null;
+    const knownPlayer = video.closest?.(PLAYER_WRAPPER_SELECTORS);
     if (knownPlayer && knownPlayer !== document.body) {
-      if (window.getComputedStyle(knownPlayer).position === "static") {
-        knownPlayer.style.position = "relative";
+      let rejectKnownPlayer = false;
+      if (!knownPlayer.matches?.(TRUSTED_CORE_PLAYER_SELECTORS)) {
+        const pRect = typeof knownPlayer.getBoundingClientRect === "function" ? knownPlayer.getBoundingClientRect() : null;
+        if (
+          vRect &&
+          pRect &&
+          vRect.width > 40 &&
+          vRect.height > 40 &&
+          pRect.width > 0 &&
+          pRect.height > 0 &&
+          (pRect.width > vRect.width * 1.38 + 72 ||
+            pRect.height > vRect.height * 1.38 + 96 ||
+            (knownPlayer.querySelectorAll?.("video")?.length || 0) > 1 ||
+            Boolean(knownPlayer.querySelector?.("[role='textbox'][contenteditable='true']")))
+        ) {
+          rejectKnownPlayer = true;
+        }
       }
-      return knownPlayer;
+      if (!rejectKnownPlayer) {
+        if (window.getComputedStyle(knownPlayer).position === "static") {
+          knownPlayer.style.position = "relative";
+        }
+        return knownPlayer;
+      }
     }
 
-    // Tự động leo ngược DOM tìm wrapper cha có kích thước ôm sát video
+    // Tự động leo ngược DOM tìm wrapper cha ngoài cùng ôm sát video (tránh dialog/log/feed/main/chat)
     let parent = video.parentElement;
     let candidate = parent;
+    let matchedTight = false;
     let depth = 0;
-    while (parent && parent !== document.body && depth < 4) {
-      const pRect = parent.getBoundingClientRect();
-      const vRect = video.getBoundingClientRect();
-      if (pRect.width > 0 && Math.abs(pRect.width - vRect.width) < 80 && Math.abs(pRect.height - vRect.height) < 100) {
+    while (parent && parent !== document.body && depth < 7) {
+      if (isUnsafeChatOrMultiVideoAncestor(parent)) {
+        break;
+      }
+      const pRect = typeof parent.getBoundingClientRect === "function" ? parent.getBoundingClientRect() : null;
+      if (
+        vRect &&
+        pRect &&
+        pRect.width > 0 &&
+        Math.abs(pRect.width - vRect.width) <= 48 &&
+        Math.abs(pRect.height - vRect.height) <= 64
+      ) {
         candidate = parent;
+        matchedTight = true;
+        parent = parent.parentElement;
+        depth++;
+        continue;
+      }
+      if (matchedTight || (vRect && vRect.width > 0 && pRect && pRect.width > 0)) {
         break;
       }
       parent = parent.parentElement;
@@ -659,12 +747,17 @@
     const parent = overlay.parentElement;
     if (!parent || typeof parent.getBoundingClientRect !== "function") return;
     const rect = parent.getBoundingClientRect();
+    if (!rect) return;
     if (rect.width > 0 && rect.height > 0) {
       const aspect = rect.width / rect.height;
       // Với định dạng điện ảnh siêu rộng (21:9 / 2.39:1), giảm tỷ lệ cqw tương ứng chiều cao để khung sub thanh thoát
       const damp = aspect > 1.92 ? Math.max(0.72, Math.min(1, 1.82 / aspect)) : 1;
-      overlay.style.setProperty("--vie-aspect-damp", damp.toFixed(3));
+      overlay.style?.setProperty?.("--vie-aspect-damp", damp.toFixed(3));
     }
+    const isCompact = rect.width > 0 && rect.height > 0 && (rect.width < 380 || rect.height < 230);
+    if (isCompact) overlay.setAttribute?.("data-compact", "1");
+    else overlay.removeAttribute?.("data-compact");
+    parent.classList?.toggle?.("vie-compact-video", isCompact);
   }
 
   const BOTTOM_CONTROLS_SELECTORS = [
@@ -689,9 +782,14 @@
     let finalSafePx = fallbackPx;
 
     try {
-      const player = overlay.closest?.(PLAYER_WRAPPER_SELECTORS) || overlay.parentElement;
+      const parentRect = overlay.parentElement?.getBoundingClientRect?.();
+      const player =
+        parentRect && parentRect.width > 0 && parentRect.height > 0
+          ? overlay.parentElement
+          : overlay.closest?.(PLAYER_WRAPPER_SELECTORS) || overlay.parentElement;
       const playerRect = player?.getBoundingClientRect?.();
       if (player && playerRect && playerRect.width > 0 && playerRect.height > 0) {
+        const isCompact = playerRect.width < 380 || playerRect.height < 230;
         let maxFromBottom = 0;
         const nodes = player.querySelectorAll?.(BOTTOM_CONTROLS_SELECTORS) || [];
         for (const node of nodes) {
@@ -709,9 +807,17 @@
             maxFromBottom = Math.max(chromeRect.height + 16, playerRect.bottom - chromeRect.top);
           }
         }
-        const rawSafePx = maxFromBottom > 0 ? Math.round(maxFromBottom + 10) : fallbackPx;
-        const maxAllowedPx = Math.max(74, Math.round(playerRect.height * 0.34));
-        finalSafePx = Math.max(isYt ? 72 : 56, Math.min(maxAllowedPx, rawSafePx));
+        if (isCompact) {
+          const compactFallback = Math.max(10, Math.min(30, Math.round(playerRect.height * 0.15)));
+          const rawSafePx = maxFromBottom > 0 ? Math.round(maxFromBottom + 6) : compactFallback;
+          const maxAllowedPx = Math.max(22, Math.round(playerRect.height * 0.26));
+          const minSafePx = Math.max(10, Math.min(24, Math.round(playerRect.height * 0.12)));
+          finalSafePx = Math.max(minSafePx, Math.min(maxAllowedPx, rawSafePx));
+        } else {
+          const rawSafePx = maxFromBottom > 0 ? Math.round(maxFromBottom + 10) : fallbackPx;
+          const maxAllowedPx = Math.max(74, Math.round(playerRect.height * 0.34));
+          finalSafePx = Math.max(isYt ? 72 : 56, Math.min(maxAllowedPx, rawSafePx));
+        }
       }
     } catch {}
 
@@ -2070,6 +2176,7 @@
     hideSelectionBubble,
     showQuickTranslatePopup,
     PLAYER_WRAPPER_SELECTORS,
+    isDecorativeOrTinyVideo,
     getContainer,
     applySettingsToDOM
   };

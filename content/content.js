@@ -53,9 +53,75 @@
     return blocks.join("\n\n");
   }
 
+  function isVideoVisibleAndValid(v) {
+    if (!v) return false;
+    if (v.isConnected === false) return false;
+    if (root.VieDOM?.isDecorativeOrTinyVideo?.(v)) return false;
+    return true;
+  }
+
+  function getVideoAreaScore(v) {
+    try {
+      const r = typeof v.getBoundingClientRect === "function" ? v.getBoundingClientRect() : null;
+      if (!r || r.width <= 0 || r.height <= 0) return 0;
+      const vw = typeof window !== "undefined" && window.innerWidth ? window.innerWidth : 1920;
+      const vh = typeof window !== "undefined" && window.innerHeight ? window.innerHeight : 1080;
+      const visibleW = Math.max(0, Math.min(r.right ?? r.left + r.width, vw) - Math.max(r.left ?? 0, 0));
+      const visibleH = Math.max(0, Math.min(r.bottom ?? r.top + r.height, vh) - Math.max(r.top ?? 0, 0));
+      const visibleArea = visibleW * visibleH;
+      return visibleArea > 0 ? visibleArea : r.width * r.height * 0.1;
+    } catch {
+      return 0;
+    }
+  }
+
+  function isVideoHoveredOrFocused(v) {
+    if (!v) return false;
+    try {
+      if (typeof document !== "undefined" && document.activeElement) {
+        if (document.activeElement === v) return true;
+        const container = root.VieDOM?.getContainer?.(v) || v.parentElement;
+        if (container && typeof container.contains === "function" && container.contains(document.activeElement)) {
+          return true;
+        }
+      }
+    } catch {}
+    try {
+      if (typeof v.matches === "function" && v.matches(":hover")) return true;
+      const container = root.VieDOM?.getContainer?.(v) || v.parentElement;
+      if (container && typeof container.matches === "function" && container.matches(":hover")) return true;
+    } catch {}
+    return false;
+  }
+
+  function getBestTargetVideo() {
+    if (typeof document === "undefined") return null;
+    const allVideos = Array.from(document.querySelectorAll?.("video") || []).filter(isVideoVisibleAndValid);
+    if (!allVideos.length) {
+      return document.querySelector?.("video.html5-main-video") || document.querySelector?.("video") || null;
+    }
+
+    const playing = allVideos.filter((v) => !v.paused && !v.ended);
+    if (playing.length === 1) return playing[0];
+    if (playing.length > 1) {
+      return playing.sort((a, b) => getVideoAreaScore(b) - getVideoAreaScore(a))[0];
+    }
+
+    const hovered = allVideos.filter(isVideoHoveredOrFocused);
+    if (hovered.length > 0) {
+      return hovered.sort((a, b) => getVideoAreaScore(b) - getVideoAreaScore(a))[0];
+    }
+
+    const ytMain = allVideos.find((v) => v.classList?.contains?.("html5-main-video") || v.matches?.("video.html5-main-video"));
+    if (ytMain) return ytMain;
+
+    return allVideos.sort((a, b) => getVideoAreaScore(b) - getVideoAreaScore(a))[0];
+  }
+
   async function exportBilingualSrt(video) {
-    const activeVideo = video || (typeof document !== "undefined" ? document.querySelector("video.html5-main-video") || document.querySelector("video") : null);
-    let cues = root.VieCaptions?.ytCueState?.cues || [];
+    const activeVideo = video || getBestTargetVideo();
+    const st = activeVideo ? root.VieCaptions?.getVideoState?.(activeVideo) : null;
+    let cues = (st?.syncedCues?.length ? st.syncedCues : null) || root.VieCaptions?.ytCueState?.cues || [];
     if ((!cues || !cues.length) && activeVideo?.textTracks) {
       for (const track of activeVideo.textTracks) {
         if ((track.kind === "subtitles" || track.kind === "captions") && track.cues?.length) {
@@ -260,7 +326,7 @@
         return;
       }
       if (settings.enabled === false) return;
-      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const video = getBestTargetVideo();
       if (!video) return;
       const key = location.href;
       if (reloadHintVid === key) return;
@@ -278,7 +344,12 @@
       const st = root.VieCaptions?.getVideoState?.(video);
       if (!st || video.paused || video.ended || (video.currentTime || 0) < 1) return;
       const cs = root.VieCaptions?.ytCueState;
-      const hasSub = st.hasReceivedAnySubtitle || st.audioCaptureActive || (cs && cs.cues.length > 0);
+      const hasSub =
+        st.hasReceivedAnySubtitle ||
+        st.audioCaptureActive ||
+        st.mediaTranscribeInFlight ||
+        (st.syncedCues && st.syncedCues.length > 0) ||
+        (cs && cs.cues.length > 0);
       const overlayText = document.querySelector(".vie-overlay:not(.vie-hidden)");
       if (hasSub || overlayText) { noSubPlayedMs = 0; return; }
       noSubPlayedMs += 2000;
@@ -317,7 +388,7 @@
 
   function maybeShowGithubUpdateToast() {
     if (!isCurrentGen() || settings.enabled === false || settings.autoCheckUpdates === false) return;
-    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+    const video = getBestTargetVideo();
     if (!video) return;
     try {
       if (!chrome?.runtime?.id) return;
@@ -590,7 +661,7 @@
         } else if (act === "snip") {
           root.VieManga?.startSnipSelection?.();
         } else if (act === "ocr") {
-          const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+          const v = getBestTargetVideo();
           if (v) {
             const ov = v._vieOverlay || root.VieDOM?.getOrCreateOverlay?.(v, settings);
             root.VieDOM?.triggerVisualSceneOCR?.(v, ov);
@@ -676,9 +747,9 @@
             state.throttleTimer = null;
           }
         }
-        if (!root.VieCaptions?.renderYouTubeByTime?.(v)) {
+        if (!root.VieCaptions?.renderYouTubeByTime?.(v) && !root.VieCaptions?.renderVideoSyncedCuesByTime?.(v)) {
           setTimeout(() => {
-            if (!root.VieCaptions?.renderYouTubeByTime?.(v)) {
+            if (!root.VieCaptions?.renderYouTubeByTime?.(v) && !root.VieCaptions?.renderVideoSyncedCuesByTime?.(v)) {
               root.VieCaptions?.resyncActiveCaptions?.(v);
             }
           }, 70);
@@ -780,12 +851,15 @@
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
 
       const k = (e.key || "").toLowerCase();
-      const activeVideo = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const activeVideo = getBestTargetVideo();
 
       if (k === "v") {
         e.preventDefault();
-        const btn = document.querySelector(".vie-quick-sub-toggle");
+        const st = activeVideo ? root.VieCaptions?.getVideoState?.(activeVideo) : null;
+        const container = activeVideo ? (root.VieDOM?.getContainer?.(activeVideo) || activeVideo.parentElement) : null;
+        const btn = st?.subToggleBtnEl || container?.querySelector?.(":scope > .vie-quick-sub-toggle") || null;
         if (btn) btn.click();
+        else if (activeVideo && root.VieCaptions?.toggleQuickSubMute) root.VieCaptions.toggleQuickSubMute(activeVideo);
         else if (root.VieStorage?.setSettings) root.VieStorage.setSettings({ enabled: !settings.enabled });
       } else if (k === "d") {
         e.preventDefault();
@@ -808,7 +882,9 @@
         root.VieDOM?.triggerVisualSceneOCR?.(activeVideo, activeVideo._vieOverlay);
       } else if (k === "l" && activeVideo) {
         e.preventDefault();
-        const audioBtn = document.querySelector(".vie-toad-audio-btn");
+        const st = root.VieCaptions?.getVideoState?.(activeVideo);
+        const container = root.VieDOM?.getContainer?.(activeVideo) || activeVideo.parentElement;
+        const audioBtn = st?.toadBtnEl || container?.querySelector?.(":scope > .vie-toad-audio-btn") || null;
         if (audioBtn) audioBtn.click();
         else root.VieCaptions?.startVideoAudioCapture?.(activeVideo);
       } else if (e.key === "," && activeVideo) {
@@ -831,7 +907,7 @@
         return true;
       }
       if (msg.type === "TRIGGER_SCREEN_OCR") {
-        const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+        const video = getBestTargetVideo();
         if (!video) {
           sendResponse({ ok: false, error: "Không tìm thấy video đang phát trên tab này." });
           return false;
@@ -844,6 +920,7 @@
   }
 
   root.VieContent = {
+    getBestTargetVideo,
     onCaptionReceived,
     renderSubtitles,
     ingestBatchTranslations,

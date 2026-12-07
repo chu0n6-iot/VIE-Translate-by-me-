@@ -442,6 +442,81 @@
     return { orig: "", vi: "" };
   }
 
+  async function transcribeSegmentsWithGeminiAudio({ audioBase64, mimeType, geminiKey, targetLang = "vi" }) {
+    if (!audioBase64) return { segments: [] };
+    const cleanMime = String(mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
+    const candidates = orderGeminiCandidates(await discoverGeminiModels(geminiKey), geminiKey);
+    const sysText = `You are an accurate speech-to-subtitle transcriber and translator. Listen to the entire audio/video clip, split spoken dialogue into natural timed subtitle segments, transcribe the exact spoken words into 'orig', and translate them naturally into ${targetLang} into 'vi'. Timestamps ('start' and 'end') must be numbers in seconds relative to the start of this clip. Never output prompt instructions, meta commentary, or disclaimers. If there is no clear speech (silence, music only, noise), return {"segments":[]}. Return JSON ONLY: {"segments":[{"start":0,"end":2.5,"orig":"...","vi":"..."}]}`;
+    const userText = `Transcribe and translate all spoken segments with timestamps (in seconds) to ${targetLang}. Return JSON ONLY: {"segments":[{"start":0,"end":2.5,"orig":"...","vi":"..."}]}`;
+
+    let lastErr = null;
+    for (const m of candidates) {
+      if (isModelInCooldown(geminiKey, m)) continue;
+      const isGemma = String(m || "").toLowerCase().startsWith("gemma");
+      if (isGemma) continue;
+
+      const genConfig = {
+        temperature: 0.1,
+        maxOutputTokens: 4096,
+        responseMimeType: "application/json"
+      };
+      if (/gemini-(?:2\.[5-9]|[3-9])/i.test(m)) {
+        genConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+
+      const body = {
+        systemInstruction: { parts: [{ text: sysText }] },
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { inlineData: { mimeType: cleanMime, data: audioBase64 } },
+              { text: userText }
+            ]
+          }
+        ],
+        generationConfig: genConfig
+      };
+
+      try {
+        const raw = await callGeminiEndpoint({ model: m, apiKey: geminiKey, body, timeoutMs: 25000 });
+        const parsed = root.VieStorage?.parseJsonSafe
+          ? root.VieStorage.parseJsonSafe(raw)
+          : JSON.parse(String(raw || "").replace(/```json|```/g, "").trim());
+        if (!parsed || !Array.isArray(parsed.segments)) {
+          throw new Error("Gemini segments JSON invalid.");
+        }
+        const segments = [];
+        for (const seg of parsed.segments) {
+          if (!seg || typeof seg !== "object") continue;
+          const rawOrig = String(seg.orig || seg.text || "").trim();
+          const rawVi = String(seg.vi || "").trim();
+          if (isAiMetaOrPromptLeak(rawOrig) || isAiMetaOrPromptLeak(rawVi)) continue;
+          const orig = sanitizeAudioText(rawOrig);
+          const vi = sanitizeAudioText(rawVi);
+          if (!orig && !vi) continue;
+          const start = Number.isFinite(Number(seg.start)) ? Math.max(0, Number(seg.start)) : 0;
+          const rawEnd = Number.isFinite(Number(seg.end)) ? Number(seg.end) : start + 3;
+          const end = Math.max(start + 0.5, rawEnd);
+          segments.push({ start, end, orig, vi });
+        }
+        lastWorkingModelByKey.set(geminiKey, m);
+        return { segments };
+      } catch (err) {
+        lastErr = err;
+        if (isInvalidKeyError(err)) break;
+        const isQuotaOrBilling =
+          err?.isQuotaExceeded ||
+          isBillingRequiredError(err) ||
+          err?.status === 429 ||
+          /quota|resource_exhausted|429/i.test(err?.message || "");
+        markModelCooldown(geminiKey, m, isQuotaOrBilling ? 3600000 : 120000);
+      }
+    }
+    if (lastErr) throw lastErr;
+    return { segments: [] };
+  }
+
   async function lookupWordWithGemini(word, sentence, apiKey, targetLang = "vi") {
     const prompt = root.VieStorage?.buildLookupPrompt
       ? root.VieStorage.buildLookupPrompt(word, sentence, targetLang)
@@ -865,6 +940,7 @@ Trả về JSON duy nhất (không bọc code block markdown):
     callGeminiEndpoint,
     translateWithGeminiAuto,
     transcribeAndTranslateWithGeminiAudio,
+    transcribeSegmentsWithGeminiAudio,
     sanitizeMangaRegions,
     scanMangaPage,
     scanAndTranslateVisualText,

@@ -79,6 +79,13 @@
       "js": ["content/youtube-hook.js"]
     },
     {
+      "matches": ["<all_urls>"],
+      "all_frames": true,
+      "run_at": "document_start",
+      "world": "MAIN",
+      "js": ["content/media-hook.js"]
+    },
+    {
       "matches": ["https://aistudio.google.com/*"],
       "run_at": "document_start",
       "world": "MAIN",

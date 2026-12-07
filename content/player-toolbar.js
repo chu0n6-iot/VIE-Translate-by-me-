@@ -196,14 +196,27 @@
 
   function isVideoTooSmall(video) {
     if (!video || typeof video.getBoundingClientRect !== "function") return false;
+    if (root.VieDOM?.isDecorativeOrTinyVideo) {
+      return root.VieDOM.isDecorativeOrTinyVideo(video);
+    }
     try {
       const r = video.getBoundingClientRect();
-      // In real browsers, skip tiny preview thumbnails/icons; in 0x0 headless/mock DOM, allow mounting
-      if (r.width > 0 && r.height > 0 && (r.width < 180 || r.height < 100)) {
+      // In real browsers, skip tiny decorative/icon clips; in 0x0 headless/mock DOM, allow mounting
+      if (r.width > 0 && r.height > 0 && (r.width < 88 || r.height < 64)) {
         return true;
       }
     } catch {}
     return false;
+  }
+
+  function syncCompactContainerClass(container) {
+    if (!container || typeof container.getBoundingClientRect !== "function") return;
+    try {
+      const r = container.getBoundingClientRect();
+      if (r && r.width > 0 && r.height > 0) {
+        container.classList?.toggle?.("vie-compact-video", r.width < 380 || r.height < 230);
+      }
+    } catch {}
   }
 
   function isSubEnabledForVideo(video, s = currentSettings) {
@@ -743,6 +756,7 @@
     if (!video) return;
     const inst = mountedVideos.get(video);
     if (!inst) return;
+    syncCompactContainerClass(inst.container);
     const subOn = isSubEnabledForVideo(video, currentSettings);
     const st = root.VieCaptions?.getVideoState?.(video);
     const isListening = Boolean(st?.audioCaptureActive);
@@ -774,6 +788,7 @@
       null;
     if (!container) return null;
     if (container === document.body && document.querySelectorAll("video").length > 1) return null;
+    syncCompactContainerClass(container);
 
     if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
       try {

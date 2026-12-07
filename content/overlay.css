@@ -2744,3 +2744,114 @@ html.vie-web-trans-hidden .vie-web-trans {
   }
 }
 
+/* Compact inline / chat-bubble video overlays (Messenger, Discord, Telegram, Instagram, Reddit) */
+.vie-compact-video > .vie-toad-audio-btn {
+  top: 6px;
+  right: 6px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  gap: 4px;
+  opacity: 0.48;
+}
+
+.vie-compact-video > .vie-toad-audio-btn img {
+  width: 14px;
+  height: 14px;
+}
+
+.vie-compact-video > .vie-toad-audio-btn:hover,
+.vie-compact-video > .vie-toad-audio-btn.vie-audio-active {
+  opacity: 1;
+}
+
+.vie-compact-video > .vie-quick-sub-toggle {
+  top: 6px;
+  left: 6px;
+  right: auto;
+  padding: 3px 7px;
+  font-size: 10.5px;
+  opacity: 0.48;
+}
+
+.vie-compact-video > .vie-quick-sub-toggle:hover {
+  opacity: 1;
+}
+
+.vie-overlay[data-compact] {
+  max-width: 94%;
+  padding: 3px 8px;
+  border-radius: 7px;
+}
+
+.vie-overlay[data-compact] .vie-orig {
+  font-size: clamp(8.5px, 3.1cqw, 11.5px);
+}
+
+.vie-overlay[data-compact] .vie-vi {
+  font-size: clamp(10.5px, 4.1cqw, 14px);
+  -webkit-line-clamp: 3;
+}
+
+.vie-overlay[data-compact]:not(.vie-dict-open) .vie-learn-bar,
+.vie-overlay[data-compact]:not(.vie-dict-open) .vie-move-grip,
+.vie-overlay[data-compact]:not(.vie-dict-open) .vie-resize-handle {
+  display: none !important;
+}
+
+.vie-compact-video > .vie-player-ctrl-dock {
+  bottom: 6px;
+  right: 6px;
+  transform: scale(0.84);
+  transform-origin: bottom right;
+}
+
+@container (max-width: 380px) {
+  .vie-toad-audio-btn {
+    top: 6px;
+    right: 6px;
+    padding: 3px 8px;
+    font-size: 10.5px;
+    gap: 4px;
+    opacity: 0.48;
+  }
+  .vie-toad-audio-btn img {
+    width: 14px;
+    height: 14px;
+  }
+  .vie-toad-audio-btn:hover,
+  .vie-toad-audio-btn.vie-audio-active {
+    opacity: 1;
+  }
+  .vie-quick-sub-toggle {
+    top: 6px;
+    left: 6px;
+    right: auto;
+    padding: 3px 7px;
+    font-size: 10.5px;
+    opacity: 0.48;
+  }
+  .vie-quick-sub-toggle:hover {
+    opacity: 1;
+  }
+  .vie-overlay,
+  #vie-overlay {
+    width: fit-content;
+    max-width: 94%;
+    padding: 3px 8px;
+    border-radius: 7px;
+  }
+  .vie-overlay .vie-orig {
+    font-size: clamp(8.5px, 3.1cqw, 11.5px);
+  }
+  .vie-overlay .vie-vi {
+    font-size: clamp(10.5px, 4.1cqw, 14px);
+    -webkit-line-clamp: 3;
+  }
+  .vie-player-ctrl-dock {
+    bottom: 6px;
+    right: 6px;
+    transform: scale(0.84);
+    transform-origin: bottom right;
+  }
+}
+

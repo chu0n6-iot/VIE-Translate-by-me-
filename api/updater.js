@@ -45,6 +45,7 @@
     "content/chat-translate.js",
     "content/content.js",
     "content/youtube-hook.js",
+    "content/media-hook.js",
     "content/overlay.css",
     "popup/popup.html",
     "popup/popup.css",
