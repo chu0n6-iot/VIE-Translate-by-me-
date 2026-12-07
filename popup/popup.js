@@ -838,15 +838,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (autoBridgeStatusPill) {
       if (bridgeOnline) {
         autoBridgeStatusPill.textContent = "🟢 Auto-Sync đang chạy";
-        autoBridgeStatusPill.style.background = "#d1fae5";
-        autoBridgeStatusPill.style.borderColor = "#34d399";
-        autoBridgeStatusPill.style.color = "#065f46";
+        autoBridgeStatusPill.style.background = "rgba(16, 185, 129, 0.2)";
+        autoBridgeStatusPill.style.borderColor = "rgba(52, 211, 153, 0.55)";
+        autoBridgeStatusPill.style.color = "#6ee7b7";
         autoBridgeStatusPill.title = "Cầu nối tự động kéo GitHub đang chạy ngầm trên máy (127.0.0.1:18765)";
       } else {
         autoBridgeStatusPill.textContent = "⚡ Bật Auto-Sync (1 lần)";
-        autoBridgeStatusPill.style.background = "#e0f2fe";
-        autoBridgeStatusPill.style.borderColor = "#38bdf8";
-        autoBridgeStatusPill.style.color = "#0369a1";
+        autoBridgeStatusPill.style.background = "rgba(56, 189, 248, 0.16)";
+        autoBridgeStatusPill.style.borderColor = "rgba(56, 189, 248, 0.45)";
+        autoBridgeStatusPill.style.color = "#7dd3fc";
         autoBridgeStatusPill.title = "Bấm để copy lệnh bật Tự động cập nhật ngầm vĩnh viễn trên máy";
       }
     }
@@ -1952,7 +1952,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           synonymList.length > 0
             ? `
         <div class="vocab-syn-row">
-          <span style="font-weight:600;color:#475569;">🧩 Đi kèm / Đồng nghĩa:</span>
+          <span style="font-weight:600;color:#94a3b8;">🧩 Đi kèm / Đồng nghĩa:</span>
           ${synonymList.map((s) => `<span class="vocab-syn-pill">${escapeHtml(s)}</span>`).join("")}
         </div>`
             : ""
@@ -2000,14 +2000,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     vocabQuickLookupBtn.disabled = true;
     vocabQuickLookupBtn.textContent = "⏳...";
     vocabQuickLookupBox.style.display = "block";
-    vocabQuickLookupBox.innerHTML = `<div style="font-size:11.5px;color:#475569;">⏳ Cóc đang phân tích từ loại, đa nghĩa &amp; mẫu câu cho <b>${escapeHtml(word)}</b>...</div>`;
+    vocabQuickLookupBox.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;">⏳ Cóc đang phân tích từ loại, đa nghĩa &amp; mẫu câu cho <b>${escapeHtml(word)}</b>...</div>`;
 
     chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word, sentence }, (res) => {
       vocabQuickLookupBtn.disabled = false;
       vocabQuickLookupBtn.textContent = "Tra từ";
 
       if (chrome.runtime.lastError || !res?.ok) {
-        vocabQuickLookupBox.innerHTML = `<div style="color:#b91c1c;font-size:11.5px;">⚠ Không thể tra từ lúc này. Vui lòng thử lại!</div>`;
+        vocabQuickLookupBox.innerHTML = `<div style="color:#fca5a5;font-size:11.5px;">⚠ Không thể tra từ lúc này. Vui lòng thử lại!</div>`;
         return;
       }
 
@@ -2075,7 +2075,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         ${
           collocList.length
             ? `<div class="vocab-syn-row">
-                <span style="font-weight:600;color:#475569;">🧩 Cụm từ:</span>
+                <span style="font-weight:600;color:#94a3b8;">🧩 Cụm từ:</span>
                 ${collocList.map((c) => `<span class="vocab-syn-pill">${escapeHtml(c)}</span>`).join("")}
               </div>`
             : ""
@@ -2259,16 +2259,16 @@ document.addEventListener("DOMContentLoaded", async () => {
                 ${cardPron ? `<div class="flashcard-pron">${escapeHtml(cardPron)}</div>` : ""}
                 <div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
                   <button type="button" id="fcSpeakBtn" class="btn-toggle-key" style="font-size:11px;padding:3px 9px;">🔊 Phát âm</button>
-                  <span style="font-size:11px;color:#475569;align-self:center;">${escapeHtml(intervalLabel)} • Bấm thẻ để lật</span>
+                  <span style="font-size:11px;color:#94a3b8;align-self:center;">${escapeHtml(intervalLabel)} • Bấm thẻ để lật</span>
                 </div>
               </div>`
             : `<div class="flashcard-back">
                 <div class="flashcard-meaning">🎯 ${escapeHtml(card.meaning || "")}</div>
-                ${card.pos ? `<div style="margin-top:4px;font-size:11px;color:#0284c7;font-weight:700;">[${escapeHtml(card.pos)}] ${card.cefr ? `• ${escapeHtml(card.cefr)}` : ""}</div>` : ""}
-                ${extraSenses.length ? `<div style="margin-top:4px;font-size:11px;color:#0369a1;">📚 Nghĩa khác: ${escapeHtml(extraSenses.join(" • "))}</div>` : ""}
-                ${card.usage ? `<div style="margin-top:4px;font-size:10.8px;color:#92400e;">✍️ ${escapeHtml(card.usage)}</div>` : ""}
+                ${card.pos ? `<div style="margin-top:4px;font-size:11px;color:#7dd3fc;">[${escapeHtml(card.pos)}] ${card.cefr ? `• ${escapeHtml(card.cefr)}` : ""}</div>` : ""}
+                ${extraSenses.length ? `<div style="margin-top:4px;font-size:11px;color:#bae6fd;">📚 Nghĩa khác: ${escapeHtml(extraSenses.join(" • "))}</div>` : ""}
+                ${card.usage ? `<div style="margin-top:4px;font-size:10.8px;color:#fde68a;">✍️ ${escapeHtml(card.usage)}</div>` : ""}
                 ${card.sentence ? `<div class="flashcard-ctx">"${escapeHtml(card.sentence)}"</div>` : firstEx?.orig ? `<div class="flashcard-ctx">"${escapeHtml(firstEx.orig)}"${firstEx.trans ? ` ➔ ${escapeHtml(firstEx.trans)}` : ""}</div>` : ""}
-                ${card.note ? `<div style="margin-top:4px;font-size:11px;color:#334155;">💡 ${escapeHtml(card.note)}</div>` : ""}
+                ${card.note ? `<div style="margin-top:4px;font-size:11px;color:#cbd5e1;">💡 ${escapeHtml(card.note)}</div>` : ""}
               </div>`
         }
       </div>
@@ -2281,7 +2281,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       <div class="flashcard-controls">
         <button type="button" id="fcPrevBtn" class="btn-toggle-key">← Trước</button>
         <button type="button" id="fcShuffleBtn" class="btn-toggle-key">🔀 Trộn</button>
-        <button type="button" id="fcMasteredBtn" class="btn-toggle-key" style="color:${card.mastered ? "#059669" : "#b45309"};">${card.mastered ? "✓ Đã thuộc" : "☆ Đánh dấu thuộc"}</button>
+        <button type="button" id="fcMasteredBtn" class="btn-toggle-key" style="color:${card.mastered ? "#34d399" : "#fde68a"};">${card.mastered ? "✓ Đã thuộc" : "☆ Đánh dấu thuộc"}</button>
         <button type="button" id="fcNextBtn" class="btn-toggle-key">Tiếp →</button>
       </div>
     `;
@@ -2636,7 +2636,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       glossaryListEl.innerHTML = `
         <div class="vocab-empty" style="padding: 14px 10px;">
           🏷️ Chưa có thuật ngữ nào được khóa.<br>
-          <span style="font-size: 11px; color: #475569;">Nhập từ gốc và nghĩa tiếng Việt ở trên rồi bấm <b>+ Thêm</b> để AI luôn dịch chuẩn theo ý bạn!</span>
+          <span style="font-size: 11px; color: #94a3b8;">Nhập từ gốc và nghĩa tiếng Việt ở trên rồi bấm <b>+ Thêm</b> để AI luôn dịch chuẩn theo ý bạn!</span>
         </div>`;
       return;
     }

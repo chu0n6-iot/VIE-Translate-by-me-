@@ -50,8 +50,8 @@
       <button type="button" id="copyGitPullBtn" class="update-btn" title="Copy lệnh git pull origin main">📋 Copy git pull</button>
       <a id="openGithubUpdateLink" class="update-btn" href="https://github.com/chu0n6-iot/VIE-Translate-by-me-" target="_blank" rel="noopener noreferrer">⬇️ GitHub</a>
     </div>
-    <div id="bridgeSetupGuideBox" style="display:none;margin-top:8px;padding:8px 10px;border-radius:9px;background:#eff6ff;border:1px dashed rgba(14,165,233,0.55);font-size:11.3px;line-height:1.45;color:#1e293b;">
-      <div style="font-weight:700;color:#0369a1;margin-bottom:4px;">🤖 Bật Tự Động Cập Nhật 100% (Chỉ cần làm 1 lần duy nhất):</div>
+    <div id="bridgeSetupGuideBox" style="display:none;margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(11,19,36,0.88);border:1px dashed rgba(56,189,248,0.55);font-size:11.3px;line-height:1.45;color:#e2e8f0;">
+      <div style="font-weight:700;color:#7dd3fc;margin-bottom:4px;">🤖 Bật Tự Động Cập Nhật 100% (Chỉ cần làm 1 lần duy nhất):</div>
       <div>Trình duyệt chặn ghi đè file trực tiếp lên ổ cứng. Hãy mở file <code>tools\enable_auto_update.bat</code> trong thư mục tiện ích <b>HOẶC</b> bấm nút dưới để copy lệnh chạy trong <b>PowerShell (Win + X ➔ Terminal)</b>:</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
         <button type="button" id="copyAutoUpdateCmdBtn" class="update-btn update-btn-primary" style="font-size:11px;">📋 Copy lệnh bật Auto-Update vĩnh viễn (Windows)</button>
@@ -248,7 +248,7 @@
       </label>
       <label class="checkbox-row" title="Khi có push mới trên GitHub (hoặc khi bạn git pull), tự động kéo code &amp; nạp nóng vào mọi tab đang mở mà không cần bấm Reload thủ công">
         <input type="checkbox" id="autoApplyUpdates" checked>
-        <span><b>Tự động cập nhật &amp; nạp nóng</b> <span id="autoBridgeStatusPill" style="font-size:10px;padding:1px 6px;border-radius:999px;background:#e0f2fe;border:1px solid #38bdf8;color:#0369a1;cursor:pointer;font-weight:700;" title="Bấm để copy lệnh bật Cầu nối Auto-Sync chạy ngầm">⚙️ Bật cầu nối</span></span>
+        <span><b>Tự động cập nhật &amp; nạp nóng</b> <span id="autoBridgeStatusPill" style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.45);color:#7dd3fc;cursor:pointer;font-weight:700;" title="Bấm để copy lệnh bật Cầu nối Auto-Sync chạy ngầm">⚙️ Bật cầu nối</span></span>
       </label>
     </div>
   </div>
@@ -312,28 +312,28 @@
       </select>
     </div>
 
-    <div class="field" style="margin-top: 10px; padding: 8px 10px; background: #f8fafc; border-radius: 9px; border: 1px solid rgba(14,116,144,0.16);">
+    <div class="field" style="margin-top: 10px; padding: 8px 10px; background: rgba(11, 19, 36, 0.52); border-radius: 9px; border: 1px solid rgba(125,211,252,0.16);">
       <label class="toggle-pill" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; margin-bottom: 4px;">
-        <span style="font-size: 12px; font-weight: 600; color: #0f172a;">🎭 Nhận diện thể loại video (Auto Persona):</span>
-        <input type="checkbox" id="autoPersona" checked style="accent-color: #059669; width: 16px; height: 16px; cursor: pointer;">
+        <span style="font-size: 12px; font-weight: 600; color: #f8fafc;">🎭 Nhận diện thể loại video (Auto Persona):</span>
+        <input type="checkbox" id="autoPersona" checked style="accent-color: #34d399; width: 16px; height: 16px; cursor: pointer;">
       </label>
-      <div style="font-size: 11px; color: #475569; line-height: 1.35;">Tự động phân tích tựa đề/kênh để áp dụng giọng văn phù hợp (Gaming, Vlog, Khoa học, Phim ảnh...).</div>
+      <div style="font-size: 11px; color: #94a3b8; line-height: 1.35;">Tự động phân tích tựa đề/kênh để áp dụng giọng văn phù hợp (Gaming, Vlog, Khoa học, Phim ảnh...).</div>
     </div>
 
-    <div class="field" style="margin-top: 8px; padding: 8px 10px; background: #f8fafc; border-radius: 9px; border: 1px solid rgba(14,116,144,0.16);">
+    <div class="field" style="margin-top: 8px; padding: 8px 10px; background: rgba(11, 19, 36, 0.52); border-radius: 9px; border: 1px solid rgba(125,211,252,0.16);">
       <label class="toggle-pill" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; margin-bottom: 4px;">
-        <span style="font-size: 12px; font-weight: 600; color: #0f172a;">🧩 Ghép câu thông minh (Smart Sentence Boundary):</span>
-        <input type="checkbox" id="smartMergeCaptions" checked style="accent-color: #059669; width: 16px; height: 16px; cursor: pointer;">
+        <span style="font-size: 12px; font-weight: 600; color: #f8fafc;">🧩 Ghép câu thông minh (Smart Sentence Boundary):</span>
+        <input type="checkbox" id="smartMergeCaptions" checked style="accent-color: #34d399; width: 16px; height: 16px; cursor: pointer;">
       </label>
-      <div style="font-size: 11px; color: #475569; line-height: 1.35;">Nối các mẩu phụ đề dở dang thành câu trọn vẹn ngữ pháp trước khi dịch (vẫn hiện trước 0ms tức thì).</div>
+      <div style="font-size: 11px; color: #94a3b8; line-height: 1.35;">Nối các mẩu phụ đề dở dang thành câu trọn vẹn ngữ pháp trước khi dịch (vẫn hiện trước 0ms tức thì).</div>
     </div>
 
-    <div class="field" style="margin-top: 8px; padding: 8px 10px; background: #f8fafc; border-radius: 9px; border: 1px solid rgba(14,116,144,0.16);">
+    <div class="field" style="margin-top: 8px; padding: 8px 10px; background: rgba(11, 19, 36, 0.52); border-radius: 9px; border: 1px solid rgba(125,211,252,0.16);">
       <label class="toggle-pill" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; margin-bottom: 4px;">
-        <span style="font-size: 12px; font-weight: 600; color: #0f172a;">👥 Tách dòng đối thoại nhiều người (Multi-Speaker):</span>
-        <input type="checkbox" id="multiSpeakerSplit" checked style="accent-color: #059669; width: 16px; height: 16px; cursor: pointer;">
+        <span style="font-size: 12px; font-weight: 600; color: #f8fafc;">👥 Tách dòng đối thoại nhiều người (Multi-Speaker):</span>
+        <input type="checkbox" id="multiSpeakerSplit" checked style="accent-color: #34d399; width: 16px; height: 16px; cursor: pointer;">
       </label>
-      <div style="font-size: 11px; color: #475569; line-height: 1.35;">Nhận diện khi có 2 giọng nói khác nhau, tách riêng dòng trên/dưới với màu phân biệt, không bị dịch đè.</div>
+      <div style="font-size: 11px; color: #94a3b8; line-height: 1.35;">Nhận diện khi có 2 giọng nói khác nhau, tách riêng dòng trên/dưới với màu phân biệt, không bị dịch đè.</div>
     </div>
 
     <details class="hotkey-guide">
@@ -403,7 +403,7 @@
     </div>
 
     <div style="display:flex;align-items:center;gap:5px;margin:7px 0 6px;flex-wrap:wrap;">
-      <span style="font-size:11px;color:#475569;font-weight:600;">Vị trí nhanh:</span>
+      <span style="font-size:11px;color:#cbd5e1;font-weight:600;">Vị trí nhanh:</span>
       <button type="button" class="btn-toggle-key pos-quick-chip" data-bottom="2" data-left="50" style="padding:2px 7px;font-size:10.5px;">Sát đáy (2%)</button>
       <button type="button" class="btn-toggle-key pos-quick-chip" data-bottom="6" data-left="50" style="padding:2px 7px;font-size:10.5px;">Đáy chuẩn (6%)</button>
       <button type="button" class="btn-toggle-key pos-quick-chip" data-bottom="14" data-left="50" style="padding:2px 7px;font-size:10.5px;">Cao (14%)</button>
@@ -415,33 +415,33 @@
         <div>
           <div class="label-row" style="margin-bottom:2px;">
             <label for="overlayWidth" style="font-size:11px;">Rộng khung tối đa:</label>
-            <b id="overlayWidthVal" style="font-size:11px;color:#0369a1;">72%</b>
+            <b id="overlayWidthVal" style="font-size:11px;color:#fef08a;">72%</b>
           </div>
           <input type="range" id="overlayWidth" min="22" max="98" step="1" value="72" title="Độ rộng khung phụ đề">
         </div>
         <div>
           <div class="label-row" style="margin-bottom:2px;">
             <label for="subSize" style="font-size:11px;">Cỡ chữ &amp; khung:</label>
-            <b id="subSizeVal" style="font-size:11px;color:#0369a1;">100%</b>
+            <b id="subSizeVal" style="font-size:11px;color:#fef08a;">100%</b>
           </div>
           <input type="range" id="subSize" min="55" max="180" step="5" value="100" title="Cỡ chữ và khung phụ đề">
         </div>
         <div>
           <div class="label-row" style="margin-bottom:2px;">
             <label for="subBottomPos" style="font-size:11px;">Vị trí dọc (từ đáy):</label>
-            <b id="subBottomVal" style="font-size:11px;color:#0369a1;">6%</b>
+            <b id="subBottomVal" style="font-size:11px;color:#fef08a;">6%</b>
           </div>
           <input type="range" id="subBottomPos" min="1" max="86" step="1" value="6" title="Khoảng cách từ đáy video (1% sát đáy -> 86% đỉnh trên)">
         </div>
         <div>
           <div class="label-row" style="margin-bottom:2px;">
             <label for="subLeftPos" style="font-size:11px;">Vị trí ngang:</label>
-            <b id="subLeftVal" style="font-size:11px;color:#0369a1;">50%</b>
+            <b id="subLeftVal" style="font-size:11px;color:#fef08a;">50%</b>
           </div>
           <input type="range" id="subLeftPos" min="12" max="88" step="1" value="50" title="Vị trí ngang trái - giữa - phải (50% là chính giữa)">
         </div>
       </div>
-      <div style="margin-top:5px;font-size:10.5px;color:#475569;">
+      <div style="margin-top:5px;font-size:10.5px;color:#94a3b8;">
         💡 <b>Mẹo trên video:</b> Rê chuột vào phụ đề để kéo nút <b>✥</b> đổi vị trí hoặc kéo cạnh/góc <b>⤡</b> co giãn khung trực tiếp!
       </div>
     </div>
@@ -485,14 +485,14 @@
     <!-- SUB-PANE 1: SỔ TỪ VỰNG -->
     <div id="paneVocabSub" class="vocab-subpane active">
       <div class="vocab-header">
-        <span style="font-size: 11.5px; color: #475569; font-weight: 600;">Bấm từ trên phụ đề để lưu</span>
+        <span style="font-size: 11.5px; color: #cbd5e1; font-weight: 600;">Bấm từ trên phụ đề để lưu</span>
         <div style="display: flex; gap: 5px; flex-wrap: wrap;">
           <button type="button" id="exportVocabBtn" class="btn-toggle-key" style="padding: 4px 7px; font-size: 11px;">Xuất .txt</button>
-          <button type="button" id="exportAnkiBtn" class="btn-toggle-key" style="padding: 4px 7px; font-size: 11px; color: #0369a1;" title="Xuất file CSV nhập trực tiếp vào Anki / Quizlet">Anki CSV</button>
-          <button type="button" id="clearVocabBtn" class="btn-toggle-key" style="padding: 4px 7px; font-size: 11px; color: #b91c1c;">Xóa hết</button>
+          <button type="button" id="exportAnkiBtn" class="btn-toggle-key" style="padding: 4px 7px; font-size: 11px; color: #7dd3fc;" title="Xuất file CSV nhập trực tiếp vào Anki / Quizlet">Anki CSV</button>
+          <button type="button" id="clearVocabBtn" class="btn-toggle-key" style="padding: 4px 7px; font-size: 11px; color: #fca5a5;">Xóa hết</button>
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;margin:6px 0;font-size:11.5px;color:#334155;">
+      <div style="display:flex;align-items:center;gap:8px;margin:6px 0;font-size:11.5px;color:#cbd5e1;">
         <label for="learningLang">Học ngôn ngữ:</label>
         <select id="learningLang" style="flex:1;padding:5px 7px;">
           <option value="all">🌍 Tất cả ngôn ngữ đã lưu</option>
@@ -535,7 +535,7 @@
 
     <!-- SUB-PANE 3: KHÓA THUẬT NGỮ CỐ ĐỊNH -->
     <div id="paneGlossarySub" class="vocab-subpane" style="display: none;">
-      <div style="padding: 6px 0; font-size: 11.5px; color: #475569; line-height: 1.35;">
+      <div style="padding: 6px 0; font-size: 11.5px; color: #94a3b8; line-height: 1.35;">
         Ép AI luôn dịch một từ/tên riêng theo ý bạn (VD: <i>bro</i> → <i>ông bạn</i>).
       </div>
       <div class="glossary-add-row">

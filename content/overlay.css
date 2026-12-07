@@ -1454,21 +1454,21 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 60%, #fef3c7 100%);
-  border: 1.5px solid rgba(16, 185, 129, 0.55);
+  background: linear-gradient(135deg, rgba(16, 27, 48, 0.96) 0%, rgba(22, 41, 72, 0.96) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.6);
   border-radius: 999px;
   padding: 5px 11px;
-  color: #065f46;
+  color: #fef08a;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 11.5px;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2), 0 0 10px rgba(16, 185, 129, 0.2);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 10px rgba(52, 211, 153, 0.25);
   transition: all 0.15s ease;
 }
 
 .vie-bubble-btn:hover {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: linear-gradient(135deg, #10b981 0%, #0ea5e9 100%);
   color: #ffffff;
   transform: scale(1.05);
 }
@@ -1481,12 +1481,12 @@
 
 .vie-quick-popup {
   width: 280px;
-  background: linear-gradient(158deg, rgba(244, 252, 248, 0.98) 0%, rgba(238, 246, 255, 0.98) 55%, rgba(255, 251, 235, 0.98) 100%);
-  border: 1.5px solid rgba(16, 185, 129, 0.45);
+  background: linear-gradient(158deg, rgba(16, 27, 48, 0.97) 0%, rgba(17, 29, 54, 0.97) 58%, rgba(28, 33, 52, 0.97) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.48);
   border-radius: 14px;
   padding: 10px 12px;
-  color: #0f172a;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.24);
+  color: #f8fafc;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
   backdrop-filter: blur(14px);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 12.5px;
@@ -1499,21 +1499,21 @@
   justify-content: space-between;
   margin-bottom: 6px;
   font-weight: 800;
-  color: #065f46;
+  color: #6ee7b7;
   font-size: 11.5px;
 }
 
 .vie-quick-close {
   background: none;
   border: none;
-  color: #64748b;
+  color: #94a3b8;
   cursor: pointer;
   font-size: 14px;
 }
 
 .vie-quick-src {
   font-size: 11.5px;
-  color: #475569;
+  color: #94a3b8;
   font-style: italic;
   margin-bottom: 4px;
   max-height: 48px;
@@ -1524,7 +1524,7 @@
 .vie-quick-trans {
   font-size: 13.5px;
   font-weight: 700;
-  color: #0369a1;
+  color: #fef08a;
 }
 
 /* Thông báo hết lượt AI */
@@ -1540,11 +1540,11 @@
   max-width: 90%;
   padding: 8px 12px;
   border-radius: 11px;
-  background: linear-gradient(135deg, #fffbeb 0%, #ffffff 100%);
-  border: 1.5px solid rgba(245, 158, 11, 0.55);
-  color: #78350f;
+  background: rgba(16, 27, 48, 0.95);
+  border: 1.5px solid rgba(251, 191, 36, 0.58);
+  color: #f8fafc;
   font: 600 13px/1.35 "Segoe UI", Roboto, Arial, sans-serif;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
 }
 .vie-quota-toast button {
   border: 0;
@@ -1552,12 +1552,12 @@
   padding: 5px 10px;
   font: 700 12px "Segoe UI", Roboto, Arial, sans-serif;
   cursor: pointer;
-  background: #f59e0b;
-  color: #ffffff;
+  background: #fbbf24;
+  color: #0f172a;
 }
 .vie-quota-toast button.vie-quota-close {
   background: transparent;
-  color: #64748b;
+  color: #94a3b8;
   padding: 2px 6px;
 }
 
@@ -1573,11 +1573,11 @@
   max-width: 90%;
   padding: 8px 12px;
   border-radius: 11px;
-  background: linear-gradient(135deg, #ecfdf5 0%, #eff6ff 100%);
-  border: 1.5px solid rgba(16, 185, 129, 0.6);
-  color: #065f46;
+  background: rgba(16, 27, 48, 0.95);
+  border: 1.5px solid rgba(52, 211, 153, 0.6);
+  color: #f8fafc;
   font: 600 13px/1.35 "Segoe UI", Roboto, Arial, sans-serif;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
 }
 .vie-update-toast button {
   border: 0;
@@ -1591,7 +1591,7 @@
 }
 .vie-update-toast button.vie-quota-close {
   background: transparent;
-  color: #64748b;
+  color: #94a3b8;
   padding: 2px 6px;
 }
 
@@ -1614,33 +1614,33 @@
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #e0f2fe;
-  border: 1px solid #7dd3fc;
-  color: #0369a1;
+  background: rgba(56, 189, 248, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  color: #7dd3fc;
 }
 .vie-quick-mini-btn {
-  background: #ffffff;
-  border: 1px solid rgba(14, 116, 144, 0.22);
-  color: #334155;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  color: #e2e8f0;
   border-radius: 6px;
   padding: 1px 6px;
   font-size: 11px;
   cursor: pointer;
 }
 .vie-quick-mini-btn:hover {
-  background: #fef3c7;
-  border-color: #f59e0b;
-  color: #92400e;
+  background: rgba(251, 191, 36, 0.24);
+  border-color: #fbbf24;
+  color: #fef08a;
 }
 .vie-quick-actions {
   margin-top: 8px;
   padding-top: 6px;
-  border-top: 1px solid rgba(14, 116, 144, 0.14);
+  border-top: 1px solid rgba(125, 211, 252, 0.16);
 }
 .vie-quick-dict-btn {
-  background: #d1fae5;
-  border: 1px solid #34d399;
-  color: #065f46;
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+  color: #6ee7b7;
   border-radius: 7px;
   padding: 4px 9px;
   font-size: 11.5px;
@@ -1648,21 +1648,21 @@
   cursor: pointer;
 }
 .vie-quick-dict-btn:hover {
-  background: #a7f3d0;
+  background: rgba(16, 185, 129, 0.34);
 }
 .vie-quick-dict-box {
   margin-top: 8px;
   padding-top: 7px;
-  border-top: 1px solid rgba(14, 116, 144, 0.14);
+  border-top: 1px solid rgba(125, 211, 252, 0.16);
   font-size: 12px;
-  color: #0f172a;
+  color: #f8fafc;
 }
 .vie-quick-dict-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  color: #0284c7;
+  color: #7dd3fc;
   font-size: 11.5px;
 }
 
@@ -1694,19 +1694,19 @@ html.vie-web-trans-hidden .vie-web-trans {
   gap: 8px;
   padding: 7px 12px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 65%, #e0f2fe 100%);
-  border: 1.5px solid rgba(16, 185, 129, 0.48);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
+  background: linear-gradient(135deg, rgba(16, 27, 48, 0.95) 0%, rgba(22, 35, 61, 0.95) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.52);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(10px);
-  color: #065f46;
+  color: #fef08a;
   font-family: "Segoe UI", Roboto, sans-serif;
   font-size: 12px;
   font-weight: 700;
 }
 .vie-web-pill-btn {
-  border: 1px solid rgba(14, 116, 144, 0.22);
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  background: rgba(30, 47, 80, 0.85);
+  color: #f8fafc;
   border-radius: 999px;
   padding: 3px 9px;
   font-size: 11px;
@@ -1714,14 +1714,14 @@ html.vie-web-trans-hidden .vie-web-trans {
   cursor: pointer;
 }
 .vie-web-pill-btn:hover {
-  background: #e0f2fe;
+  background: rgba(56, 189, 248, 0.24);
   border-color: #38bdf8;
-  color: #0369a1;
+  color: #e0f2fe;
 }
 .vie-web-pill-close {
-  color: #b91c1c;
-  background: #fee2e2;
-  border-color: #fca5a5;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.45);
 }
 
 /* Nút học tập & trạng thái Shadowing Loop A-B / Auto-Pause */
@@ -1859,13 +1859,13 @@ html.vie-web-trans-hidden .vie-web-trans {
   gap: 6px;
   padding: 7px 13px;
   border-radius: 999px;
-  border: 1.5px solid rgba(16, 185, 129, 0.45);
-  background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 60%, #fef3c7 100%);
-  color: #065f46;
+  border: 1.5px solid rgba(251, 191, 36, 0.68);
+  background: linear-gradient(135deg, rgba(16, 27, 48, 0.96) 0%, rgba(22, 41, 72, 0.96) 100%);
+  color: #fef08a;
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
   backdrop-filter: blur(10px);
   min-height: 36px;
 }
@@ -1876,9 +1876,9 @@ html.vie-web-trans-hidden .vie-web-trans {
   width: 202px;
   padding: 8px;
   border-radius: 14px;
-  background: linear-gradient(158deg, rgba(244, 252, 248, 0.98) 0%, rgba(238, 246, 255, 0.98) 55%, rgba(255, 251, 235, 0.98) 100%);
-  border: 1.5px solid rgba(16, 185, 129, 0.35);
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.26);
+  background: linear-gradient(158deg, rgba(16, 27, 48, 0.97) 0%, rgba(13, 22, 41, 0.97) 58%, rgba(22, 31, 52, 0.97) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.38);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
   backdrop-filter: blur(14px);
 }
 .vie-mobile-dock.open .vie-mobile-dock-panel {
@@ -1892,9 +1892,9 @@ html.vie-web-trans-hidden .vie-web-trans {
   min-height: 36px;
   padding: 7px 10px;
   border-radius: 9px;
-  border: 1px solid rgba(14, 116, 144, 0.16);
-  background: rgba(255, 255, 255, 0.94);
-  color: #0f172a;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  background: rgba(30, 47, 80, 0.88);
+  color: #f8fafc;
   font-size: 12px;
   font-weight: 700;
   text-align: left;
@@ -1902,9 +1902,9 @@ html.vie-web-trans-hidden .vie-web-trans {
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .vie-mobile-dock-btn:hover {
-  border-color: #10b981;
-  background: #d1fae5;
-  color: #065f46;
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.22);
+  color: #d1fae5;
 }
 
 /* Chat Translate Bilingual Card, Status Pill & Live Reply Composer */
@@ -1912,15 +1912,15 @@ html.vie-web-trans-hidden .vie-web-trans {
   display: block;
   margin-top: 4px;
   padding: 4px 8px;
-  border-left: 3px solid #10b981;
-  background: rgba(15, 23, 42, 0.72);
+  border-left: 3px solid #34d399;
+  background: rgba(16, 27, 48, 0.78);
   color: #d1fae5;
   border-radius: 0 6px 6px 0;
   font-size: 0.92em;
   line-height: 1.4;
 }
 .vie-chat-bilingual-card.is-error {
-  border-left-color: #f59e0b;
+  border-left-color: #fbbf24;
   color: #fde68a;
   font-size: 0.85em;
 }
@@ -1934,11 +1934,11 @@ html.vie-web-trans-hidden .vie-web-trans {
   gap: 8px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 65%, #e0f2fe 100%);
-  border: 1.5px solid rgba(16, 185, 129, 0.5);
-  color: #065f46;
+  background: linear-gradient(135deg, rgba(16, 27, 48, 0.96) 0%, rgba(22, 35, 61, 0.96) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
   font: 700 12px/1.2 "Segoe UI", Roboto, sans-serif;
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.2);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
   backdrop-filter: blur(10px);
 }
 .vie-chat-pill-close {
@@ -1946,8 +1946,8 @@ html.vie-web-trans-hidden .vie-web-trans {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: rgba(239, 68, 68, 0.12);
-  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
@@ -1963,9 +1963,9 @@ html.vie-web-trans-hidden .vie-web-trans {
   margin-left: 6px;
   padding: 1px 7px;
   border-radius: 999px;
-  border: 1px solid rgba(245, 158, 11, 0.6);
-  background: #fef3c7;
-  color: #92400e;
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  background: rgba(16, 27, 48, 0.9);
+  color: #fef08a;
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
@@ -1977,18 +1977,18 @@ html.vie-web-trans-hidden .vie-web-trans {
   margin: 4px 0 0 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(16, 185, 129, 0.5);
-  background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 100%);
-  color: #065f46;
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  background: linear-gradient(135deg, rgba(16, 27, 48, 0.95) 0%, rgba(22, 41, 72, 0.95) 100%);
+  color: #6ee7b7;
   font: 700 11.5px "Segoe UI", sans-serif;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   z-index: 2147483640;
 }
 
 /* ============================================================================
-   VIE-Translate Native Video Player Toolbar Button & Bright Friendly Popover
-   Unified "Translate Toad Sunny Studio" palette shared with Extension Popup
+   VIE-Translate Native Video Player Toolbar Button & Midnight Toad Popover
+   Unified "Midnight Toad Studio" dark palette shared with Extension Popup
    ============================================================================ */
 
 /* Hide legacy corner floating pills once native/unified toolbar is mounted */
@@ -2012,7 +2012,7 @@ html.vie-web-trans-hidden .vie-web-trans {
   margin: 0;
   border: 0;
   background: transparent;
-  color: #10b981;
+  color: #34d399;
   cursor: pointer;
   vertical-align: middle;
   transition: transform 0.16s ease, opacity 0.16s ease, filter 0.16s ease;
@@ -2028,9 +2028,9 @@ html.vie-web-trans-hidden .vie-web-trans {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: linear-gradient(135deg, rgba(254, 243, 199, 0.94) 0%, rgba(209, 250, 229, 0.94) 100%);
-  border: 1.5px solid rgba(245, 158, 11, 0.65);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+  background: radial-gradient(circle at 50% 50%, rgba(251, 191, 36, 0.34), rgba(16, 185, 129, 0.22) 62%, rgba(11, 19, 36, 0.86));
+  border: 1.5px solid rgba(251, 191, 36, 0.62);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.42);
   transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease, border-color 0.16s ease;
 }
 
@@ -2065,20 +2065,20 @@ html.vie-web-trans-hidden .vie-web-trans {
 
 .vie-player-ctrl-btn.vie-ctrl-native:hover,
 .vie-player-ctrl-btn.vie-ctrl-native.vie-btn-open {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(56, 189, 248, 0.18);
 }
 
 .vie-player-ctrl-btn:hover .vie-ctrl-logo-wrap,
 .vie-player-ctrl-btn.vie-btn-open .vie-ctrl-logo-wrap {
   transform: scale(1.08);
-  border-color: #10b981;
-  box-shadow: 0 0 12px rgba(16, 185, 129, 0.55), 0 0 0 2px rgba(251, 191, 36, 0.35);
+  border-color: #34d399;
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.55), 0 0 0 2px rgba(251, 191, 36, 0.35);
 }
 
 .vie-player-ctrl-btn.vie-ctrl-off .vie-ctrl-logo-wrap {
-  background: rgba(241, 245, 249, 0.72);
-  border-color: rgba(148, 163, 184, 0.55);
-  filter: grayscale(70%) opacity(0.72);
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.42);
+  filter: grayscale(70%) opacity(0.66);
 }
 
 .vie-player-ctrl-btn.vie-ctrl-off:hover .vie-ctrl-logo-wrap {
@@ -2093,7 +2093,7 @@ html.vie-web-trans-hidden .vie-web-trans {
   height: 7px;
   border-radius: 50%;
   background: #10b981;
-  box-shadow: 0 0 0 1.5px #ffffff;
+  box-shadow: 0 0 0 1.5px #0b1324;
   opacity: 0;
   transition: opacity 0.16s ease;
   pointer-events: none;
@@ -2101,7 +2101,7 @@ html.vie-web-trans-hidden .vie-web-trans {
 
 .vie-player-ctrl-btn.vie-ctrl-listening .vie-ctrl-dot {
   opacity: 1;
-  background: #f59e0b;
+  background: #fbbf24;
   animation: vieCtrlPulse 1.3s infinite ease-in-out;
 }
 
@@ -2121,11 +2121,11 @@ html.vie-web-trans-hidden .vie-web-trans {
   justify-content: center;
   padding: 4px;
   border-radius: 13px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1.5px solid rgba(16, 185, 129, 0.38);
+  background: rgba(16, 27, 48, 0.9);
+  border: 1.5px solid rgba(52, 211, 153, 0.42);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.24);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
   opacity: 0;
   transform: translateY(4px);
   transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
@@ -2147,18 +2147,18 @@ html.vie-web-trans-hidden .vie-web-trans {
   border-radius: 9px;
 }
 
-/* Bright Friendly Multi-Accent Popover Panel (Unified with Popup Studio) */
+/* Dark Multi-Accent Popover Panel (Unified with Popup Midnight Toad Studio) */
 .vie-player-panel {
-  --vie-pp-bg: linear-gradient(158deg, rgba(244, 252, 248, 0.97) 0%, rgba(238, 246, 255, 0.97) 55%, rgba(255, 251, 235, 0.97) 100%);
-  --vie-pp-card: rgba(255, 255, 255, 0.92);
-  --vie-pp-recessed: #eef5fc;
-  --vie-pp-border: rgba(14, 116, 144, 0.16);
-  --vie-pp-ink: #0f172a;
-  --vie-pp-sub: #475569;
-  --vie-pp-emerald: #10b981;
-  --vie-pp-emerald-deep: #059669;
-  --vie-pp-amber: #f59e0b;
-  --vie-pp-sky: #0284c7;
+  --vie-pp-bg: linear-gradient(158deg, rgba(16, 27, 48, 0.96) 0%, rgba(13, 22, 41, 0.96) 55%, rgba(22, 31, 52, 0.96) 100%);
+  --vie-pp-card: rgba(24, 39, 68, 0.88);
+  --vie-pp-recessed: rgba(11, 19, 36, 0.78);
+  --vie-pp-border: rgba(125, 211, 252, 0.2);
+  --vie-pp-ink: #f8fafc;
+  --vie-pp-sub: #cbd5e1;
+  --vie-pp-emerald: #34d399;
+  --vie-pp-emerald-deep: #10b981;
+  --vie-pp-amber: #fbbf24;
+  --vie-pp-sky: #38bdf8;
   position: absolute;
   right: 12px;
   bottom: 58px;
@@ -2172,10 +2172,10 @@ html.vie-web-trans-hidden .vie-web-trans {
   box-sizing: border-box;
   border-radius: 16px;
   background: var(--vie-pp-bg);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  border: 1.5px solid rgba(16, 185, 129, 0.32);
-  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.65) inset;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1.5px solid rgba(52, 211, 153, 0.36);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
   color: var(--vie-pp-ink);
   font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 13.5px;
@@ -2187,7 +2187,7 @@ html.vie-web-trans-hidden .vie-web-trans {
   transform: translateY(8px) scale(0.98);
   transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
   scrollbar-width: thin;
-  scrollbar-color: rgba(14, 116, 144, 0.28) transparent;
+  scrollbar-color: rgba(125, 211, 252, 0.28) transparent;
 }
 
 .vie-player-panel.vie-open {
@@ -2222,16 +2222,16 @@ html.vie-web-trans-hidden .vie-web-trans {
   width: 32px;
   height: 32px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #fef3c7 0%, #d1fae5 100%);
-  border: 1.5px solid rgba(245, 158, 11, 0.55);
-  box-shadow: 0 3px 10px rgba(245, 158, 11, 0.18);
+  background: radial-gradient(circle at 50% 50%, rgba(251, 191, 36, 0.32), rgba(16, 185, 129, 0.2) 60%, rgba(11, 19, 36, 0.7));
+  border: 1.5px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 3px 10px rgba(251, 191, 36, 0.2);
   padding: 2px;
   flex-shrink: 0;
 }
 
 .vie-pp-logo.is-on {
-  border-color: rgba(16, 185, 129, 0.65);
-  box-shadow: 0 3px 12px rgba(16, 185, 129, 0.25);
+  border-color: rgba(52, 211, 153, 0.65);
+  box-shadow: 0 3px 12px rgba(16, 185, 129, 0.28);
 }
 
 .vie-pp-logo-img {
@@ -2245,7 +2245,7 @@ html.vie-web-trans-hidden .vie-web-trans {
   font-size: 15px;
   font-weight: 800;
   letter-spacing: -0.01em;
-  background: linear-gradient(90deg, #0f172a 0%, #059669 60%, #0284c7 100%);
+  background: linear-gradient(90deg, #ffffff 0%, #6ee7b7 56%, #fef08a 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -2259,33 +2259,33 @@ html.vie-web-trans-hidden .vie-web-trans {
 }
 
 .vie-pp-status-active {
-  background: #d1fae5;
-  color: #065f46;
-  border: 1px solid #34d399;
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.55);
 }
 
 .vie-pp-status-listening {
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #f59e0b;
+  background: rgba(251, 191, 36, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.55);
 }
 
 .vie-pp-status-ready {
-  background: #e0f2fe;
-  color: #0369a1;
-  border: 1px solid #7dd3fc;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
 }
 
 .vie-pp-status-off {
-  background: #fee2e2;
-  color: #b91c1c;
-  border: 1px solid #fca5a5;
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.45);
 }
 
 .vie-pp-divider {
   height: 1px;
   width: 100%;
-  background: rgba(14, 116, 144, 0.12);
+  background: rgba(125, 211, 252, 0.14);
   margin: 2px 0;
 }
 
@@ -2316,7 +2316,7 @@ html.vie-web-trans-hidden .vie-web-trans {
 }
 
 .vie-pp-row-nav:hover {
-  background: rgba(14, 165, 233, 0.09);
+  background: rgba(56, 189, 248, 0.12);
 }
 
 .vie-pp-row-pill {
@@ -2326,14 +2326,14 @@ html.vie-web-trans-hidden .vie-web-trans {
   padding: 10px 12px;
   border-radius: 11px;
   background: var(--vie-pp-card);
-  border: 1px solid rgba(14, 165, 233, 0.22);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  border: 1px solid var(--vie-pp-border);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
   transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
 }
 
 .vie-pp-row-pill:hover {
-  background: #ffffff;
-  border-color: #0ea5e9;
+  background: rgba(34, 54, 92, 0.95);
+  border-color: #38bdf8;
   transform: translateY(-1px);
 }
 
@@ -2352,8 +2352,8 @@ html.vie-web-trans-hidden .vie-web-trans {
 
 .vie-pp-sublabel {
   font-size: 11px;
-  font-weight: 600;
-  color: var(--vie-pp-sub);
+  font-weight: 500;
+  color: #94a3b8;
 }
 
 .vie-pp-value {
@@ -2362,14 +2362,14 @@ html.vie-web-trans-hidden .vie-web-trans {
   gap: 5px;
   font-size: 12.8px;
   font-weight: 600;
-  color: #0369a1;
+  color: #7dd3fc;
   white-space: nowrap;
 }
 
 .vie-pp-chev {
   font-size: 16px;
   line-height: 1;
-  color: #0284c7;
+  color: #38bdf8;
 }
 
 /* Pill Toggle Switch */
@@ -2380,7 +2380,7 @@ html.vie-web-trans-hidden .vie-web-trans {
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: #cbd5e1;
+  background: rgba(148, 163, 184, 0.28);
   cursor: pointer;
   flex-shrink: 0;
   transition: background 0.18s ease, box-shadow 0.18s ease;
@@ -2388,7 +2388,7 @@ html.vie-web-trans-hidden .vie-web-trans {
 
 .vie-pp-switch.on {
   background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.38);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.42);
 }
 
 .vie-pp-switch-thumb {
@@ -2399,7 +2399,7 @@ html.vie-web-trans-hidden .vie-web-trans {
   height: 18px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
   transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -2417,16 +2417,16 @@ html.vie-web-trans-hidden .vie-web-trans {
   align-items: stretch;
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid rgba(14, 116, 144, 0.22);
+  border: 1px solid var(--vie-pp-border);
   background: var(--vie-pp-recessed);
 }
 
 .vie-pp-seg-btn {
   padding: 6px 7.5px;
   border: 0;
-  border-right: 1px solid rgba(14, 116, 144, 0.14);
+  border-right: 1px solid rgba(125, 211, 252, 0.14);
   background: transparent;
-  color: #334155;
+  color: #cbd5e1;
   font: 700 11.5px/1 "Segoe UI", Roboto, sans-serif;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease;
@@ -2438,12 +2438,12 @@ html.vie-web-trans-hidden .vie-web-trans {
 }
 
 .vie-pp-seg-btn:hover:not(.active) {
-  background: rgba(14, 165, 233, 0.14);
-  color: #0f172a;
+  background: rgba(56, 189, 248, 0.16);
+  color: #ffffff;
 }
 
 .vie-pp-seg-btn.active {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: linear-gradient(135deg, #0ea5e9 0%, #10b981 100%);
   color: #ffffff;
   font-weight: 800;
 }
@@ -2463,28 +2463,28 @@ html.vie-web-trans-hidden .vie-web-trans {
   gap: 6px;
   height: 36px;
   padding: 0 10px;
-  border: 1px solid rgba(14, 116, 144, 0.2);
+  border: 1px solid var(--vie-pp-border);
   border-radius: 10px;
   background: var(--vie-pp-card);
   color: var(--vie-pp-ink);
   font: 700 12.2px "Segoe UI", Roboto, sans-serif;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
 }
 
 .vie-pp-action-btn:hover {
-  background: #e0f2fe;
+  background: rgba(56, 189, 248, 0.2);
   border-color: #38bdf8;
-  color: #0369a1;
+  color: #e0f2fe;
   transform: translateY(-1px);
 }
 
 .vie-pp-action-btn.is-listening {
-  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
-  border-color: #f59e0b;
-  color: #92400e;
+  background: rgba(251, 191, 36, 0.2);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fef08a;
 }
 
 /* Shortcut & Link Row */
@@ -2495,7 +2495,7 @@ html.vie-web-trans-hidden .vie-web-trans {
   gap: 8px;
   padding: 2px 2px 10px;
   font-size: 11.5px;
-  color: var(--vie-pp-sub);
+  color: #94a3b8;
 }
 
 .vie-pp-shortcut-hint {
@@ -2512,10 +2512,9 @@ html.vie-web-trans-hidden .vie-web-trans {
   height: 20px;
   padding: 0 5px;
   border-radius: 5px;
-  background: #ffffff;
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-  color: #1e293b;
+  background: var(--vie-pp-recessed);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  color: #fef08a;
   font: 700 11px/1 "Segoe UI", Roboto, monospace;
 }
 
@@ -2523,17 +2522,17 @@ html.vie-web-trans-hidden .vie-web-trans {
   border: 1px solid transparent;
   padding: 3px 8px;
   border-radius: 7px;
-  background: rgba(14, 165, 233, 0.08);
-  color: #0369a1;
+  background: rgba(56, 189, 248, 0.12);
+  color: #7dd3fc;
   font: 700 11.5px "Segoe UI", Roboto, sans-serif;
   cursor: pointer;
   transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
 }
 
 .vie-pp-link-btn:hover {
-  color: #0c4a6e;
-  background: #e0f2fe;
-  border-color: #7dd3fc;
+  color: #ffffff;
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(56, 189, 248, 0.45);
 }
 
 /* Footer Quick Tools Row */
@@ -2548,7 +2547,7 @@ html.vie-web-trans-hidden .vie-web-trans {
 .vie-pp-footer-label {
   font-size: 12px;
   font-weight: 700;
-  color: var(--vie-pp-sub);
+  color: #94a3b8;
   white-space: nowrap;
 }
 
@@ -2564,36 +2563,35 @@ html.vie-web-trans-hidden .vie-web-trans {
   gap: 4px;
   height: 30px;
   padding: 0 9px;
-  border: 1px solid rgba(14, 116, 144, 0.2);
+  border: 1px solid var(--vie-pp-border);
   border-radius: 9px;
   background: var(--vie-pp-card);
-  color: #1e293b;
+  color: #f1f5f9;
   font: 700 11.5px "Segoe UI", Roboto, sans-serif;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
 }
 
 .vie-pp-chip-btn[data-action="ocr-scene"]:hover {
-  background: #e0f2fe;
+  background: rgba(56, 189, 248, 0.22);
   border-color: #38bdf8;
-  color: #0369a1;
+  color: #7dd3fc;
   transform: translateY(-1px);
 }
 
 .vie-pp-chip-btn[data-action="explain-scene"]:hover {
-  background: #fef3c7;
+  background: rgba(251, 191, 36, 0.22);
   border-color: #fbbf24;
-  color: #92400e;
+  color: #fef08a;
   transform: translateY(-1px);
 }
 
 .vie-pp-chip-btn[data-action="toggle-chat"]:hover,
 .vie-pp-chip-btn.is-active {
-  background: #d1fae5;
-  border-color: #10b981;
-  color: #065f46;
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #34d399;
+  color: #6ee7b7;
   transform: translateY(-1px);
 }
 
@@ -2605,21 +2603,22 @@ html.vie-web-trans-hidden .vie-web-trans {
   gap: 8px;
   padding-bottom: 10px;
   margin-bottom: 8px;
-  border-bottom: 1px solid rgba(14, 116, 144, 0.14);
+  border-bottom: 1px solid rgba(125, 211, 252, 0.14);
 }
 
 .vie-pp-back {
-  border: 1px solid rgba(14, 165, 233, 0.25);
+  border: 1px solid rgba(56, 189, 248, 0.35);
   padding: 4px 9px;
   border-radius: 8px;
-  background: #e0f2fe;
-  color: #0369a1;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
   font: 700 12px "Segoe UI", Roboto, sans-serif;
   cursor: pointer;
 }
 
 .vie-pp-back:hover {
-  background: #bae6fd;
+  background: rgba(56, 189, 248, 0.28);
+  color: #ffffff;
 }
 
 .vie-pp-subtitle {
@@ -2635,7 +2634,7 @@ html.vie-web-trans-hidden .vie-web-trans {
 .vie-pp-sec-title {
   font-size: 11.5px;
   font-weight: 700;
-  color: var(--vie-pp-sub);
+  color: #94a3b8;
   margin-bottom: 6px;
 }
 
@@ -2654,23 +2653,23 @@ html.vie-web-trans-hidden .vie-web-trans {
 .vie-pp-opt-chip {
   padding: 6px 9px;
   border-radius: 8px;
-  border: 1px solid rgba(14, 116, 144, 0.2);
+  border: 1px solid var(--vie-pp-border);
   background: var(--vie-pp-card);
-  color: #334155;
+  color: #e2e8f0;
   font: 600 11.5px "Segoe UI", Roboto, sans-serif;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .vie-pp-opt-chip:hover {
-  background: #e0f2fe;
+  background: rgba(56, 189, 248, 0.2);
   border-color: #38bdf8;
-  color: #0369a1;
+  color: #ffffff;
 }
 
 .vie-pp-opt-chip.active {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  border-color: #059669;
+  background: linear-gradient(135deg, #0ea5e9 0%, #10b981 100%);
+  border-color: #34d399;
   color: #ffffff;
   font-weight: 700;
 }
@@ -2681,16 +2680,16 @@ html.vie-web-trans-hidden .vie-web-trans {
   padding: 0 10px;
   margin-bottom: 6px;
   border-radius: 8px;
-  border: 1px solid rgba(14, 116, 144, 0.24);
-  background: #ffffff;
+  border: 1px solid var(--vie-pp-border);
+  background: var(--vie-pp-recessed);
   color: var(--vie-pp-ink);
   font: 500 12.5px "Segoe UI", Roboto, sans-serif;
   outline: none;
 }
 
 .vie-pp-search:focus {
-  border-color: #0ea5e9;
-  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.18);
+  border-color: #34d399;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.22);
 }
 
 .vie-pp-lang-list {
@@ -2711,25 +2710,25 @@ html.vie-web-trans-hidden .vie-web-trans {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #1e293b;
+  color: #e2e8f0;
   font: 600 12.5px "Segoe UI", Roboto, sans-serif;
   text-align: left;
   cursor: pointer;
 }
 
 .vie-pp-lang-item:hover {
-  background: #e0f2fe;
-  color: #0369a1;
+  background: rgba(56, 189, 248, 0.16);
+  color: #ffffff;
 }
 
 .vie-pp-lang-item.active {
-  background: #d1fae5;
-  color: #065f46;
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
   font-weight: 700;
 }
 
 .vie-pp-check {
-  color: #059669;
+  color: #34d399;
   font-weight: 800;
 }
 
