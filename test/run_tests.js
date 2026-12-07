@@ -4884,7 +4884,215 @@ await (async function test57_messengerAndUniversalVideoSubtitles() {
   console.log("   ✅ Đã kiểm tra xong Video Messenger/Chat, Container thông minh, Multi-Video Non-Stealing, WebVTT/SRT Sync, CORS & MIME!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 57 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 58. Test Expanded Zero-Key AI Engines (Pollinations 0-Key + 5-Mirror GTX + On-Device Translator) & 15-Vendor Free-Key Super-Pool ---
+console.log("5️⃣8️⃣ Kiểm tra Kho AI Mở Rộng: Free Cloud AI 0-Key (Pollinations + 5 Cổng Google + On-Device AI) & Super-Pool 15+ hãng tự xoay vòng...");
+await (async () => {
+  // 58A: VieGTX 5-Mirror failover (translate.googleapis.com 429 -> clients5.google.com dict-chrome-ex 200) & Chrome Built-in On-Device Translator
+  let gtxMode58 = "mirror2_ok";
+  const hitHosts = [];
+  const ctxGtx58 = createSandbox({
+    fetch: async (url) => {
+      const host = String(url).replace(/^https?:\/\//, "").split("/")[0];
+      hitHosts.push(host);
+      if (gtxMode58 === "mirror2_ok") {
+        if (host === "translate.googleapis.com") {
+          return makeMockResponse({ ok: false, status: 429, jsonData: {} });
+        }
+        if (host === "clients5.google.com") {
+          return makeMockResponse({ ok: true, status: 200, jsonData: [["Xin chào từ Cổng Google số 2!", "en"]] });
+        }
+      }
+      return makeMockResponse({ ok: false, status: 503, jsonData: {} });
+    },
+    Translator: {
+      availability: async () => "available",
+      create: async ({ sourceLanguage, targetLanguage }) => ({
+        translate: async (txt) => `[OnDevice ${sourceLanguage}->${targetLanguage}] ${txt}`
+      })
+    }
+  });
+  loadModule(ctxGtx58, "api/gtx.js");
+
+  assert.ok(ctxGtx58.VieGTX.ZERO_KEY_MIRRORS.length >= 5, "VieGTX phải có ít nhất 5 cổng Google Neural Mirrors không cần key!");
+  const mirrorOut = await ctxGtx58.VieGTX.translate("Hello mirror failover", "vi");
+  assert.strictEqual(mirrorOut, "Xin chào từ Cổng Google số 2!", "Khi cổng chính 429 phải tự động nhảy sang cổng clients5.google.com và đọc chuẩn format dict-chrome-ex!");
+  assert.deepStrictEqual(hitHosts.slice(0, 2), ["translate.googleapis.com", "clients5.google.com"]);
+
+  hitHosts.length = 0;
+  await ctxGtx58.VieGTX.translate("Second request", "vi");
+  assert.strictEqual(hitHosts[0], "clients5.google.com", "Cổng bị 429 phải vào cooldown để request kế tiếp gọi thẳng cổng khỏe trong 0ms!");
+
+  ctxGtx58.VieGTX.resetMirrorCooldowns();
+  gtxMode58 = "all_down";
+  const onDeviceOut = await ctxGtx58.VieGTX.translate("Offline browser AI", "vi");
+  assert.strictEqual(onDeviceOut, "[OnDevice en->vi] Offline browser AI", "Khi tất cả cổng mạng lỗi phải dự phòng sang Chromium Built-in Translator API!");
+
+  // 58B: VieOpenAI 15+ Presets, Zero-Key Pollinations LLM (no Authorization header) & Multi-Vendor resolveKeyAndBase
+  let lastPollinationsAuth = "UNSET";
+  const ctxOai58 = createSandbox({
+    fetch: async (url, opts) => {
+      if (url === "https://text.pollinations.ai/models") {
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: [
+            { name: "openai-fast", tier: "anonymous" },
+            { name: "claude-large", tier: "paid" }
+          ]
+        });
+      }
+      if (url === "https://text.pollinations.ai/openai/chat/completions") {
+        lastPollinationsAuth = opts?.headers?.Authorization || "";
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: { choices: [{ message: { content: "Chào mừng từ Pollinations 0-Key!" } }] }
+        });
+      }
+      return makeMockResponse({ ok: false, status: 404, jsonData: {} });
+    }
+  });
+  loadModule(ctxOai58, "utils/storage.js");
+  loadModule(ctxOai58, "api/openai.js");
+
+  const presetKeys = Object.keys(ctxOai58.VieOpenAI.PRESETS);
+  assert.ok(presetKeys.length >= 15, `VieOpenAI.PRESETS phải có từ 15 nhà cung cấp trở lên (thực tế: ${presetKeys.length})!`);
+  assert.strictEqual(ctxOai58.VieOpenAI.PRESETS.pollinations.zeroKey, true);
+
+  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase("csk-12345", "").baseUrl, "https://api.cerebras.ai/v1");
+  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase("ghp_abcdef123456", "").baseUrl, "https://models.inference.ai.azure.com");
+  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase("nvapi-xyz", "").baseUrl, "https://integrate.api.nvidia.com/v1");
+  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase("hf_token123", "").baseUrl, "https://router.huggingface.co/v1");
+  const mistralResolved = ctxOai58.VieOpenAI.resolveKeyAndBase("mistral:mySecretKey", "");
+  assert.strictEqual(mistralResolved.baseUrl, "https://api.mistral.ai/v1");
+  assert.strictEqual(mistralResolved.apiKey, "mySecretKey");
+  const cohereResolved = ctxOai58.VieOpenAI.resolveKeyAndBase("cohere:ayaKey99", "");
+  assert.strictEqual(cohereResolved.baseUrl, "https://api.cohere.com/compatibility/v1");
+  assert.strictEqual(cohereResolved.apiKey, "ayaKey99");
+  const pipeResolved = ctxOai58.VieOpenAI.resolveKeyAndBase("https://my-proxy.example.com/v1|sk-custom", "");
+  assert.strictEqual(pipeResolved.baseUrl, "https://my-proxy.example.com/v1");
+  assert.strictEqual(pipeResolved.apiKey, "sk-custom");
+
+  const pollOut = await ctxOai58.VieOpenAI.translateWithOpenAIAuto({
+    text: "Welcome from zero key!",
+    baseUrl: "https://text.pollinations.ai/openai",
+    apiKey: "",
+    targetLang: "vi"
+  });
+  assert.strictEqual(pollOut.vi, "Chào mừng từ Pollinations 0-Key!");
+  assert.strictEqual(lastPollinationsAuth, "", "Gọi Pollinations 0-Key không được gửi header Authorization rỗng!");
+
+  // 58C: background.js free_ai 0-Key Multi-Tier failover + Cross-Vendor backupKeys Super-Pool (Gemini -> Cerebras -> GitHub Models)
+  let pollQuotaHit = false;
+  let pollCallCount = 0;
+  const state58 = {
+    provider: "free_ai",
+    apiKey: "",
+    geminiApiKey: "",
+    groqApiKey: "",
+    openaiApiKey: "",
+    openaiBaseUrl: "https://openrouter.ai/api/v1",
+    backupKeys: "",
+    targetLang: "vi",
+    fallbackToFree: true,
+    translationCache: [],
+    vieKeyCooldowns: {}
+  };
+  let bgHandler58 = null;
+  const ctxBg58 = createSandbox({
+    fetch: async (url, opts) => {
+      const auth = opts?.headers?.Authorization || "";
+      if (url.includes("text.pollinations.ai/models")) {
+        return makeMockResponse({ ok: true, status: 200, jsonData: [{ name: "openai-fast", tier: "anonymous" }] });
+      }
+      if (url.includes("text.pollinations.ai/openai/chat/completions")) {
+        pollCallCount++;
+        if (pollQuotaHit) {
+          return makeMockResponse({ ok: false, status: 402, jsonData: { error: { message: "FREE_LIMIT: wait 45s" } } });
+        }
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: { choices: [{ message: { content: "Dịch bằng Free Cloud AI 0-Key!" } }] }
+        });
+      }
+      if (url.includes("translate.googleapis.com")) {
+        return makeMockResponse({ ok: true, status: 200, jsonData: [[["Dịch mượt qua 5 Cổng Google!", "src"]]] });
+      }
+      if (url.includes("generativelanguage.googleapis.com") && url.includes("AIzaExhausted58")) {
+        return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "Quota exceeded" } } });
+      }
+      if (url.includes("api.cerebras.ai")) {
+        if (url.endsWith("/models")) return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "llama-3.3-70b" }] } });
+        if (auth.includes("csk-ExhaustedCerebras58")) {
+          return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "Rate limit" } } });
+        }
+      }
+      if (url.includes("models.inference.ai.azure.com")) {
+        if (url.endsWith("/models")) return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "gpt-4.1-mini" }] } });
+        if (auth.includes("ghp_HealthyGithubModelsKey1234567890")) {
+          return makeMockResponse({
+            ok: true,
+            status: 200,
+            jsonData: { choices: [{ message: { content: "Xin chào từ GitHub Models Free!" } }] }
+          });
+        }
+      }
+      return makeMockResponse({ ok: false, status: 404, jsonData: {} });
+    },
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctxBg58, p.replace(/^\//, ""))),
+    chrome: {
+      storage: {
+        local: {
+          get: (keys, cb) => cb({ ...(typeof keys === "object" && keys ? keys : {}), ...state58 }),
+          set: (v, cb) => { Object.assign(state58, v); cb && cb(); },
+          remove: (keys, cb) => { (Array.isArray(keys) ? keys : [keys]).forEach((k) => delete state58[k]); cb && cb(); }
+        },
+        onChanged: { addListener: () => {} }
+      },
+      runtime: {
+        id: "test58",
+        onMessage: { addListener: (fn) => { bgHandler58 = fn; } },
+        onInstalled: { addListener: () => {} },
+        getManifest: () => ({ version: "2.0.0" })
+      },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} }
+    }
+  });
+  loadModule(ctxBg58, "background/background.js");
+  const send58 = (m) => new Promise((r) => bgHandler58(m, { tab: { id: 58 } }, r));
+
+  const free1 = await send58({ type: "TRANSLATE", text: "Zero key line one" });
+  assert.strictEqual(free1.vi, "Dịch bằng Free Cloud AI 0-Key!");
+  assert.strictEqual(free1.provider, "free_ai");
+
+  pollQuotaHit = true;
+  const free2 = await send58({ type: "TRANSLATE", text: "Zero key line two" });
+  assert.strictEqual(free2.vi, "Dịch mượt qua 5 Cổng Google!");
+  assert.strictEqual(free2.provider, "gtx");
+  const callsAfterCooldown = pollCallCount;
+  const free3 = await send58({ type: "TRANSLATE", text: "Zero key line three" });
+  assert.strictEqual(free3.vi, "Dịch mượt qua 5 Cổng Google!");
+  assert.strictEqual(pollCallCount, callsAfterCooldown, "Trong 45s nghỉ nhịp của Pollinations 0-Key phải đi thẳng sang 5 Cổng Google 0ms không gọi thừa!");
+
+  await ctxBg58.VieStorage.setSettings({
+    provider: "gemini",
+    apiKey: "AIzaExhausted58",
+    geminiApiKey: "AIzaExhausted58",
+    openaiBaseUrl: "https://openrouter.ai/api/v1",
+    backupKeys: "csk-ExhaustedCerebras58\nghp_HealthyGithubModelsKey1234567890\nmistral:StandbyMistralKey",
+    fallbackToFree: false
+  });
+  const superPoolRes = await send58({ type: "TRANSLATE", text: "Multi-vendor super pool test" });
+  assert.strictEqual(superPoolRes.vi, "Xin chào từ GitHub Models Free!", "Super-Pool phải xoay vòng xuyên từ Gemini -> Cerebras -> GitHub Models trong 1 lượt dịch!");
+  assert.strictEqual(state58.provider, "openai");
+  assert.strictEqual(state58.openaiBaseUrl, "https://models.inference.ai.azure.com", "Khi thăng cấp key GitHub Models lên làm key chính phải tự cập nhật luôn openaiBaseUrl tương ứng!");
+
+  console.log("   ✅ Đã kiểm tra xong Free Cloud AI 0-Key, 5-Mirror Google, On-Device Translator & Super-Pool 15+ hãng!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 58 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 

@@ -1,4 +1,4 @@
-const CLIPBOARD_KEY_REGEX = /\b(AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z._-]{24,}|gsk_[0-9A-Za-z]{20,}|sk-or-v1-[0-9A-Za-z]{20,})\b/;
+const CLIPBOARD_KEY_REGEX = /\b(AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z._-]{24,}|gsk_[0-9A-Za-z]{20,}|sk-or-[0-9A-Za-z_-]{20,}|csk-[0-9A-Za-z_-]{20,}|nvapi-[0-9A-Za-z_-]{20,}|github_pat_[0-9A-Za-z_]{20,}|ghp_[0-9A-Za-z]{24,}|hf_[0-9A-Za-z]{20,}|fw_[0-9A-Za-z_-]{18,}|tgp_v1_[0-9A-Za-z_-]{20,}|xai-[0-9A-Za-z_-]{20,}|sk-proj-[0-9A-Za-z_-]{20,}|pk_[0-9A-Za-z_-]{16,})\b/;
 
 const FONT_FAMILY_MAP = {
   default: '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
@@ -529,10 +529,33 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
+  const freeAiSection = document.getElementById("freeAiSection");
+  const freeAiTestBtn = document.getElementById("freeAiTestBtn");
+  const freeAiStatus = document.getElementById("freeAiStatus");
+
+  freeAiTestBtn?.addEventListener("click", () => {
+    if (freeAiStatus) freeAiStatus.innerHTML = "⏳ Đang kiểm tra hệ thống Free AI Đa Tầng (0-Key)...";
+    chrome.runtime.sendMessage({ type: "TEST_API", provider: "free_ai" }, (res) => {
+      if (chrome.runtime.lastError || !res?.ok) {
+        const errText = res?.error || chrome.runtime.lastError?.message || "Lỗi kết nối Free AI";
+        if (freeAiStatus) freeAiStatus.innerHTML = `<span style="color:#f87171">✗ ${errText}</span>`;
+        return;
+      }
+      const warn = res.warning ? `<br/><span style="color:#fef08a;font-size:11px;">⚡ ${res.warning}</span>` : "";
+      if (freeAiStatus) {
+        freeAiStatus.innerHTML = `<span style="color:#34d399;font-weight:600">✓ Sẵn sàng! [${res.modelUsed || "Free AI Đa Tầng"}]</span><br/><span style="opacity:0.9">Bản dịch thử: "${res.sample || ""}"</span>${warn}`;
+      }
+      chrome.storage.local.set({ provider: "free_ai" });
+    });
+  });
+
   function updateProviderUI(provider, keepCurrentKeyInput = false) {
-    const hasOwnSection = provider === "gtx" || provider === "ollama" || provider === "openai";
+    const hasOwnSection = provider === "gtx" || provider === "free_ai" || provider === "ollama" || provider === "openai";
     apiSection.style.display = hasOwnSection ? "none" : "block";
     testBtn.style.display = hasOwnSection ? "none" : "inline-block";
+    if (freeAiSection) {
+      freeAiSection.style.display = provider === "free_ai" ? "block" : "none";
+    }
 
     if (provider === "groq") {
       apiKeyLabel.textContent = "Groq API Key (gsk_...):";
@@ -548,6 +571,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function detectProviderFromKey(key) {
+    if (typeof VieStorage !== "undefined" && VieStorage?.detectProviderFromKey) {
+      return VieStorage.detectProviderFromKey(key);
+    }
     if (key.startsWith("gsk_")) return "groq";
     if (key.startsWith("AQ.") || key.startsWith("AIza")) return "gemini";
     if (key.startsWith("sk-or-")) return "openai";
@@ -1087,8 +1113,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     showStatus("");
     triggerToadHop();
     triggerMicroToast(`⚡ Chuyển bộ máy: ${p.toUpperCase()}`);
+    if (p === "free_ai" || p === "gtx") {
+      chrome.storage.local.set({ provider: p });
+    }
     const key = apiKeyInput.value.trim();
-    if (p !== "gtx" && p !== "ollama" && p !== "openai" && key && key === verifiedKey) {
+    if (p !== "gtx" && p !== "free_ai" && p !== "ollama" && p !== "openai" && key && key === verifiedKey) {
       chrome.storage.local
         .get({ availableModels: [], model: "auto", detectedModel: "" })
         .then((s) => {
@@ -1102,13 +1131,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   function applyDetectedOpenAiKey(val, triggerTest = true) {
     const openaiKeyEl = document.getElementById("openaiApiKey");
     const openaiUrlEl = document.getElementById("openaiBaseUrl");
-    if (openaiKeyEl) {
-      openaiKeyEl.value = val;
-      openaiKeyEl.dispatchEvent(new Event("change"));
-    }
-    if (openaiUrlEl && !openaiUrlEl.value.trim()) {
-      openaiUrlEl.value = "https://openrouter.ai/api/v1";
+    const inferredUrl =
+      typeof VieStorage !== "undefined" && VieStorage?.inferOpenAiBaseUrlFromKey
+        ? VieStorage.inferOpenAiBaseUrlFromKey(val, openaiUrlEl?.value || "https://openrouter.ai/api/v1")
+        : "https://openrouter.ai/api/v1";
+    const resolvedKey =
+      typeof VieOpenAI !== "undefined" && VieOpenAI?.resolveKeyAndBase
+        ? VieOpenAI.resolveKeyAndBase(val, inferredUrl).apiKey
+        : val;
+    if (openaiUrlEl) {
+      openaiUrlEl.value = inferredUrl;
       openaiUrlEl.dispatchEvent(new Event("change"));
+    }
+    if (openaiKeyEl) {
+      openaiKeyEl.value = resolvedKey || val;
+      openaiKeyEl.dispatchEvent(new Event("change"));
     }
     if (providerSelect.value !== "openai") {
       providerSelect.value = "openai";
@@ -1117,7 +1154,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       updateProviderUI("openai", true);
     }
     apiKeyInput.value = "";
-    if (triggerTest && val.length >= 20) {
+    if (triggerTest && (resolvedKey || val).length >= 16) {
       autoDetectTimer = setTimeout(() => {
         document.getElementById("openaiTestBtn")?.click();
       }, 600);

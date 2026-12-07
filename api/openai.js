@@ -8,8 +8,10 @@
 
   const PRESETS = {
     openrouter: {
-      name: "OpenRouter (Free)",
+      name: "OpenRouter (:free)",
       baseUrl: "https://openrouter.ai/api/v1",
+      keyUrl: "https://openrouter.ai/keys",
+      freeNote: "Miễn phí 25+ model :free (Llama 3.3 70B, Gemma 3 27B, Qwen 3, DeepSeek Free) — không cần thẻ",
       defaultModels: [
         "meta-llama/llama-3.3-70b-instruct:free",
         "google/gemma-3-27b-it:free",
@@ -17,20 +19,104 @@
         "deepseek/deepseek-chat-v3-0324:free"
       ]
     },
-    deepseek: {
-      name: "DeepSeek",
-      baseUrl: "https://api.deepseek.com/v1",
-      defaultModels: ["deepseek-chat"]
+    pollinations: {
+      name: "Pollinations AI (Không cần Key!)",
+      baseUrl: "https://text.pollinations.ai/openai",
+      keyUrl: "https://enter.pollinations.ai",
+      zeroKey: true,
+      freeNote: "Chạy NGAY không cần Key! (Hoặc lấy key miễn phí tại enter.pollinations.ai để tăng tốc độ không chờ cooldown)",
+      defaultModels: ["openai-fast", "openai"]
+    },
+    github: {
+      name: "GitHub Models (Free)",
+      baseUrl: "https://models.inference.ai.azure.com",
+      keyUrl: "https://github.com/settings/tokens",
+      freeNote: "Miễn phí cho mọi tài khoản GitHub! Dùng Personal Access Token (ghp_... / github_pat_...) chạy GPT-4.1-mini, GPT-4o-mini, Llama 3.3 70B",
+      defaultModels: ["gpt-4.1-mini", "gpt-4o-mini", "Llama-3.3-70B-Instruct", "Phi-4"]
     },
     cerebras: {
-      name: "Cerebras (Ultra Fast)",
+      name: "Cerebras (Free 1M tok/ngày)",
       baseUrl: "https://api.cerebras.ai/v1",
-      defaultModels: ["llama-3.3-70b", "llama3.1-8b"]
+      keyUrl: "https://cloud.cerebras.ai/",
+      freeNote: "Miễn phí 1.000.000 token/ngày (~2.500 tok/s siêu tốc), key dạng csk-...",
+      defaultModels: ["llama-3.3-70b", "qwen-3-32b", "llama3.1-8b"]
     },
     mistral: {
-      name: "Mistral AI",
+      name: "Mistral AI (Free 1B tok/tháng)",
       baseUrl: "https://api.mistral.ai/v1",
-      defaultModels: ["mistral-small-latest", "open-mistral-nemo"]
+      keyUrl: "https://console.mistral.ai/api-keys",
+      freeNote: "Gói Experiment miễn phí 1 tỷ token/tháng, dịch Anh/Pháp/Âu/Việt cực mượt (dùng mistral:KEY trong Key dự phòng)",
+      defaultModels: ["mistral-small-latest", "open-mistral-nemo", "pixtral-12b-2409"]
+    },
+    nvidia: {
+      name: "NVIDIA NIM (Free Credits)",
+      baseUrl: "https://integrate.api.nvidia.com/v1",
+      keyUrl: "https://build.nvidia.com/explore/discover",
+      freeNote: "Tặng 1.000–5.000 credit miễn phí khi đăng ký, key dạng nvapi-...",
+      defaultModels: ["meta/llama-3.3-70b-instruct", "google/gemma-3-27b-it", "qwen/qwen2.5-72b-instruct"]
+    },
+    sambanova: {
+      name: "SambaNova (Free Tier)",
+      baseUrl: "https://api.sambanova.ai/v1",
+      keyUrl: "https://cloud.sambanova.ai/apis",
+      freeNote: "Free Developer Tier tốc độ RDU siêu nhanh (dùng sambanova:KEY trong Key dự phòng)",
+      defaultModels: ["Meta-Llama-3.3-70B-Instruct", "DeepSeek-V3-0324", "Qwen2.5-72B-Instruct"]
+    },
+    huggingface: {
+      name: "HuggingFace Router (Free)",
+      baseUrl: "https://router.huggingface.co/v1",
+      keyUrl: "https://huggingface.co/settings/tokens",
+      freeNote: "Hạn mức miễn phí hàng tháng với token Read/Inference (hf_...)",
+      defaultModels: ["Qwen/Qwen2.5-72B-Instruct", "meta-llama/Llama-3.3-70B-Instruct", "google/gemma-3-27b-it"]
+    },
+    cohere: {
+      name: "Cohere Aya (Free 1.000 req/tháng)",
+      baseUrl: "https://api.cohere.com/compatibility/v1",
+      keyUrl: "https://dashboard.cohere.com/api-keys",
+      freeNote: "Trial Key miễn phí 1.000 lượt/tháng; model Aya Expanse 32B tối ưu riêng cho Tiếng Việt! (cohere:KEY)",
+      defaultModels: ["c4ai-aya-expanse-32b", "command-r-08-2024", "command-r7b-12-2024"]
+    },
+    siliconflow: {
+      name: "SiliconFlow (Free Qwen/GLM)",
+      baseUrl: "https://api.siliconflow.cn/v1",
+      keyUrl: "https://cloud.siliconflow.cn/account/ak",
+      freeNote: "Miễn phí vĩnh viễn Qwen2.5-7B & GLM-4-9B, dịch Trung/Nhật/Hàn/Việt cực tốt (siliconflow:KEY)",
+      defaultModels: ["Qwen/Qwen2.5-7B-Instruct", "THUDM/glm-4-9b-chat", "deepseek-ai/DeepSeek-V3"]
+    },
+    together: {
+      name: "Together AI (-Free Models)",
+      baseUrl: "https://api.together.xyz/v1",
+      keyUrl: "https://api.together.ai/settings/api-keys",
+      freeNote: "Có model Llama-3.3-70B-Instruct-Turbo-Free & credit dùng thử (tgp_v1_... hoặc together:KEY)",
+      defaultModels: ["meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", "Qwen/Qwen2.5-72B-Instruct-Turbo"]
+    },
+    fireworks: {
+      name: "Fireworks AI (Free Trial)",
+      baseUrl: "https://api.fireworks.ai/inference/v1",
+      keyUrl: "https://fireworks.ai/account/api-keys",
+      freeNote: "Tặng credit miễn phí khi tạo tài khoản, tốc độ rất nhanh (fw_...)",
+      defaultModels: ["accounts/fireworks/models/llama-v3p3-70b-instruct", "accounts/fireworks/models/qwen2p5-72b-instruct"]
+    },
+    deepseek: {
+      name: "DeepSeek Official",
+      baseUrl: "https://api.deepseek.com/v1",
+      keyUrl: "https://platform.deepseek.com/api_keys",
+      freeNote: "DeepSeek-V3 chính chủ chi phí siêu rẻ (dùng deepseek:KEY trong Key dự phòng)",
+      defaultModels: ["deepseek-chat"]
+    },
+    xai: {
+      name: "xAI Grok",
+      baseUrl: "https://api.x.ai/v1",
+      keyUrl: "https://console.x.ai/",
+      freeNote: "Grok AI tốc độ cao, dịch tiếng lóng/meme cực tự nhiên (key dạng xai-...)",
+      defaultModels: ["grok-2-latest", "grok-3-mini-beta"]
+    },
+    openai_official: {
+      name: "OpenAI Official",
+      baseUrl: "https://api.openai.com/v1",
+      keyUrl: "https://platform.openai.com/api-keys",
+      freeNote: "GPT-4.1-mini / GPT-4o-mini chính chủ OpenAI (key dạng sk-proj-...)",
+      defaultModels: ["gpt-4.1-mini", "gpt-4o-mini"]
     }
   };
 
@@ -47,11 +133,75 @@
     return raw;
   }
 
-  function getDefaultModelsForUrl(baseUrl) {
+  function isZeroKeyBaseUrl(baseUrl) {
     const u = (baseUrl || "").toLowerCase();
-    if (u.includes("deepseek.com")) return [...PRESETS.deepseek.defaultModels];
-    if (u.includes("cerebras.ai")) return [...PRESETS.cerebras.defaultModels];
-    if (u.includes("mistral.ai")) return [...PRESETS.mistral.defaultModels];
+    return (
+      u.includes("pollinations.ai") ||
+      u.includes("localhost") ||
+      u.includes("127.0.0.1")
+    );
+  }
+
+  function resolveKeyAndBase(rawKey, fallbackBaseUrl) {
+    const raw = (rawKey || "").trim();
+    const fallback = cleanBase(fallbackBaseUrl || PRESETS.openrouter.baseUrl);
+
+    if (!raw || raw === "pollinations_free" || raw === "free_no_key") {
+      const targetBase = raw === "pollinations_free" ? PRESETS.pollinations.baseUrl : fallback;
+      return { apiKey: "", baseUrl: targetBase, zeroKey: isZeroKeyBaseUrl(targetBase) };
+    }
+
+    // 1. Explicit URL|KEY format: https://api.example.com/v1|sk-xxx
+    const pipeIdx = raw.indexOf("|");
+    if (pipeIdx > 6 && /^https?:\/\//i.test(raw.slice(0, pipeIdx))) {
+      const customBase = cleanBase(raw.slice(0, pipeIdx));
+      const actualKey = raw.slice(pipeIdx + 1).trim();
+      return { apiKey: actualKey, baseUrl: customBase, zeroKey: isZeroKeyBaseUrl(customBase) };
+    }
+
+    // 2. Preset prefix format: mistral:xxx, cohere:xxx, sambanova:xxx, siliconflow:sk-xxx, deepseek:sk-xxx, pollinations:pk_xxx
+    const colonMatch = raw.match(/^([a-z_]{3,16}):(.*)$/i);
+    if (colonMatch) {
+      const alias = colonMatch[1].toLowerCase();
+      const presetKey = alias === "openai" ? "openai_official" : alias === "hf" ? "huggingface" : alias;
+      if (PRESETS[presetKey]) {
+        const actualKey = colonMatch[2].trim();
+        const pBase = PRESETS[presetKey].baseUrl;
+        return { apiKey: actualKey, baseUrl: pBase, zeroKey: Boolean(PRESETS[presetKey].zeroKey) };
+      }
+    }
+
+    // 3. Distinctive key-prefix auto-routing across 10+ AI clouds!
+    if (raw.startsWith("sk-or-")) return { apiKey: raw, baseUrl: PRESETS.openrouter.baseUrl, zeroKey: false };
+    if (raw.startsWith("csk-")) return { apiKey: raw, baseUrl: PRESETS.cerebras.baseUrl, zeroKey: false };
+    if (raw.startsWith("nvapi-")) return { apiKey: raw, baseUrl: PRESETS.nvidia.baseUrl, zeroKey: false };
+    if (raw.startsWith("github_pat_") || raw.startsWith("ghp_")) {
+      return { apiKey: raw, baseUrl: PRESETS.github.baseUrl, zeroKey: false };
+    }
+    if (raw.startsWith("hf_")) return { apiKey: raw, baseUrl: PRESETS.huggingface.baseUrl, zeroKey: false };
+    if (raw.startsWith("fw_")) return { apiKey: raw, baseUrl: PRESETS.fireworks.baseUrl, zeroKey: false };
+    if (raw.startsWith("tgp_v1_")) return { apiKey: raw, baseUrl: PRESETS.together.baseUrl, zeroKey: false };
+    if (raw.startsWith("xai-")) return { apiKey: raw, baseUrl: PRESETS.xai.baseUrl, zeroKey: false };
+    if (raw.startsWith("sk-proj-")) return { apiKey: raw, baseUrl: PRESETS.openai_official.baseUrl, zeroKey: false };
+    if (raw.startsWith("pk_")) return { apiKey: raw, baseUrl: PRESETS.pollinations.baseUrl, zeroKey: true };
+
+    return { apiKey: raw, baseUrl: fallback, zeroKey: isZeroKeyBaseUrl(fallback) };
+  }
+
+  function getPresetForUrl(baseUrl) {
+    const u = (baseUrl || "").toLowerCase();
+    for (const p of Object.values(PRESETS)) {
+      const host = p.baseUrl.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+      if (host && u.includes(host)) return p;
+    }
+    return null;
+  }
+
+  function getDefaultModelsForUrl(baseUrl) {
+    const preset = getPresetForUrl(baseUrl);
+    if (preset && Array.isArray(preset.defaultModels)) {
+      return [...preset.defaultModels];
+    }
     return [...PRESETS.openrouter.defaultModels];
   }
 
@@ -79,31 +229,38 @@
       m.includes("dall-e") ||
       m.includes("moderation") ||
       m.includes("guard") ||
+      m.includes("rerank") ||
       m.includes("reasoner")
     ) {
       return -9999;
     }
-    const isOpenRouter = (baseUrl || "").toLowerCase().includes("openrouter.ai");
+    const u = (baseUrl || "").toLowerCase();
+    const isOpenRouter = u.includes("openrouter.ai");
+    const isTogether = u.includes("together.xyz");
     let score = 50;
     if (isOpenRouter && m.endsWith(":free")) score += 3000;
+    if (isTogether && m.endsWith("-free")) score += 3000;
+    if (m === "openai-fast") score += 2500;
+    if (m.includes("aya-expanse")) score += 1300;
     if (m.includes("llama-3.3-70b")) score += 1200;
-    else if (m.includes("deepseek-chat")) score += 1150;
+    else if (m.includes("deepseek-chat") || m.includes("deepseek-v3")) score += 1150;
     else if (m.includes("gemma-3-27b")) score += 1100;
-    else if (m.includes("qwen3")) score += 1050;
-    else if (m.includes("qwen2.5")) score += 950;
-    else if (m.includes("mistral-small")) score += 900;
-    else if (m.includes("llama-3.1-8b") || m.includes("llama3.1-8b")) score += 850;
-    else if (m.includes("gpt-4o-mini") || m.includes("gpt-4.1-mini")) score += 800;
+    else if (m.includes("qwen3") || m.includes("qwen-3")) score += 1050;
+    else if (m.includes("gpt-4.1-mini") || m.includes("gpt-4o-mini")) score += 1020;
+    else if (m.includes("qwen2.5") || m.includes("qwen2p5")) score += 950;
+    else if (m.includes("mistral-small") || m.includes("grok-")) score += 900;
+    else if (m.includes("llama-3.1-8b") || m.includes("llama3.1-8b") || m.includes("phi-4")) score += 850;
     return score;
   }
 
   async function discoverModels(baseUrl, apiKey) {
-    const base = cleanBase(baseUrl);
-    const cleanKey = (apiKey || "").trim();
-    const cacheId = `${base}:${cleanKey}`;
+    const resolved = resolveKeyAndBase(apiKey, baseUrl);
+    const base = resolved.baseUrl;
+    const cleanKey = resolved.apiKey;
+    const cacheId = `${base}:${cleanKey || "zerokey"}`;
     const defaults = getDefaultModelsForUrl(base);
 
-    if (!cleanKey) return defaults;
+    if (!cleanKey && !resolved.zeroKey) return defaults;
     if (discoveredModelsByKey.has(cacheId)) {
       return discoveredModelsByKey.get(cacheId);
     }
@@ -115,16 +272,28 @@
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 3500);
       try {
-        const res = await fetch(`${base}/models`, {
+        const modelsUrl = base.toLowerCase().includes("text.pollinations.ai")
+          ? "https://text.pollinations.ai/models"
+          : `${base}/models`;
+        const headers = {};
+        if (cleanKey) headers.Authorization = `Bearer ${cleanKey}`;
+        const res = await fetch(modelsUrl, {
           signal: ctrl.signal,
-          headers: { Authorization: `Bearer ${cleanKey}` }
+          headers
         });
         clearTimeout(timer);
         if (!res.ok) return defaults;
         const data = await res.json();
-        const rawList = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
+        const rawList = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.data)
+          ? data.data
+          : Array.isArray(data?.models)
+          ? data.models
+          : [];
         const list = rawList
-          .map((m) => m.id || m.name || "")
+          .filter((m) => !base.toLowerCase().includes("pollinations.ai") || cleanKey || !m.tier || m.tier === "anonymous")
+          .map((m) => (typeof m === "string" ? m : m.id || m.name || ""))
           .filter((id) => id && scoreOpenAIModel(id, base) > 0)
           .sort((a, b) => scoreOpenAIModel(b, base) - scoreOpenAIModel(a, base))
           .slice(0, 40);
@@ -152,14 +321,19 @@
     maxTokens = 1024,
     timeoutMs = 9000
   }) {
-    const base = cleanBase(baseUrl);
-    const cleanKey = (apiKey || "").trim();
-    if (!cleanKey) throw new Error("Vui lòng nhập API Key cho dịch vụ OpenAI-Compatible.");
+    const resolved = resolveKeyAndBase(apiKey, baseUrl);
+    const base = resolved.baseUrl;
+    const cleanKey = resolved.apiKey;
+    if (!cleanKey && !resolved.zeroKey) {
+      throw new Error("Vui lòng nhập API Key (hoặc chọn Pollinations / Free AI không cần Key).");
+    }
 
     const headers = {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${cleanKey}`
+      "Content-Type": "application/json"
     };
+    if (cleanKey) {
+      headers.Authorization = `Bearer ${cleanKey}`;
+    }
     if (base.toLowerCase().includes("openrouter.ai")) {
       headers["HTTP-Referer"] = "https://github.com/chu0n6-iot/VIE-Translate-by-me-";
       headers["X-Title"] = "VIE-Translate Toad AI";
@@ -186,7 +360,9 @@
         const err = new Error(msg);
         err.status = res.status;
         err.isQuotaExceeded =
-          res.status === 429 || /rate_limit|quota|credit|tokens per|requests per/i.test(msg);
+          res.status === 429 ||
+          res.status === 402 ||
+          /rate_limit|free_limit|quota|credit|insufficient|tokens per|requests per/i.test(msg);
         throw err;
       }
       const data = await res.json();
@@ -215,8 +391,10 @@
     softenProfanity = true,
     multiSpeakerSplit = true
   }) {
-    const base = cleanBase(baseUrl);
-    const cacheId = `${base}:${(apiKey || "").trim()}`;
+    const resolved = resolveKeyAndBase(apiKey, baseUrl);
+    const base = resolved.baseUrl;
+    const effectiveKey = resolved.apiKey;
+    const cacheId = `${base}:${effectiveKey || "zerokey"}`;
     const S = root.VieStorage || {};
 
     const { systemPrompt, userPrompt, isBatch } = S.buildTranslationPrompts
@@ -240,11 +418,12 @@
           isBatch: Array.isArray(texts) && texts.length > 0
         };
 
-    const candidates = await discoverModels(base, apiKey);
+    const candidates = await discoverModels(base, effectiveKey);
     const ordered = [];
+    const effectivePreferred = cleanBase(baseUrl) !== base ? "auto" : preferredModel;
     const stickyModel = lastWorkingModelByKey.get(cacheId);
-    if (preferredModel && preferredModel !== "auto") {
-      ordered.push(preferredModel);
+    if (effectivePreferred && effectivePreferred !== "auto") {
+      ordered.push(effectivePreferred);
     } else if (stickyModel && candidates.includes(stickyModel) && !isModelInCooldown(cacheId, stickyModel)) {
       ordered.push(stickyModel);
     }
@@ -280,7 +459,7 @@
       ];
 
       try {
-        const out = await callChat({ baseUrl: base, model: m, apiKey, messages, maxTokens, timeoutMs });
+        const out = await callChat({ baseUrl: base, model: m, apiKey: effectiveKey, messages, maxTokens, timeoutMs });
         if (!out || root.VieGemini?.looksLikeRefusal?.(out)) {
           throw new Error("OpenAI-Compatible API returned empty or refused output.");
         }
@@ -296,7 +475,7 @@
           break;
         }
         const isQuota =
-          err?.isQuotaExceeded || err?.status === 429 || /rate_limit|quota|429/i.test(err?.message || "");
+          err?.isQuotaExceeded || err?.status === 429 || /rate_limit|free_limit|quota|429|402/i.test(err?.message || "");
         markModelCooldown(cacheId, m, isQuota ? 600000 : 120000);
       }
     }
@@ -308,11 +487,14 @@
   }
 
   async function callOpenAIJson({ prompt, baseUrl, apiKey, preferredModel = "auto", maxTokens = 1100 }) {
-    const base = cleanBase(baseUrl);
-    const cacheId = `${base}:${(apiKey || "").trim()}`;
-    const candidates = await discoverModels(base, apiKey);
+    const resolved = resolveKeyAndBase(apiKey, baseUrl);
+    const base = resolved.baseUrl;
+    const effectiveKey = resolved.apiKey;
+    const cacheId = `${base}:${effectiveKey || "zerokey"}`;
+    const candidates = await discoverModels(base, effectiveKey);
+    const effectivePreferred = cleanBase(baseUrl) !== base ? "auto" : preferredModel;
     const ordered = [];
-    if (preferredModel && preferredModel !== "auto") ordered.push(preferredModel);
+    if (effectivePreferred && effectivePreferred !== "auto") ordered.push(effectivePreferred);
     for (const m of candidates) if (!ordered.includes(m)) ordered.push(m);
 
     let lastErr = null;
@@ -325,7 +507,7 @@
         const raw = await callChat({
           baseUrl: base,
           model: m,
-          apiKey,
+          apiKey: effectiveKey,
           messages: [
             { role: "system", content: sys },
             { role: "user", content: prompt }
@@ -344,7 +526,7 @@
       } catch (err) {
         lastErr = err;
         if (err?.status === 401 || err?.status === 403) break;
-        markModelCooldown(cacheId, m, err?.status === 429 ? 600000 : 60000);
+        markModelCooldown(cacheId, m, err?.status === 429 || err?.status === 402 ? 600000 : 60000);
       }
     }
     throw lastErr || new Error("OpenAI-Compatible JSON request failed.");
@@ -364,12 +546,15 @@
 
   async function scanMangaPageWithOpenAI({ imageBase64, mimeType = "image/jpeg", baseUrl, apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
-    const base = cleanBase(baseUrl);
-    const cacheId = `${base}:${(apiKey || "").trim()}`;
-    const discovered = await discoverModels(base, apiKey);
+    const resolved = resolveKeyAndBase(apiKey, baseUrl);
+    const base = resolved.baseUrl;
+    const effectiveKey = resolved.apiKey;
+    const cacheId = `${base}:${effectiveKey || "zerokey"}`;
+    const discovered = await discoverModels(base, effectiveKey);
+    const effectivePreferred = cleanBase(baseUrl) !== base ? "auto" : preferredModel;
     const visionCandidates = [];
-    if (preferredModel && preferredModel !== "auto" && isVisionModel(preferredModel)) {
-      visionCandidates.push(preferredModel);
+    if (effectivePreferred && effectivePreferred !== "auto" && isVisionModel(effectivePreferred)) {
+      visionCandidates.push(effectivePreferred);
     }
     for (const m of discovered) {
       if (isVisionModel(m) && !visionCandidates.includes(m)) visionCandidates.push(m);
@@ -402,7 +587,7 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. S
         const raw = await callChat({
           baseUrl: base,
           model: m,
-          apiKey,
+          apiKey: effectiveKey,
           messages: [
             {
               role: "user",
@@ -426,7 +611,7 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. S
       } catch (err) {
         lastErr = err;
         if (err?.status === 401 || err?.status === 403) break;
-        markModelCooldown(cacheId, m, err?.status === 429 ? 600000 : 120000);
+        markModelCooldown(cacheId, m, err?.status === 429 || err?.status === 402 ? 600000 : 120000);
       }
     }
     throw lastErr || new Error("OpenAI-Compatible Vision OCR failed.");
@@ -442,6 +627,9 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. S
   root.VieOpenAI = {
     PRESETS,
     cleanBase,
+    isZeroKeyBaseUrl,
+    resolveKeyAndBase,
+    getPresetForUrl,
     isVisionModel,
     discoverModels,
     callChat,

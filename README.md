@@ -5,15 +5,18 @@
 </p>
 
 <p align="center">
-  <b>Manifest V3</b> • <b>v2.0.0</b> • <b>55/55 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
+  <b>Manifest V3</b> • <b>v2.0.0</b> • <b>58/58 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
 </p>
 
-Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch phụ đề video song ngữ ngay trên trình phát, dịch trang web &amp; khung chat trực tiếp, dịch truyện tranh (OCR), tra từ điển ngữ cảnh 29 ngôn ngữ và ôn tập Flashcard SRS — hỗ trợ **Local AI**, **OpenRouter / DeepSeek / Groq**, **Google Gemini** và **Google Translate miễn phí**.
+Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch phụ đề video song ngữ ngay trên trình phát, dịch trang web &amp; khung chat trực tiếp, dịch truyện tranh (OCR), tra từ điển ngữ cảnh 29 ngôn ngữ và ôn tập Flashcard SRS — hỗ trợ **Free Cloud AI 0-Key (Pollinations + 5 Cổng Google + On-Device AI)**, **6 Local AI Server**, và **15+ Cloud AI miễn phí tự động xoay vòng**.
 
 ---
 
 ## ✨ Tính năng Mới & Nổi bật (Cập nhật tuần qua)
 
+- **🌸 Mở rộng Kho AI Đa Tầng (Không cần Key &amp; 15+ Hãng Lấy Key Miễn Phí):**
+  - **Chế độ `Free Cloud AI Đa Tầng` (0 Key):** Kết hợp **Pollinations Cloud LLM (`openai-fast`)** + **5 Cổng Google Neural Mirrors** (`googleapis`, `clients5`, `translate.google`, `clients2`, `.com.vn`) + **Chromium On-Device Translator (`self.Translator`)** — chạy ngay không cần tài khoản, tự đổi cổng chống lỗi `429`.
+  - **Kho Key Dự Phòng Đa Hãng (Super-Pool):** Cho phép dán chung key của **Gemini, Groq, OpenRouter, Cerebras (1M tok/ngày), Mistral (1B tok/tháng), GitHub Models, NVIDIA NIM, Cohere Aya, SambaNova, HuggingFace, SiliconFlow, Together, Fireworks, DeepSeek, xAI** vào cùng 1 ô — backend tự nhận diện đầu mã key để gọi đúng server và xoay vòng xuyên hãng trong 0.1 giây!
 - **🎬 Thanh điều khiển gắn thẳng trên Video (`YouTube` &amp; mọi trình phát web):**
   - Xuất hiện trực tiếp trên thanh công cụ YouTube (`.ytp-right-controls`), Twitch, Bilibili, Netflix, Vimeo, Video.js, Plyr, JWPlayer và HTML5 `<video>`.
   - Mở bảng điều khiển kính mờ (Popover) để bật/tắt sub, chuyển 1/2 dòng, đổi bộ máy AI, chỉnh cỡ chữ, **Lặp A-B**, **Tự dừng**, chỉnh lệch sub (`±0.5s`), **OCR khung hình**, **Ngữ cảnh** và **Dịch Chat** ngay khi đang xem.
@@ -21,16 +24,13 @@ Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch ph�
   - Khung phụ đề tự ôm gọn chữ (`fit-content`), tự đẩy lên khi thanh tua/timestamp YouTube hiện ra để không che nút hay thanh tiến trình, và tự cân tỷ lệ trên màn hình siêu rộng **21:9** lẫn **Mobile (`cqw`)**.
   - Kéo di chuyển tự do 2 chiều (`✥` hoặc `Alt + Kéo`) và kéo góc `⤡` chỉnh kích thước trực tiếp trên video.
 - **📚 Học Ngoại ngữ &amp; Từ điển Đa nghĩa (29 ngôn ngữ):**
-  - Bấm vào bất kỳ từ nào để xem **từ loại, đa nghĩa, phiên âm &amp; mẫu câu/dấu câu** (tách từ thông minh CJK/Thái bằng `Intl.Segmenter`; dùng được cả khi chọn Google Translate Free không cần Key).
+  - Bấm vào bất kỳ từ nào để xem **từ loại, đa nghĩa, phiên âm &amp; mẫu câu/dấu câu** (tách từ thông minh CJK/Thái bằng `Intl.Segmenter`; dùng được cả khi không có Key).
   - Luyện nghe nói với **Shadowing Loop A-B &amp; Tự dừng**, ôn tập **Flashcard SRS (SM-2 lite)**, tích lũy **Toad XP &amp; 🔥 Chuỗi ngày**, xuất **Anki CSV** &amp; phụ đề song ngữ **`.SRT`**.
-- **🔑 Tự động Xoay tua &amp; Lưu API Key ở Backend:**
-  - Khi Key chính hết lượt hoặc gặp lỗi (`429 / 401 / 402 / 403`), hệ thống tự động chuyển sang Key dự phòng trên cả **Gemini**, **Groq** và **OpenRouter/OpenAI**, tự lưu Key đang chạy làm Key chính và giữ cooldown bền vững qua restart — không bắt người dùng tự đổi tay.
 - **📖 Dịch Truyện tranh (Manga / Webtoon) &amp; Quét Màn hình Nâng cấp:**
   - Quét ưu tiên vùng đang xem và tự dịch tiếp khi cuộn (`IntersectionObserver`), tự cắt dải Webtoon siêu dài, bám sát khung bong bóng thoại, tránh gọi lặp API khi đã có bản dịch.
   - Đầy đủ chế độ: **Quét toàn chương**, **`👆 Chạm dịch`** 1 điểm, **`✂️ Khoanh vùng`** (`Alt + X`), **`📸 Chụp quét`** (vượt ảnh blob/canvas/DRM), nhấn đúp để sửa chữ trực tiếp, đọc thoại **`🔊`** và xuất PNG / PDF / Excel.
 - **💬 Dịch Khung Chat Trực tiếp &amp; Nút nổi Mobile:**
   - Hỗ trợ **YouTube Live Chat** (tin thường &amp; Super Chat), Twitch, Discord, Telegram Web, WhatsApp Web, Messenger bằng thẻ song ngữ giữ nguyên avatar/reaction gốc, nút **`💬 Chat`** đồng bộ xuyên iframe và nút **`🐸 Dịch ô nhập`** trả lời nhanh.
-  - Quét chữ khung hình (**Visual OCR** / `Alt + S`) hoạt động ngay cả khi livestream/video không có sẵn phụ đề; menu **`🐸 Toad AI`** chỉ hiển thị gọn ở trang chính trên màn hình hẹp/cảm ứng (không bám nhầm vào iframe chat).
 - **🤖 Tự động Cập nhật GitHub &amp; Tiêm nóng Không cần F5:**
   - Tự phát hiện commit mới trên `main` (kèm phát hiện thay đổi trên ổ cứng), hỗ trợ cầu nối Auto-Sync (`tools/enable_auto_update.bat` / `tools/auto_updater.py`) tự kéo code, reload extension và **tiêm nóng lại tab đang mở** mà không cần bấm F5.
 
@@ -67,32 +67,37 @@ Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch ph�
 
 ---
 
-## 🤖 Chọn Bộ máy Dịch
+## 🤖 Danh sách Bộ máy AI (Không cần Key &amp; Lấy Key Miễn Phí)
 
-Mở Popup chú Cóc và chọn **1 trong 5 bộ máy** tùy nhu cầu:
+### 🆓 1. Nhóm KHÔNG CẦN API KEY (Chạy ngay sau khi cài)
 
-| Bộ máy | Chi phí | Cần Key? | Điểm mạnh |
+| Bộ máy | Cài đặt? | Hạn mức | Đặc điểm nổi bật |
 | :--- | :---: | :---: | :--- |
-| **⚡ Google Translate (GTX)** | Miễn phí | Không | Chạy ngay **0ms**, không giới hạn lượt, mặc định dự phòng |
-| **✨ Google Gemini API** | Miễn phí | Có | Dịch mượt theo ngữ cảnh, `thinkingBudget: 0`, hỗ trợ Audio &amp; Vision OCR |
-| **🚀 Groq Cloud** | Miễn phí | Có | Tốc độ siêu nhanh (~0.15s/câu), 14.400 lượt/ngày, Whisper &amp; Vision |
-| **🌐 OpenRouter / DeepSeek / Cerebras / Mistral** | Miễn phí (`:free`) | Có | Hỗ trợ model `:free` (Llama 3.3, Gemma 3, Qwen 3, DeepSeek) &amp; Custom OpenAI URL |
-| **🏠 Local AI (LM Studio / Ollama / Jan)** | Miễn phí 100% | Không | Chạy hoàn toàn trên máy, bảo mật tuyệt đối, hỗ trợ Local Vision OCR |
+| **🌸 Free Cloud AI Đa Tầng (`free_ai`)** | Không | Không giới hạn | Kết hợp **Pollinations Cloud LLM (`openai-fast`)** + **5 Cổng Google Neural** + **On-Device AI** |
+| **⚡ Google Neural 5-Mirror (`gtx`)** | Không | Không giới hạn | Xoay vòng 5 máy chủ Google (`googleapis`, `clients5`, `translate.google`, `clients2`, `.com.vn`) chống `429` |
+| **🧠 Chromium On-Device Translator** | Sẵn trên Chrome 138+ | Không giới hạn | Mô hình dịch nội bộ W3C `self.Translator` chạy thẳng trên máy khi mất cổng mạng |
+| **🏠 6 Local AI Server (`ollama`)** | Cài trên PC | Vô cực (Offline) | Hỗ trợ **Ollama (`:11434`)**, **LM Studio (`:1234`)**, **Jan (`:1337`)**, **llama.cpp (`:8080`)**, **KoboldCpp (`:5001`)**, **vLLM (`:8000`)** + **Whisper Local** |
 
-<details>
-<summary><b>⚙️ Hướng dẫn thiết lập nhanh Gemini / OpenRouter / Local AI / Whisper</b></summary>
+### 🔑 2. Nhóm LẤY KEY MIỄN PHÍ (Mở rộng Limit 100.000+ câu/ngày)
 
-- **Google Gemini:** Lấy key miễn phí (`AIza...`) tại [aistudio.google.com/apikey](https://aistudio.google.com/apikey) hoặc bấm **Lấy key tự động** trong Popup. Có thể dán nhiều key vào ô **Key dự phòng** để backend tự động xoay tua.
-- **OpenRouter / DeepSeek / Cerebras / Mistral:** Lấy key tại [openrouter.ai/keys](https://openrouter.ai/keys) ➔ chọn preset tương ứng trong Tab **Kết nối** ➔ **Kiểm tra &amp; nạp model**.
-- **LM Studio (Khuyên dùng cho Local AI):** Cài [lmstudio.ai](https://lmstudio.ai) ➔ tải `Qwen 2.5 3B` (hoặc `Qwen 2.5 VL` cho OCR offline) ➔ bật **Local Server** (`http://localhost:1234/v1`) ➔ chọn preset **LM Studio (1234)** trong Popup.
-- **Ollama:** Cài [ollama.com](https://ollama.com), chạy `ollama pull qwen2.5:3b`, khởi chạy với `OLLAMA_ORIGINS="*" ollama serve` (`$env:OLLAMA_ORIGINS="*"; ollama serve` trên PowerShell) ➔ chọn **Ollama (11434)** trong Popup.
-- **Whisper Local cho AI Nghe offline (Tùy chọn):**
-  ```bash
-  pip install openai-whisper torch
-  python tools/whisper_server.py --device cuda --port 8000 --model large-v3
-  ```
+> 💡 **Mẹo cộng dồn Quota vô hạn:** Bạn có thể lấy 3–5 key miễn phí từ các hãng khác nhau bên dưới và dán chung tất cả vào ô **🔄 Kho Key Dự Phòng Đa Hãng** trong Popup. Cóc tự nhận diện định dạng key để gọi đúng server và tự nhảy sang hãng kế tiếp ngay khi chạm giới hạn `429`!
 
-</details>
+| Nhà cung cấp AI | Hạn mức Free | Cú pháp dán vào Kho Key | Link lấy Key miễn phí |
+| :--- | :--- | :--- | :--- |
+| **✨ Google Gemini (AI Studio)** | ~1.500 req/ngày/project | `AIza...` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+| **🚀 Groq Cloud (LPU + Whisper)** | ~14.400 req/ngày | `gsk_...` | [console.groq.com/keys](https://console.groq.com/keys) |
+| **⚡ Cerebras Inference** | **1.000.000 token/ngày** | `csk-...` | [cloud.cerebras.ai](https://cloud.cerebras.ai/) |
+| **🇫🇷 Mistral AI (Experiment)** | **1.000.000.000 token/tháng** | `mistral:YOUR_KEY` | [console.mistral.ai/api-keys](https://console.mistral.ai/api-keys) |
+| **🌐 OpenRouter (`25+ :free`)** | Miễn phí Gemma 3, Llama 3.3, Qwen 3 | `sk-or-...` | [openrouter.ai/keys](https://openrouter.ai/keys) |
+| **🐙 GitHub Models** | Free GPT-4.1-mini, GPT-4o-mini, Llama 3.3 | `ghp_...` / `github_pat_...` | [github.com/settings/tokens](https://github.com/settings/tokens) |
+| **🟢 NVIDIA NIM** | 1.000–5.000 credit miễn phí | `nvapi-...` | [build.nvidia.com](https://build.nvidia.com/explore/discover) |
+| **🧠 Cohere (Aya Expanse 32B)** | 1.000 req/tháng (tối ưu Tiếng Việt) | `cohere:YOUR_KEY` | [dashboard.cohere.com/api-keys](https://dashboard.cohere.com/api-keys) |
+| **🚀 SambaNova Cloud** | Free Developer Tier (RDU siêu nhanh) | `sambanova:YOUR_KEY` | [cloud.sambanova.ai/apis](https://cloud.sambanova.ai/apis) |
+| **🤗 HuggingFace Router** | Hạn mức Inference miễn phí hàng tháng | `hf_...` | [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) |
+| **💎 SiliconFlow** | Free vĩnh viễn Qwen2.5-7B &amp; GLM-4-9B | `siliconflow:YOUR_KEY` | [cloud.siliconflow.cn/account/ak](https://cloud.siliconflow.cn/account/ak) |
+| **🔥 Together AI / Fireworks** | Model `-Free` &amp; Free Trial Credits | `tgp_v1_...` / `fw_...` | [api.together.ai](https://api.together.ai/settings/api-keys) / [fireworks.ai](https://fireworks.ai/account/api-keys) |
+| **🌸 Pollinations API Key** | Tăng tốc không chờ nhịp 45s | `pk_...` | [enter.pollinations.ai](https://enter.pollinations.ai) |
+| **🛠️ Custom OpenAI Endpoint** | Tùy server riêng / proxy | `https://domain/v1\|KEY` | Tương thích mọi chuẩn `/v1/chat/completions` |
 
 ---
 
@@ -116,10 +121,10 @@ Mở Popup chú Cóc và chọn **1 trong 5 bộ máy** tùy nhu cầu:
 ```text
 VIE-Translate-by-me-/
 ├── manifest.json            # Cấu hình Chrome Extension Manifest V3 (v2.0.0)
-├── api/                     # Bộ máy dịch & OCR (gemini, groq, openai, ollama, gtx, whisper, lyrics, updater)
+├── api/                     # Bộ máy dịch & OCR (gemini, groq, openai 15+ presets, ollama, gtx 5-mirror, whisper, lyrics, updater)
 ├── assets/                  # Icon & mascot Translate Toad
 ├── background/
-│   └── background.js        # Service Worker: điều phối, LRU Cache 2500, tự xoay tua Key & tiêm nóng cập nhật
+│   └── background.js        # Service Worker: điều phối, LRU Cache 2500, Super-Pool đa hãng & tiêm nóng cập nhật
 ├── content/
 │   ├── player-toolbar.js    # Thanh công cụ & Popover gắn trên YouTube / các trình phát video
 │   ├── content.js           # Điều phối phụ đề, xuất .SRT, Hotkeys & Mobile Dock
@@ -133,12 +138,12 @@ VIE-Translate-by-me-/
 │   ├── aistudio-helper.js   # Tự động bắt Gemini API Key trên Google AI Studio
 │   ├── aistudio-page-hook.js
 │   └── overlay.css          # Stylesheet responsive (cqw, ultrawide 21:9, mobile & dark theme)
-├── popup/                   # Giao diện Studio Popup, Sổ từ 29 ngôn ngữ & Flashcard SRS
+├── popup/                   # Giao diện Studio Popup, Danh bạ AI Free, Sổ từ 29 ngôn ngữ & Flashcard SRS
 ├── utils/
-│   └── storage.js           # Settings, 29 ngôn ngữ đích, Persona & Cache key
+│   └── storage.js           # Settings, nhận diện Key 15+ hãng, 29 ngôn ngữ đích, Persona & Cache key
 ├── tools/                   # Script cài đặt nhanh, Auto-Update Bridge & Whisper local server
 └── test/
-    ├── run_tests.js         # Bộ kiểm tra tự động toàn diện (55/55 tests)
+    ├── run_tests.js         # Bộ kiểm tra tự động toàn diện (58/58 tests)
     └── test_bench.html      # Trang test tương tác trực quan
 ```
 
@@ -146,7 +151,7 @@ VIE-Translate-by-me-/
 
 ## 🧪 Kiểm tra Hệ thống
 
-Chạy toàn bộ **55 bài test tự động** (kiểm tra logic dịch thuật, xoay tua key, phụ đề YouTube/HTML5, Manga OCR, YouTube Live Chat, Visual OCR, Auto-Sync tiêm nóng không cần F5 và cú pháp tất cả file JS + `manifest.json`):
+Chạy toàn bộ **58 bài test tự động** (kiểm tra logic dịch thuật, xoay tua key đa hãng, Free Cloud AI 0-Key &amp; 5-Mirror Failover, phụ đề YouTube/HTML5/Messenger, Manga OCR, YouTube Live Chat, Visual OCR, Auto-Sync tiêm nóng không cần F5 và cú pháp tất cả file JS + `manifest.json`):
 
 ```bash
 node test/run_tests.js

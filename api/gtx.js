@@ -6,24 +6,153 @@
 (function (root) {
   "use strict";
 
-  async function translateWithGoogleFree(text, targetLang = "vi", timeoutMs = 3500) {
-    if (!text || !text.trim()) return "";
-    const clean = text.trim();
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=auto&tl=${encodeURIComponent(
-      targetLang
-    )}&q=${encodeURIComponent(clean)}`;
+  const ZERO_KEY_MIRRORS = [
+    {
+      id: "gtx_googleapis",
+      type: "gtx",
+      buildUrl: (q, tl) =>
+        `https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=auto&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`
+    },
+    {
+      id: "clients5_dict",
+      type: "dict",
+      buildUrl: (q, tl) =>
+        `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`
+    },
+    {
+      id: "google_com",
+      type: "gtx",
+      buildUrl: (q, tl) =>
+        `https://translate.google.com/translate_a/single?client=gtx&dt=t&sl=auto&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`
+    },
+    {
+      id: "clients2_dict",
+      type: "dict",
+      buildUrl: (q, tl) =>
+        `https://clients2.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`
+    },
+    {
+      id: "google_vn",
+      type: "gtx",
+      buildUrl: (q, tl) =>
+        `https://translate.google.com.vn/translate_a/single?client=gtx&dt=t&sl=auto&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`
+    }
+  ];
 
+  const mirrorCooldowns = new Map();
+  const browserTranslatorCache = new Map();
+
+  function resetMirrorCooldowns() {
+    mirrorCooldowns.clear();
+  }
+
+  function parseMirrorPayload(data, type) {
+    if (!data) return "";
+    if (type === "dict") {
+      if (typeof data === "string") return data.trim();
+      if (Array.isArray(data)) {
+        if (typeof data[0] === "string") return data[0].trim();
+        if (Array.isArray(data[0]) && typeof data[0][0] === "string") return data[0][0].trim();
+      }
+      return "";
+    }
+    if (!Array.isArray(data[0])) return "";
+    return data[0].map((item) => (Array.isArray(item) ? item[0] || "" : "")).join("").trim();
+  }
+
+  async function tryBrowserBuiltinTranslator(text, targetLang = "vi") {
+    try {
+      const TranslatorApi = root.Translator || root.ai?.translator;
+      if (!TranslatorApi || typeof TranslatorApi.create !== "function") return "";
+      const tl = String(targetLang || "vi").split("-")[0];
+      // Chỉ dùng mô hình On-Device đã có sẵn trong trình duyệt để không tải nền hàng trăm MB ngoài ý muốn
+      let srcLang = "en";
+      const DetectorApi = root.LanguageDetector || root.ai?.languageDetector;
+      if (DetectorApi && typeof DetectorApi.availability === "function") {
+        const detAvail = await DetectorApi.availability();
+        if (detAvail === "available" || detAvail === "readily") {
+          const detector = await DetectorApi.create();
+          const detected = await detector.detect(text);
+          if (Array.isArray(detected) && detected[0]?.detectedLanguage) {
+            srcLang = detected[0].detectedLanguage;
+          }
+        }
+      }
+      if (srcLang === tl) return "";
+      if (typeof TranslatorApi.availability === "function") {
+        const avail = await TranslatorApi.availability({ sourceLanguage: srcLang, targetLanguage: tl });
+        if (avail !== "available" && avail !== "readily") return "";
+      }
+      const pairKey = `${srcLang}->${tl}`;
+      let inst = browserTranslatorCache.get(pairKey);
+      if (!inst) {
+        inst = await TranslatorApi.create({ sourceLanguage: srcLang, targetLanguage: tl });
+        browserTranslatorCache.set(pairKey, inst);
+      }
+      const out = await inst.translate(text);
+      return String(out || "").trim();
+    } catch {
+      return "";
+    }
+  }
+
+  async function fetchFromSingleMirror(mirror, clean, targetLang, timeoutMs) {
+    const url = mirror.buildUrl(clean, targetLang);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = await fetch(url, { signal: ctrl.signal });
-      if (!res.ok) throw new Error(`GTX HTTP ${res.status}`);
+      if (!res.ok) {
+        const err = new Error(`GTX HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
       const data = await res.json();
-      if (!data || !Array.isArray(data[0])) return "";
-      return data[0].map((item) => item[0] || "").join("").trim();
+      return parseMirrorPayload(data, mirror.type);
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async function translateWithGoogleFree(text, targetLang = "vi", timeoutMs = 3500) {
+    if (!text || !text.trim()) return "";
+    const clean = text.trim();
+    const now = Date.now();
+
+    const availMirrors = ZERO_KEY_MIRRORS.filter((m) => (mirrorCooldowns.get(m.id) || 0) <= now);
+    const orderedMirrors = availMirrors.length > 0 ? availMirrors : ZERO_KEY_MIRRORS;
+
+    const failedIds = [];
+    let rateLimitErr = null;
+    let firstErr = null;
+
+    for (const mirror of orderedMirrors) {
+      try {
+        const out = await fetchFromSingleMirror(mirror, clean, targetLang, timeoutMs);
+        if (out) {
+          if (failedIds.length > 0) {
+            const cdUntil = Date.now() + 60000;
+            for (const fid of failedIds) mirrorCooldowns.set(fid, cdUntil);
+          }
+          return out;
+        }
+      } catch (err) {
+        if (!firstErr) firstErr = err;
+        if (err?.status === 429 || /429/.test(err?.message || "")) {
+          rateLimitErr = err;
+        }
+        failedIds.push(mirror.id);
+      }
+    }
+
+    // Thử thêm On-Device Built-in Translator của trình duyệt (Chrome/Edge/Opera 138+) nếu cả 5 cổng mạng đều chạm limit
+    const builtinOut = await tryBrowserBuiltinTranslator(clean, targetLang);
+    if (builtinOut) return builtinOut;
+
+    if (rateLimitErr || firstErr) {
+      throw rateLimitErr || firstErr;
+    }
+    return "";
   }
 
   async function translateBatchWithGoogleFree(texts, targetLang = "vi", timeoutMs = 4500) {
@@ -551,6 +680,9 @@
   }
 
   root.VieGTX = {
+    ZERO_KEY_MIRRORS,
+    resetMirrorCooldowns,
+    tryBrowserBuiltinTranslator,
     translate: translateWithGoogleFree,
     translateWithGoogleFree,
     translateBatch: translateBatchWithGoogleFree,

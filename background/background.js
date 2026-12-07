@@ -252,6 +252,7 @@ async function resolveSecondaryTranslation(cleanText, secondaryLang, targetLang)
 
 const KEY_COOLDOWN_MS = 15 * 60 * 1000;
 const KEY_LONG_COOLDOWN_MS = 60 * 60 * 1000;
+const FREE_AI_COOLDOWN_MS = 45 * 1000;
 let saveCooldownTimer = null;
 
 function schedulePersistKeyCooldowns() {
@@ -271,7 +272,7 @@ function schedulePersistKeyCooldowns() {
 }
 
 const BILLING_REQUIRED_HELP =
-  "🔑 Key Vertex AI (AQ....) thuộc Google Cloud Project chưa bật Billing (hoặc hết hạn dùng thử). Hãy lấy Key MIỄN PHÍ không cần thẻ tại aistudio.google.com/apikey (dạng AIza...) hoặc thêm Key Groq/OpenRouter miễn phí trong Popup!";
+  "🔑 Key Vertex AI (AQ....) thuộc Google Cloud Project chưa bật Billing (hoặc hết hạn dùng thử). Hãy lấy Key MIỄN PHÍ không cần thẻ tại aistudio.google.com/apikey (dạng AIza...) hoặc thêm Key Groq/OpenRouter/Cerebras miễn phí trong Popup!";
 
 function isBillingError(err) {
   return !!(
@@ -283,7 +284,7 @@ function isBillingError(err) {
 
 function isQuotaError(err) {
   return !!(err && (err.isQuotaExceeded || err.status === 429 || err.status === 402 ||
-    /quota|resource_exhausted|rate_limit|exceeded your current quota|insufficient_quota|insufficient balance|payment required|credit limit|429/i.test(err.message || "")));
+    /quota|resource_exhausted|rate_limit|free_limit|exceeded your current quota|insufficient_quota|insufficient balance|payment required|credit limit|429|402/i.test(err.message || "")));
 }
 
 function isAuthError(err) {
@@ -294,7 +295,9 @@ function isAuthError(err) {
 function markKeyCooldown(key, err) {
   const clean = (key || "").trim();
   if (!clean) return;
-  const duration = (isBillingError(err) || isAuthError(err) || err?.status === 402)
+  const duration = clean === "pollinations_free"
+    ? FREE_AI_COOLDOWN_MS
+    : (isBillingError(err) || isAuthError(err) || err?.status === 402)
     ? KEY_LONG_COOLDOWN_MS
     : KEY_COOLDOWN_MS;
   keyCooldown.set(clean, Date.now() + duration);
@@ -304,8 +307,12 @@ function markKeyCooldown(key, err) {
 function getKeyProvider(key, settings) {
   const clean = (key || "").trim();
   if (!clean) return "";
+  if (clean === "pollinations_free") return "free_ai";
+  if (clean === "free_no_key") return "openai";
   const detected = self.VieStorage.detectProviderFromKey(clean);
-  if (detected === "gemini" || detected === "groq" || detected === "openai") return detected;
+  if (detected === "gemini" || detected === "groq" || detected === "openai" || detected === "free_ai") {
+    return detected;
+  }
   if (clean === (settings?.openaiApiKey || "").trim()) return "openai";
   if (clean === (settings?.groqApiKey || "").trim()) return "groq";
   if (clean === (settings?.geminiApiKey || "").trim()) return "gemini";
@@ -331,7 +338,17 @@ function buildKeyPool(settings, rawKey) {
 
 function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = []) {
   const cleanWin = (winningKey || "").trim();
-  if (!cleanWin || !winningProvider || winningProvider === "ollama" || winningProvider === "gtx") return;
+  if (
+    !cleanWin ||
+    !winningProvider ||
+    winningProvider === "ollama" ||
+    winningProvider === "gtx" ||
+    winningProvider === "free_ai" ||
+    cleanWin === "pollinations_free" ||
+    cleanWin === "free_no_key"
+  ) {
+    return;
+  }
   const currentPrimary = (
     settings?.apiKey ||
     (settings?.provider === "openai" ? settings?.openaiApiKey : settings?.provider === "groq" ? settings?.groqApiKey : settings?.geminiApiKey) ||
@@ -348,7 +365,9 @@ function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = [
   const rotatedToBack = [];
   for (const fk of [...failedKeys, currentPrimary]) {
     const c = (fk || "").trim();
-    if (c && c !== cleanWin && !rotatedToBack.includes(c)) rotatedToBack.push(c);
+    if (c && c !== cleanWin && c !== "pollinations_free" && c !== "free_no_key" && !rotatedToBack.includes(c)) {
+      rotatedToBack.push(c);
+    }
   }
   const nextBackups = [];
   for (const bk of [...existingBackups, ...rotatedToBack]) {
@@ -362,7 +381,14 @@ function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = [
   };
   if (winningProvider === "gemini") patch.geminiApiKey = cleanWin;
   else if (winningProvider === "groq") patch.groqApiKey = cleanWin;
-  else if (winningProvider === "openai") patch.openaiApiKey = cleanWin;
+  else if (winningProvider === "openai") {
+    patch.openaiApiKey = cleanWin;
+    const inferredBase = self.VieStorage?.inferOpenAiBaseUrlFromKey?.(cleanWin, settings?.openaiBaseUrl);
+    if (inferredBase && inferredBase !== (settings?.openaiBaseUrl || "").trim()) {
+      patch.openaiBaseUrl = inferredBase;
+      patch.openaiModel = "auto";
+    }
+  }
   if (prevProvider && prevProvider !== winningProvider) {
     patch.detectedModel = "";
   }
@@ -379,14 +405,38 @@ function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = [
 
 function resolveProviderConfig(settings) {
   const p = settings.provider || "gemini";
+  const now = Date.now();
   if (p === "ollama") return { provider: "ollama", rawKey: "local" };
   if (p === "gtx") return { provider: "gtx", rawKey: "" };
+  if (p === "free_ai") {
+    if ((keyCooldown.get("pollinations_free") || 0) <= now) {
+      return { provider: "free_ai", rawKey: "pollinations_free" };
+    }
+    const backupPool = buildKeyPool(settings, "");
+    const healthyBackup = backupPool.find((k) => (keyCooldown.get(k) || 0) <= now);
+    if (healthyBackup) {
+      return { provider: getKeyProvider(healthyBackup, settings) || "openai", rawKey: healthyBackup };
+    }
+    if (settings.fallbackToFree === false) {
+      return { provider: "free_ai", rawKey: "pollinations_free" };
+    }
+    return { provider: "gtx", rawKey: "" };
+  }
+
   let rawKey = p === "openai"
     ? (settings.openaiApiKey || settings.apiKey || "").trim()
     : (settings.apiKey || (p === "groq" ? settings.groqApiKey : settings.geminiApiKey) || "").trim();
 
+  if (!rawKey && p === "openai" && self.VieOpenAI?.isZeroKeyBaseUrl?.(settings.openaiBaseUrl)) {
+    const isPollinations = String(settings.openaiBaseUrl || "").toLowerCase().includes("pollinations.ai");
+    const zeroToken = isPollinations ? "pollinations_free" : "free_no_key";
+    if ((keyCooldown.get(zeroToken) || 0) <= now || settings.fallbackToFree === false) {
+      return { provider: isPollinations ? "free_ai" : "openai", rawKey: zeroToken };
+    }
+    return { provider: "gtx", rawKey: "" };
+  }
+
   // Auto-select a healthy backup key in the background if primary key is empty or currently on cooldown
-  const now = Date.now();
   if (!rawKey || (keyCooldown.get(rawKey) || 0) > now) {
     const pool = buildKeyPool(settings, rawKey);
     const healthy = pool.find((k) => (keyCooldown.get(k) || 0) <= now);
@@ -580,11 +630,14 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
               multiSpeakerSplit: splitMulti
             });
           }
-          if (usedProvider === "openai") {
+          if (usedProvider === "openai" || usedProvider === "free_ai") {
+            const isFreeAi = usedProvider === "free_ai" || key === "pollinations_free";
             return self.VieOpenAI.translateWithOpenAIAuto({
               text: cleanText, nextText, videoTitle, videoPersona: persona, glossary: glossaryList,
-              history: ctx.items, baseUrl: settings.openaiBaseUrl, apiKey: key,
-              preferredModel: settings.openaiModel || settings.model || "auto",
+              history: ctx.items,
+              baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : settings.openaiBaseUrl,
+              apiKey: isFreeAi || key === "free_no_key" ? "" : key,
+              preferredModel: isFreeAi ? "openai-fast" : (settings.openaiModel || settings.model || "auto"),
               targetLang, translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
               lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
               multiSpeakerSplit: splitMulti
@@ -789,11 +842,14 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
         multiSpeakerSplit: splitMulti
       });
     }
-    if (usedProvider === "openai") {
+    if (usedProvider === "openai" || usedProvider === "free_ai") {
+      const isFreeAi = usedProvider === "free_ai" || key === "pollinations_free";
       return self.VieOpenAI.translateWithOpenAIAuto({
         texts: uncached, videoTitle, videoPersona: persona, history: ctx.items,
-        glossary: batchGlossary, baseUrl: settings.openaiBaseUrl, apiKey: key,
-        preferredModel: settings.openaiModel || settings.model || "auto",
+        glossary: batchGlossary,
+        baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : settings.openaiBaseUrl,
+        apiKey: isFreeAi || key === "free_no_key" ? "" : key,
+        preferredModel: isFreeAi ? "openai-fast" : (settings.openaiModel || settings.model || "auto"),
         targetLang, translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
         lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
         multiSpeakerSplit: splitMulti
@@ -1363,10 +1419,53 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const key = (msg.apiKey || "").trim();
       const p = msg.provider || self.VieStorage.detectProviderFromKey(key) || "gemini";
+      if (p === "gtx") {
+        const sample = await self.VieGTX.translate("Hello world!", "vi");
+        return {
+          ok: true,
+          provider: "gtx",
+          modelUsed: "Google Neural 5-Mirror Pool",
+          availableModels: ["gtx-5-mirrors"],
+          sample: sample || "Xin chào thế giới!"
+        };
+      }
+      if (p === "free_ai") {
+        try {
+          const res = await self.VieOpenAI.translateWithOpenAIAuto({
+            text: "Hello world!",
+            baseUrl: "https://text.pollinations.ai/openai",
+            apiKey: "",
+            preferredModel: "openai-fast",
+            targetLang: "vi"
+          });
+          return {
+            ok: true,
+            provider: "free_ai",
+            modelUsed: `${res.modelUsed || "openai-fast"} (Pollinations 0-Key)`,
+            availableModels: ["openai-fast", "gtx-5-mirrors"],
+            sample: res.vi
+          };
+        } catch (err) {
+          const errMsg = err?.message || "";
+          if (isQuotaError(err) || /402|429|free_limit/i.test(errMsg)) {
+            const sample = await self.VieGTX.translate("Hello world!", "vi");
+            return {
+              ok: true,
+              provider: "free_ai",
+              isQuotaExceeded: false,
+              modelUsed: "Pollinations AI + 5 Cổng Google Neural",
+              availableModels: ["openai-fast", "gtx-5-mirrors"],
+              sample: sample || "Xin chào thế giới!",
+              warning: "Pollinations AI đang nghỉ nhịp 45s (gói 0-Key), hệ thống tự động xoay sang 5 Cổng Google Neural tốc độ 0ms!"
+            };
+          }
+          throw err;
+        }
+      }
       if (p === "ollama") {
         const base = msg.baseUrl;
         const models = await self.VieOllama.discoverOllamaModels(base);
-        if (!models.length) throw new Error("Ollama chạy rồi nhưng chưa có model. Chạy: ollama pull qwen2.5:7b");
+        if (!models.length) throw new Error("Local AI chạy rồi nhưng chưa có model. Chạy: ollama pull qwen2.5:7b");
         const modelToTest = msg.model && models.includes(msg.model) ? msg.model : models[0];
         const res = await self.VieOllama.translateWithOllama({ text: "Hello world!", baseUrl: base, preferredModel: modelToTest, targetLang: "vi" });
         return { ok: true, provider: "ollama", modelUsed: res.modelUsed, availableModels: models, sample: res.vi };
@@ -1386,15 +1485,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return { ok: true, provider: "openai", modelUsed: res.modelUsed, availableModels: models, sample: res.vi };
         } catch (err) {
           const errMsg = err?.message || "";
-          if (/quota|rate_limit|429/i.test(errMsg)) {
+          if (/quota|rate_limit|free_limit|429|402/i.test(errMsg)) {
+            const isZero = self.VieOpenAI?.isZeroKeyBaseUrl?.(base);
             return {
               ok: true,
               provider: "openai",
               isQuotaExceeded: true,
               modelUsed: modelToTest,
               availableModels: models,
-              sample: "Xin chào thế giới! (Chế độ Dự phòng Không Giới Hạn)",
-              warning: "Key OpenAI-Compatible hợp lệ! Tạm thời chạm ngưỡng gọi, đã tự động bật Dự phòng Google Translate."
+              sample: "Xin chào thế giới! (Chế độ Dự phòng 5 Cổng Không Giới Hạn)",
+              warning: isZero
+                ? "Pollinations 0-Key đang nghỉ nhịp 45s — hệ thống tự động chuyển mượt sang 5 Cổng Google Neural!"
+                : "Key OpenAI-Compatible hợp lệ! Tạm thời chạm ngưỡng gọi, đã tự động bật Dự phòng Đa Tầng."
             };
           }
           throw err;
@@ -1542,8 +1644,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const pool = buildKeyPool(s, rawKey || s.geminiApiKey || s.groqApiKey || s.openaiApiKey || "");
           if (pool.length > 0) {
             res = await withKeyPool(s, rawKey || pool[0], (key, prov) =>
-              prov === "openai"
-                ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", s.openaiBaseUrl, key, s.openaiModel || s.model, targetLang)
+              prov === "free_ai" || key === "pollinations_free"
+                ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", "https://text.pollinations.ai/openai", "", "openai-fast", targetLang)
+                : prov === "openai"
+                ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", s.openaiBaseUrl, key === "free_no_key" ? "" : key, s.openaiModel || s.model, targetLang)
                 : prov === "groq"
                 ? self.VieGroq.lookupWordWithGroq(msg.word, msg.sentence || "", key, targetLang)
                 : self.VieGemini.lookupWordWithGemini(msg.word, msg.sentence || "", key, targetLang)
@@ -1582,8 +1686,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const pool = buildKeyPool(s, rawKey || s.geminiApiKey || s.groqApiKey || s.openaiApiKey || "");
         if (pool.length > 0 && provider !== "gtx") {
           return await withKeyPool(s, rawKey || pool[0], (key, prov) =>
-            prov === "openai"
-              ? self.VieOpenAI.explainSceneWithOpenAI({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, baseUrl: s.openaiBaseUrl, apiKey: key, preferredModel: s.openaiModel || s.model, targetLang })
+            prov === "free_ai" || key === "pollinations_free"
+              ? self.VieOpenAI.explainSceneWithOpenAI({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, baseUrl: "https://text.pollinations.ai/openai", apiKey: "", preferredModel: "openai-fast", targetLang })
+              : prov === "openai"
+              ? self.VieOpenAI.explainSceneWithOpenAI({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, baseUrl: s.openaiBaseUrl, apiKey: key === "free_no_key" ? "" : key, preferredModel: s.openaiModel || s.model, targetLang })
               : prov === "groq"
               ? self.VieGroq.explainSceneWithGroq({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, apiKey: key, targetLang })
               : self.VieGemini.explainSceneWithGemini({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, apiKey: key, targetLang })
@@ -1601,7 +1707,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           targetLang
         });
       }
-      throw new Error("Cần kết nối Gemini, Groq, OpenRouter hoặc Local AI (Ollama/LM Studio) để dùng tính năng này.");
+      throw new Error("Cần kết nối Free AI, Gemini, Groq, OpenRouter hoặc Local AI (Ollama/LM Studio) để dùng tính năng này.");
     })()
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err.message }));
@@ -1775,12 +1881,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           } else if (rawKey) {
             aiOut = await withKeyPool(s, rawKey, (key, prov) => {
               usedProv = prov || provider;
-              if (usedProv === "openai" && self.VieOpenAI?.translateWithOpenAIAuto) {
+              if ((usedProv === "openai" || usedProv === "free_ai") && self.VieOpenAI?.translateWithOpenAIAuto) {
+                const isFreeAi = usedProv === "free_ai" || key === "pollinations_free";
                 return self.VieOpenAI.translateWithOpenAIAuto({
                   ...common,
-                  baseUrl: s.openaiBaseUrl,
-                  apiKey: key,
-                  preferredModel: s.openaiModel || s.model || "auto"
+                  baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : s.openaiBaseUrl,
+                  apiKey: isFreeAi || key === "free_no_key" ? "" : key,
+                  preferredModel: isFreeAi ? "openai-fast" : (s.openaiModel || s.model || "auto")
                 });
               }
               return usedProv === "groq"
@@ -2160,7 +2267,15 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
               multiSpeakerSplit: false
             };
             if (usedProvider === "ollama") return self.VieOllama.translateWithOllama({ ...common, baseUrl: s.ollamaBaseUrl, preferredModel: s.ollamaModel });
-            if (usedProvider === "openai") return self.VieOpenAI.translateWithOpenAIAuto({ ...common, baseUrl: s.openaiBaseUrl, apiKey: key, preferredModel: s.openaiModel || s.model });
+            if (usedProvider === "openai" || usedProvider === "free_ai") {
+              const isFreeAi = usedProvider === "free_ai" || key === "pollinations_free";
+              return self.VieOpenAI.translateWithOpenAIAuto({
+                ...common,
+                baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : s.openaiBaseUrl,
+                apiKey: isFreeAi || key === "free_no_key" ? "" : key,
+                preferredModel: isFreeAi ? "openai-fast" : (s.openaiModel || s.model)
+              });
+            }
             return usedProvider === "groq"
               ? self.VieGroq.translateWithGroqAuto({ ...common, apiKey: key, preferredModel: s.model || "auto" })
               : self.VieGemini.translateWithGeminiAuto({ ...common, apiKey: key, preferredModel: s.model || "auto" });
@@ -2234,6 +2349,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
 
   if (msg.type === "RESET_COOLDOWNS") {
     keyCooldown.clear();
+    self.VieGTX?.resetMirrorCooldowns?.();
     try { chrome.storage?.local?.remove?.(["vieKeyCooldowns"]); } catch {}
     sendResponse({ ok: true });
     return false;

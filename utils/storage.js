@@ -870,10 +870,73 @@ Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
 
     detectProviderFromKey(key) {
       const k = (key || "").trim();
+      if (!k) return "";
       if (k.startsWith("gsk_")) return "groq";
       if (k.startsWith("AQ.") || k.startsWith("AIza")) return "gemini";
-      if (k.startsWith("sk-or-")) return "openai";
+      if (k === "pollinations_free" || k === "free_no_key") return "free_ai";
+      if (
+        k.startsWith("sk-or-") ||
+        k.startsWith("csk-") ||
+        k.startsWith("nvapi-") ||
+        k.startsWith("github_pat_") ||
+        k.startsWith("ghp_") ||
+        k.startsWith("hf_") ||
+        k.startsWith("fw_") ||
+        k.startsWith("tgp_v1_") ||
+        k.startsWith("xai-") ||
+        k.startsWith("sk-proj-") ||
+        k.startsWith("pk_") ||
+        /^https?:\/\/[^|\s]+\|.+$/i.test(k) ||
+        /^(?:openrouter|pollinations|github|cerebras|mistral|nvidia|sambanova|huggingface|hf|cohere|siliconflow|together|fireworks|deepseek|xai|openai|openai_official):.+$/i.test(k)
+      ) {
+        return "openai";
+      }
       return "";
+    },
+
+    inferOpenAiBaseUrlFromKey(key, fallbackUrl = "https://openrouter.ai/api/v1") {
+      const k = (key || "").trim();
+      if (root.VieOpenAI?.resolveKeyAndBase) {
+        return root.VieOpenAI.resolveKeyAndBase(k, fallbackUrl).baseUrl;
+      }
+      const pipeIdx = k.indexOf("|");
+      if (pipeIdx > 6 && /^https?:\/\//i.test(k.slice(0, pipeIdx))) {
+        return k.slice(0, pipeIdx).trim().replace(/\/+$/, "");
+      }
+      const prefixMap = {
+        openrouter: "https://openrouter.ai/api/v1",
+        pollinations: "https://text.pollinations.ai/openai",
+        github: "https://models.inference.ai.azure.com",
+        cerebras: "https://api.cerebras.ai/v1",
+        mistral: "https://api.mistral.ai/v1",
+        nvidia: "https://integrate.api.nvidia.com/v1",
+        sambanova: "https://api.sambanova.ai/v1",
+        huggingface: "https://router.huggingface.co/v1",
+        hf: "https://router.huggingface.co/v1",
+        cohere: "https://api.cohere.com/compatibility/v1",
+        siliconflow: "https://api.siliconflow.cn/v1",
+        together: "https://api.together.xyz/v1",
+        fireworks: "https://api.fireworks.ai/inference/v1",
+        deepseek: "https://api.deepseek.com/v1",
+        xai: "https://api.x.ai/v1",
+        openai: "https://api.openai.com/v1",
+        openai_official: "https://api.openai.com/v1"
+      };
+      const colon = k.match(/^([a-z_]{2,16}):/i);
+      if (colon && prefixMap[colon[1].toLowerCase()]) {
+        return prefixMap[colon[1].toLowerCase()];
+      }
+      if (k.startsWith("sk-or-")) return prefixMap.openrouter;
+      if (k.startsWith("csk-")) return prefixMap.cerebras;
+      if (k.startsWith("nvapi-")) return prefixMap.nvidia;
+      if (k.startsWith("github_pat_") || k.startsWith("ghp_")) return prefixMap.github;
+      if (k.startsWith("hf_")) return prefixMap.huggingface;
+      if (k.startsWith("fw_")) return prefixMap.fireworks;
+      if (k.startsWith("tgp_v1_")) return prefixMap.together;
+      if (k.startsWith("xai-")) return prefixMap.xai;
+      if (k.startsWith("sk-proj-")) return prefixMap.openai_official;
+      if (k.startsWith("pk_") || k === "pollinations_free") return prefixMap.pollinations;
+      return fallbackUrl || prefixMap.openrouter;
     },
 
     isAiMetaOrPromptLeak(text) {

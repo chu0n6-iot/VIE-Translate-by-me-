@@ -1,12 +1,15 @@
 /**
  * VIE-Translate — Translate Toad AI
- * popup/openai.js — OpenRouter, DeepSeek, Cerebras, Mistral & Custom OpenAI-Compatible settings panel
+ * popup/openai.js — 14+ Cloud AI & Zero-Key OpenAI-Compatible settings panel
  */
 (function () {
   const providerSel = document.getElementById("provider");
   const section = document.getElementById("openaiSection");
   const urlInput = document.getElementById("openaiBaseUrl");
   const keyInput = document.getElementById("openaiApiKey");
+  const keyLabel = document.getElementById("openaiKeyLabel");
+  const getKeyLink = document.getElementById("openaiGetKeyLink");
+  const presetNoteEl = document.getElementById("openaiPresetNote");
   const toggleKeyBtn = document.getElementById("toggleOpenaiKeyBtn");
   const modelSel = document.getElementById("openaiModel");
   const testBtn = document.getElementById("openaiTestBtn");
@@ -27,12 +30,52 @@
     section.style.display = providerSel.value === "openai" ? "block" : "none";
   };
 
+  function isZeroKeyEndpoint(url) {
+    if (typeof VieOpenAI !== "undefined" && VieOpenAI?.isZeroKeyBaseUrl) {
+      return VieOpenAI.isZeroKeyBaseUrl(url);
+    }
+    const u = String(url || "").toLowerCase();
+    return u.includes("pollinations.ai") || u.includes("localhost") || u.includes("127.0.0.1");
+  }
+
   function updatePresetButtons(currentUrl) {
     const norm = (currentUrl || "").trim().replace(/\/+$/, "");
     presetBtns.forEach((btn) => {
       const target = (btn.getAttribute("data-url") || "").trim().replace(/\/+$/, "");
       btn.classList.toggle("active", target === norm);
     });
+
+    const preset = typeof VieOpenAI !== "undefined" && VieOpenAI?.getPresetForUrl
+      ? VieOpenAI.getPresetForUrl(norm)
+      : null;
+
+    if (preset) {
+      if (keyLabel) {
+        keyLabel.textContent = preset.zeroKey
+          ? `${preset.name} — Không cần Key (tùy chọn):`
+          : `${preset.name} API Key:`;
+      }
+      if (getKeyLink && preset.keyUrl) {
+        getKeyLink.href = preset.keyUrl;
+        getKeyLink.textContent = preset.zeroKey ? "Lấy key tăng tốc ↗" : "Lấy key Free ↗";
+        getKeyLink.style.display = "inline-block";
+      }
+      if (keyInput) {
+        keyInput.placeholder = preset.zeroKey
+          ? "Để trống chạy 0-Key ngay, hoặc dán pk_... nếu có"
+          : `Dán API Key của ${preset.name}`;
+      }
+      if (presetNoteEl && preset.freeNote) {
+        presetNoteEl.innerHTML = `💡 <b>${escapeHtml(preset.name)}:</b> ${escapeHtml(preset.freeNote)}`;
+      }
+      if (Array.isArray(preset.defaultModels) && preset.defaultModels.length && modelSel.options.length <= 1) {
+        fillModels(preset.defaultModels, modelSel.value);
+      }
+    } else if (isZeroKeyEndpoint(norm)) {
+      if (keyLabel) keyLabel.textContent = "API Key (Không bắt buộc cho endpoint này):";
+    } else {
+      if (keyLabel) keyLabel.textContent = "Custom OpenAI-Compatible API Key:";
+    }
   }
 
   function fillModels(models, selected) {
@@ -40,8 +83,8 @@
     modelSel.add(new Option("(tự chọn model tốt nhất / :free)", ""));
     models.forEach((m) => {
       let label = m;
-      if (m.endsWith(":free")) label += " 🆓";
-      else if (m.includes("deepseek-chat")) label += " ⭐";
+      if (m.endsWith(":free") || m.toLowerCase().endsWith("-free") || m === "openai-fast") label += " 🆓";
+      else if (m.includes("deepseek-chat") || m.includes("aya-expanse")) label += " ⭐";
       modelSel.add(new Option(label, m));
     });
     modelSel.value = models.includes(selected) ? selected : "";
@@ -59,8 +102,8 @@
   function testConnection() {
     const baseUrl = urlInput.value.trim() || "https://openrouter.ai/api/v1";
     const apiKey = keyInput.value.trim();
-    if (!apiKey) {
-      statusEl.innerHTML = `<span style="color:#f87171">✗ Vui lòng dán API Key trước khi kiểm tra.</span>`;
+    if (!apiKey && !isZeroKeyEndpoint(baseUrl)) {
+      statusEl.innerHTML = `<span style="color:#f87171">✗ Vui lòng dán API Key (hoặc chọn 🌸 Pollinations 0-Key).</span>`;
       keyInput.focus();
       return;
     }
@@ -74,7 +117,10 @@
           return;
         }
         fillModels(res.availableModels || [], modelSel.value || res.modelUsed);
-        statusEl.innerHTML = `<span style="color:#34d399;font-weight:600">✓ Kết nối thành công! [${escapeHtml(res.modelUsed || "")}]</span><br/><span style="opacity:0.9">Bản dịch thử: "${escapeHtml(res.sample || "")}"</span>`;
+        const warnHtml = res.warning
+          ? `<br/><span style="color:#fef08a;font-size:11px;">⚡ ${escapeHtml(res.warning)}</span>`
+          : "";
+        statusEl.innerHTML = `<span style="color:#34d399;font-weight:600">✓ Kết nối thành công! [${escapeHtml(res.modelUsed || "")}]</span><br/><span style="opacity:0.9">Bản dịch thử: "${escapeHtml(res.sample || "")}"</span>${warnHtml}`;
         save();
       }
     );
@@ -91,6 +137,7 @@
   presetBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       urlInput.value = btn.getAttribute("data-url") || "https://openrouter.ai/api/v1";
+      modelSel.innerHTML = '<option value="">(tự chọn model tốt nhất / :free)</option>';
       updatePresetButtons(urlInput.value);
       save();
     });
@@ -106,6 +153,18 @@
     updatePresetButtons(urlInput.value);
     save();
   });
+
+  keyInput.addEventListener("input", () => {
+    const raw = keyInput.value.trim();
+    if (!raw || typeof VieStorage === "undefined" || !VieStorage?.inferOpenAiBaseUrlFromKey) return;
+    const inferred = VieStorage.inferOpenAiBaseUrlFromKey(raw, "");
+    if (inferred && inferred !== urlInput.value.trim()) {
+      urlInput.value = inferred;
+      modelSel.innerHTML = '<option value="">(tự chọn model tốt nhất / :free)</option>';
+      updatePresetButtons(inferred);
+    }
+  });
+
   keyInput.addEventListener("change", save);
   modelSel.addEventListener("change", save);
 
@@ -114,8 +173,8 @@
     (s) => {
       urlInput.value = s.openaiBaseUrl || "https://openrouter.ai/api/v1";
       keyInput.value = s.openaiApiKey || "";
-      updatePresetButtons(urlInput.value);
       if (s.openaiModel) fillModels([s.openaiModel], s.openaiModel);
+      updatePresetButtons(urlInput.value);
       toggle();
     }
   );

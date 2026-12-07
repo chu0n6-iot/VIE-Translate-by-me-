@@ -96,11 +96,12 @@
   ];
 
   const PROVIDER_OPTIONS = [
+    { value: "free_ai", label: "Free AI 0-Key" },
     { value: "gemini", label: "Gemini" },
     { value: "groq", label: "Groq" },
-    { value: "openai", label: "OpenAI/OR" },
-    { value: "ollama", label: "Ollama" },
-    { value: "gtx", label: "Free GTX" }
+    { value: "openai", label: "14+ Cloud AI" },
+    { value: "ollama", label: "Local AI" },
+    { value: "gtx", label: "5-Mirror GTX" }
   ];
 
   const BG_STYLE_OPTIONS = [
