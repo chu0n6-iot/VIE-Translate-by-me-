@@ -2563,9 +2563,12 @@ async function hotReinjectOpenTabs(noticeMeta = null) {
               window.__vieGen = (window.__vieGen || 0) + 1;
               document
                 .querySelectorAll(
-                  ".vie-overlay, .vie-player-panel, .vie-ctrl-yt, .vie-ctrl-native, .vie-ctrl-dock, .vie-toad-audio-btn, .vie-quick-sub-toggle, #vie-mobile-dock, #vie-selection-bubble, .vie-reload-hint, .vie-update-toast"
+                  ".vie-overlay, .vie-player-panel, .vie-ctrl-yt, .vie-ctrl-native, .vie-ctrl-dock, .vie-player-ctrl-dock, .vie-toad-audio-btn, .vie-quick-sub-toggle, #vie-mobile-dock, #vie-selection-bubble, .vie-reload-hint, .vie-update-toast"
                 )
                 .forEach((el) => el.remove());
+              document.querySelectorAll(".vie-player-active, .vie-compact-video").forEach((el) => {
+                el.classList?.remove?.("vie-player-active", "vie-compact-video");
+              });
               document.querySelectorAll("video").forEach((v) => {
                 try {
                   delete v._vieOverlay;

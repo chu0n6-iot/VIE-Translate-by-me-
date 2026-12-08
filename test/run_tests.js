@@ -5092,7 +5092,223 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Free Cloud AI 0-Key, 5-Mirror Google, On-Device Translator & Super-Pool 15+ hãng!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 58 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// ==========================================
+// TEST 59: Messenger Video Bubble No-Collapse, Safe Flex Climb, 0x0 Deferral & Binary Stream Guard
+// ==========================================
+await (async function test59_messengerVideoBubbleNoCollapseAndSafeClimb() {
+  console.log("5️⃣9️⃣ Kiểm tra chống co rúm video bubble Messenger (container-type), leo flex row, hoãn 0x0 & lọc stream nhị phân...");
+
+  // 58A: overlay.css must NOT apply container-type: inline-size to .vie-player-active (only .html5-video-player.vie-yt-active)
+  const cssText = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+  assert.ok(
+    !/\.vie-player-active[^{]*\{[^}]*container-type\s*:/i.test(cssText),
+    "content/overlay.css TUYỆT ĐỐI KHÔNG được gán container-type cho .vie-player-active vì sẽ làm xẹp video flex/shrink-to-fit về 0px trong Messenger!"
+  );
+  assert.ok(
+    /\.html5-video-player\.vie-yt-active\s*\{[^}]*container-type\s*:\s*inline-size/i.test(cssText),
+    "YouTube .html5-video-player.vie-yt-active vẫn giữ container-type: inline-size!"
+  );
+  assert.ok(cssText.includes("--vie-cqw"), "content/overlay.css phải dùng biến --vie-cqw cho font co giãn!");
+
+  function mkEl(tag = "div", { attrs = {}, rect = null, display = "block" } = {}) {
+    const classes = new Set();
+    const attrMap = { ...attrs };
+    const cssVars = {};
+    const children = [];
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      dataset: {},
+      children,
+      parentElement: null,
+      isConnected: true,
+      innerHTML: "",
+      textContent: "",
+      style: {
+        position: "",
+        display,
+        left: "",
+        setProperty: (k, v) => { cssVars[k] = String(v); },
+        getPropertyValue: (k) => cssVars[k] || ""
+      },
+      get className() { return Array.from(classes).join(" "); },
+      set className(v) {
+        classes.clear();
+        String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => {
+          const on = f === undefined ? !classes.has(c) : Boolean(f);
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => { attrMap[k] = String(v); },
+      getAttribute: (k) => (k in attrMap ? attrMap[k] : null),
+      removeAttribute: (k) => { delete attrMap[k]; },
+      hasAttribute: (k) => k in attrMap,
+      matches: () => false,
+      closest: () => null,
+      contains: (target) => {
+        let cur = target;
+        while (cur) {
+          if (cur === el) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      },
+      appendChild: (child) => {
+        if (child.parentElement && child.parentElement !== el) {
+          const idx = child.parentElement.children.indexOf(child);
+          if (idx >= 0) child.parentElement.children.splice(idx, 1);
+        }
+        child.parentElement = el;
+        child.isConnected = el.isConnected;
+        if (!children.includes(child)) children.push(child);
+        return child;
+      },
+      remove: () => {
+        if (el.parentElement) {
+          const idx = el.parentElement.children.indexOf(el);
+          if (idx >= 0) el.parentElement.children.splice(idx, 1);
+          el.parentElement = null;
+        }
+        el.isConnected = false;
+      },
+      addEventListener: () => {},
+      querySelectorAll: (sel) => {
+        const out = [];
+        const directOnly = sel.startsWith(":scope >");
+        const clean = sel.replace(/^:scope\s*>\s*/, "").trim();
+        const check = (node) => {
+          if (clean === "video" && node.tagName === "VIDEO") return true;
+          if (clean === ".vie-toad-audio-btn" && node.classList.contains("vie-toad-audio-btn")) return true;
+          if (clean === ".vie-quick-sub-toggle" && node.classList.contains("vie-quick-sub-toggle")) return true;
+          if (clean === ".vie-overlay" && node.classList.contains("vie-overlay")) return true;
+          if (clean.includes("contenteditable") && node.getAttribute("role") === "textbox" && node.getAttribute("contenteditable") === "true") return true;
+          return false;
+        };
+        if (directOnly) {
+          for (const ch of children) if (check(ch)) out.push(ch);
+          return out;
+        }
+        const walk = (n) => {
+          for (const ch of n.children) {
+            if (check(ch)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+      getBoundingClientRect: () => rect || { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }
+    };
+    return el;
+  }
+
+  const body58 = mkEl("body", { rect: { left: 0, top: 0, width: 1280, height: 900, right: 1280, bottom: 900 } });
+  const doc58 = {
+    body: body58,
+    readyState: "complete",
+    addEventListener: () => {},
+    createElement: (tag) => mkEl(tag),
+    createTextNode: (txt) => ({ nodeType: 3, textContent: txt }),
+    querySelectorAll: (sel) => body58.querySelectorAll(sel),
+    querySelector: (sel) => body58.querySelector(sel)
+  };
+  const ctx58 = createSandbox({
+    location: { hostname: "www.facebook.com", origin: "https://www.facebook.com", href: "https://www.facebook.com/messages/t/123" },
+    innerWidth: 1280,
+    innerHeight: 900,
+    addEventListener: () => {},
+    getComputedStyle: (el) => ({ position: el?.style?.position || "static", display: el?.style?.display || "block" }),
+    speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} },
+    document: doc58,
+    chrome: {
+      runtime: { getURL: (p) => `chrome-extension://mock/${p}`, onMessage: { addListener: () => {} } },
+      storage: { local: { get: (d, cb) => cb({ ...d }), set: (_u, cb) => cb && cb() }, onChanged: { addListener: () => {} } }
+    }
+  });
+  loadModule(ctx58, "utils/storage.js");
+  loadModule(ctx58, "content/dom.js");
+  loadModule(ctx58, "content/player-toolbar.js");
+  loadModule(ctx58, "content/captions.js");
+
+  // 58B: Messenger flex message row (236x116) with [shareBtn (32x32)] + [outerTightWrap (204x116) -> innerTightWrap (200x112) -> video (200x112)]
+  const msgFlexRow = mkEl("div", {
+    display: "flex",
+    rect: { left: 820, top: 350, width: 236, height: 116, right: 1056, bottom: 466 }
+  });
+  const shareBtn58 = mkEl("div", { rect: { left: 1024, top: 392, width: 32, height: 32, right: 1056, bottom: 424 } });
+  const outerTightWrap58 = mkEl("div", { rect: { left: 820, top: 350, width: 204, height: 116, right: 1024, bottom: 466 } });
+  const innerTightWrap58 = mkEl("div", { rect: { left: 822, top: 352, width: 200, height: 112, right: 1022, bottom: 464 } });
+  const video58 = mkEl("video", { rect: { left: 822, top: 352, width: 200, height: 112, right: 1022, bottom: 464 } });
+
+  innerTightWrap58.appendChild(video58);
+  outerTightWrap58.appendChild(innerTightWrap58);
+  msgFlexRow.appendChild(outerTightWrap58);
+  msgFlexRow.appendChild(shareBtn58);
+  body58.appendChild(msgFlexRow);
+
+  const chosen58 = ctx58.VieDOM.getContainer(video58);
+  assert.strictEqual(
+    chosen58,
+    outerTightWrap58,
+    "VieDOM.getContainer phải dừng ở outerTightWrap (204x116), KHÔNG được leo lên msgFlexRow (236x116) chứa nút share!"
+  );
+
+  // 58D: getOrCreateOverlay sets --vie-cqw on overlay (204px / 100 = 2.040px)
+  const ov58 = ctx58.VieDOM.getOrCreateOverlay(video58, ctx58.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(ov58.style.getPropertyValue("--vie-cqw"), "2.040px", "Overlay phải được gán --vie-cqw = 2.040px theo container 204px!");
+
+  // 58C: Unloaded 0x0 <video> in a laid-out 1280x900 body must return parentElement without climbing or mutating ancestor style.position, and defer buttons/toolbar
+  const ancestor0 = mkEl("div", { rect: { left: 800, top: 300, width: 300, height: 300, right: 1100, bottom: 600 } });
+  const directParent0 = mkEl("div", { rect: { left: 800, top: 300, width: 0, height: 0, right: 800, bottom: 300 } });
+  const zeroVideo58 = mkEl("video", { rect: { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 } });
+  directParent0.appendChild(zeroVideo58);
+  ancestor0.appendChild(directParent0);
+  body58.appendChild(ancestor0);
+
+  const zeroContainer58 = ctx58.VieDOM.getContainer(zeroVideo58);
+  assert.strictEqual(zeroContainer58, directParent0, "Video 0x0 chưa layout phải trả về video.parentElement mà không leo ancestor!");
+  assert.strictEqual(ancestor0.style.position, "", "Không được sửa style.position trên ancestor khi video vẫn 0x0!");
+  assert.strictEqual(directParent0.style.position, "", "Không được sửa style.position trên parent khi video vẫn 0x0!");
+  ctx58.VieCaptions.ensureToadAudioButton(zeroVideo58);
+  assert.strictEqual(directParent0.querySelectorAll(".vie-toad-audio-btn").length, 0, "Không được tiêm nút vào video 0x0 chưa layout trong DOM thật!");
+  assert.strictEqual(ctx58.ViePlayerToolbar.mountForVideo(zeroVideo58, ctx58.VieStorage.DEFAULT_SETTINGS), null, "Không được gắn toolbar lên video 0x0 trong DOM thật!");
+
+  // 58E: content/media-hook.js must NOT clone/read video/mp4 or audio/mp4 responses even if URL contains 'caption'
+  let clonedBinary = false;
+  let emittedMessages58 = [];
+  const ctxHook58 = createSandbox({
+    location: { href: "https://www.messenger.com/t/123", hostname: "www.messenger.com" },
+    postMessage: (msg) => emittedMessages58.push(msg),
+    addEventListener: () => {},
+    fetch: async () => ({
+      ok: true,
+      url: "https://video.xx.fbcdn.net/v/caption_clip.mp4",
+      headers: {
+        get: (h) => (String(h).toLowerCase() === "content-type" ? "video/mp4" : null)
+      },
+      clone: () => {
+        clonedBinary = true;
+        return { text: async () => "WEBVTT\n\n00:00.000 --> 00:01.000\nfake" };
+      }
+    })
+  });
+  loadModule(ctxHook58, "content/media-hook.js");
+  await ctxHook58.fetch("https://video.xx.fbcdn.net/v/caption_clip.mp4");
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(clonedBinary, false, "media-hook.js KHÔNG được gọi res.clone().text() với response Content-Type video/mp4 dù URL có chữ 'caption'!");
+  assert.strictEqual(emittedMessages58.length, 0);
+
+  console.log("   ✅ Đã kiểm tra xong chống co rúm video bubble Messenger, leo flex row, hoãn 0x0 & lọc stream nhị phân!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 59 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 

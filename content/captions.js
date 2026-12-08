@@ -1933,6 +1933,7 @@
 
   function ensureToadAudioButton(video) {
     if (!video) return;
+    if (root.VieDOM?.isUnlaidOutVideoInRealDom?.(video)) return;
     if (root.VieDOM?.isDecorativeOrTinyVideo?.(video)) return;
 
     const state = getVideoState(video);
@@ -2111,7 +2112,10 @@
         if (captionContainer.closest?.(".vie-overlay")) return;
         watchedCaptionContainers.add(captionContainer);
 
-        player.classList?.add("vie-player-active", "vie-yt-active");
+        player.classList?.add("vie-player-active");
+        if (player.classList?.contains?.("html5-video-player")) {
+          player.classList.add("vie-yt-active");
+        }
 
         const readCaption = () => {
           if (cfg.name === "youtube" && ytCueState.cues.length) return;
@@ -2199,8 +2203,11 @@
     watchedVideos.add(video);
 
     const player = (root.VieDOM?.getContainer ? root.VieDOM.getContainer(video) : video.closest?.(".html5-video-player")) || video.parentElement;
-    if (player) {
-      player.classList?.add("vie-player-active", "vie-yt-active");
+    if (player && !root.VieDOM?.isUnlaidOutVideoInRealDom?.(video) && !root.VieDOM?.isDecorativeOrTinyVideo?.(video)) {
+      player.classList?.add("vie-player-active");
+      if (player.classList?.contains?.("html5-video-player")) {
+        player.classList.add("vie-yt-active");
+      }
     }
 
     observePlatformCaptions(video, onCaption);
@@ -2294,6 +2301,10 @@
 
     video.addEventListener("play", checkAutoTranslate);
     video.addEventListener("playing", checkAutoTranslate);
+    video.addEventListener("loadedmetadata", () => {
+      syncVideoSourceState(video);
+      ensureToadAudioButton(video);
+    });
     video.addEventListener("loadeddata", () => {
       syncVideoSourceState(video);
       autoEnsureYouTubeCC(video);

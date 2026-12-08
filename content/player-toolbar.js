@@ -197,6 +197,7 @@
 
   function isVideoTooSmall(video) {
     if (!video || typeof video.getBoundingClientRect !== "function") return false;
+    if (root.VieDOM?.isUnlaidOutVideoInRealDom?.(video)) return true;
     if (root.VieDOM?.isDecorativeOrTinyVideo) {
       return root.VieDOM.isDecorativeOrTinyVideo(video);
     }

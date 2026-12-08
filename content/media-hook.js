@@ -41,6 +41,9 @@
 
   function isSubtitleCandidate(urlStr, contentType) {
     if (isYoutubeTimedtext(urlStr)) return false;
+    if (contentType && /^(?:video|audio|image|font)\/|octet-stream|mp4|webm|ogg|mpegurl|dash\+xml/i.test(contentType)) {
+      return false;
+    }
     if (urlStr && SUBTITLE_URL_RE.test(urlStr)) return true;
     if (contentType && SUBTITLE_CT_RE.test(contentType)) return true;
     return false;

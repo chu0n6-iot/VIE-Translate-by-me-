@@ -432,6 +432,18 @@
     ".dplayer"
   ].join(", ");
 
+  function isUnlaidOutVideoInRealDom(video) {
+    if (!video || typeof video.getBoundingClientRect !== "function") return false;
+    try {
+      const bodyRect = typeof document !== "undefined" ? document.body?.getBoundingClientRect?.() : null;
+      if (!bodyRect || !(bodyRect.width > 0 && bodyRect.height > 0)) return false;
+      const r = video.getBoundingClientRect();
+      return !r || r.width <= 0 || r.height <= 0;
+    } catch {
+      return false;
+    }
+  }
+
   function isDecorativeOrTinyVideo(video) {
     if (!video || typeof video.getBoundingClientRect !== "function") return false;
     try {
@@ -476,20 +488,23 @@
     }
 
     const vRect = typeof video.getBoundingClientRect === "function" ? video.getBoundingClientRect() : null;
+    if (!(vRect && vRect.width > 0 && vRect.height > 0)) {
+      return video.parentElement || document.body;
+    }
+
     const knownPlayer = video.closest?.(PLAYER_WRAPPER_SELECTORS);
     if (knownPlayer && knownPlayer !== document.body) {
       let rejectKnownPlayer = false;
       if (!knownPlayer.matches?.(TRUSTED_CORE_PLAYER_SELECTORS)) {
         const pRect = typeof knownPlayer.getBoundingClientRect === "function" ? knownPlayer.getBoundingClientRect() : null;
         if (
-          vRect &&
           pRect &&
           vRect.width > 40 &&
           vRect.height > 40 &&
           pRect.width > 0 &&
           pRect.height > 0 &&
-          (pRect.width > vRect.width * 1.38 + 72 ||
-            pRect.height > vRect.height * 1.38 + 96 ||
+          (pRect.width > vRect.width * 1.25 + 32 ||
+            pRect.height > vRect.height * 1.25 + 48 ||
             (knownPlayer.querySelectorAll?.("video")?.length || 0) > 1 ||
             Boolean(knownPlayer.querySelector?.("[role='textbox'][contenteditable='true']")))
         ) {
@@ -504,30 +519,44 @@
       }
     }
 
-    // Tự động leo ngược DOM tìm wrapper cha ngoài cùng ôm sát video (tránh dialog/log/feed/main/chat)
+    // Tự động leo ngược DOM tìm wrapper cha ngoài cùng ôm sát video (tránh dialog/log/feed/main/chat/flex-row)
     let parent = video.parentElement;
     let candidate = parent;
     let matchedTight = false;
     let depth = 0;
-    while (parent && parent !== document.body && depth < 7) {
+    while (parent && parent !== document.body && depth < 6) {
       if (isUnsafeChatOrMultiVideoAncestor(parent)) {
         break;
       }
       const pRect = typeof parent.getBoundingClientRect === "function" ? parent.getBoundingClientRect() : null;
-      if (
-        vRect &&
-        pRect &&
-        pRect.width > 0 &&
-        Math.abs(pRect.width - vRect.width) <= 48 &&
-        Math.abs(pRect.height - vRect.height) <= 64
-      ) {
-        candidate = parent;
-        matchedTight = true;
-        parent = parent.parentElement;
-        depth++;
-        continue;
+      if (pRect && pRect.width > 0) {
+        const disp =
+          typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+            ? window.getComputedStyle(parent)?.display || ""
+            : "";
+        if (
+          depth >= 1 &&
+          /flex|grid|inline|contents/i.test(disp) &&
+          (parent.children?.length || 0) > 1 &&
+          pRect.width > vRect.width + 8
+        ) {
+          break;
+        }
+        if (
+          Math.abs(pRect.width - vRect.width) <= 16 &&
+          Math.abs(pRect.height - vRect.height) <= 24
+        ) {
+          candidate = parent;
+          matchedTight = true;
+          parent = parent.parentElement;
+          depth++;
+          continue;
+        }
+        if (matchedTight) {
+          break;
+        }
       }
-      if (matchedTight || (vRect && vRect.width > 0 && pRect && pRect.width > 0)) {
+      if (matchedTight || (pRect && pRect.width > 0)) {
         break;
       }
       parent = parent.parentElement;
@@ -546,16 +575,20 @@
   function applySettingsToDOM(settings) {
     const isEnabled = Boolean(settings?.enabled);
 
-    document.querySelectorAll(PLAYER_WRAPPER_SELECTORS).forEach((player) => {
+    document.querySelectorAll(".html5-video-player").forEach((player) => {
       player.classList.toggle("vie-player-active", isEnabled);
       player.classList.toggle("vie-yt-active", isEnabled);
     });
 
     document.querySelectorAll("video").forEach((video) => {
-      const container = getContainer(video);
-      if (container) {
-        container.classList.toggle("vie-player-active", isEnabled);
-        container.classList.toggle("vie-yt-active", isEnabled);
+      if (!isUnlaidOutVideoInRealDom(video) && !isDecorativeOrTinyVideo(video)) {
+        const container = getContainer(video);
+        if (container) {
+          container.classList.toggle("vie-player-active", isEnabled);
+          if (container.classList?.contains?.("html5-video-player")) {
+            container.classList.toggle("vie-yt-active", isEnabled);
+          }
+        }
       }
       if (video.textTracks) {
         for (const track of video.textTracks) {
@@ -590,9 +623,12 @@
     }
 
     if (settings?.enabled) {
-      container.classList.add("vie-player-active", "vie-yt-active");
-      const player = video.closest(PLAYER_WRAPPER_SELECTORS);
-      if (player) player.classList.add("vie-player-active", "vie-yt-active");
+      container.classList.add("vie-player-active");
+      if (container.classList?.contains?.("html5-video-player")) {
+        container.classList.add("vie-yt-active");
+      }
+      const ytPlayer = video.closest?.(".html5-video-player");
+      if (ytPlayer) ytPlayer.classList.add("vie-player-active", "vie-yt-active");
     }
 
     let overlay = video._vieOverlay;
@@ -748,6 +784,9 @@
     if (!parent || typeof parent.getBoundingClientRect !== "function") return;
     const rect = parent.getBoundingClientRect();
     if (!rect) return;
+    if (rect.width > 0) {
+      overlay.style?.setProperty?.("--vie-cqw", `${(rect.width / 100).toFixed(3)}px`);
+    }
     if (rect.width > 0 && rect.height > 0) {
       const aspect = rect.width / rect.height;
       // Với định dạng điện ảnh siêu rộng (21:9 / 2.39:1), giảm tỷ lệ cqw tương ứng chiều cao để khung sub thanh thoát
@@ -2176,6 +2215,7 @@
     hideSelectionBubble,
     showQuickTranslatePopup,
     PLAYER_WRAPPER_SELECTORS,
+    isUnlaidOutVideoInRealDom,
     isDecorativeOrTinyVideo,
     getContainer,
     applySettingsToDOM
