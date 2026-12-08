@@ -740,13 +740,22 @@
 
     // Fallback: sleek bottom-right floating launcher dock for generic HTML5 / Facebook / TikTok players
     btn.className = "vie-player-ctrl-btn vie-ctrl-floating";
-    let dock = container?.querySelector?.(":scope > .vie-player-ctrl-dock");
+    const existingDocks = container?.querySelectorAll
+      ? Array.from(container.querySelectorAll(":scope > .vie-player-ctrl-dock"))
+      : [];
+    let dock = existingDocks[0] || null;
+    for (let i = 1; i < existingDocks.length; i++) {
+      existingDocks[i].remove?.();
+    }
     if (!dock) {
       dock = document.createElement("div");
       dock.className = "vie-player-ctrl-dock";
       stopPlayerPropagation(dock);
       container.appendChild(dock);
     }
+    dock.querySelectorAll?.(".vie-player-ctrl-btn")?.forEach((el) => {
+      if (el !== btn) el.remove?.();
+    });
     if (btn.parentElement !== dock) {
       dock.appendChild(btn);
     }
@@ -800,6 +809,19 @@
       } catch {}
     }
 
+    // Clean up stale/disconnected toolbar instances or older video instances sharing the same container
+    for (const oldVideo of Array.from(activeVideoSet)) {
+      const oldInst = mountedVideos.get(oldVideo);
+      if (!oldInst || !oldVideo.isConnected || (oldInst.container === container && oldVideo !== video)) {
+        try { oldInst?.button?.remove?.(); } catch {}
+        try { oldInst?.panel?.remove?.(); } catch {}
+        if (oldVideo !== video) {
+          mountedVideos.delete(oldVideo);
+          activeVideoSet.delete(oldVideo);
+        }
+      }
+    }
+
     const target = findPlayerControlTarget(video, container);
     let inst = mountedVideos.get(video);
 
@@ -825,11 +847,12 @@
       return inst;
     }
 
-    // Deduplicate any orphaned toolbar buttons inside the same target bar / container
+    // Deduplicate any orphaned toolbar buttons inside the same target bar / floating dock / container
     if (target.bar) {
-      target.bar.querySelectorAll?.(".vie-player-ctrl-btn").forEach((el) => el.remove());
+      target.bar.querySelectorAll?.(".vie-player-ctrl-btn").forEach((el) => el.remove?.());
     }
-    container.querySelectorAll?.(":scope > .vie-player-panel").forEach((el) => el.remove());
+    container.querySelectorAll?.(":scope > .vie-player-ctrl-dock .vie-player-ctrl-btn").forEach((el) => el.remove?.());
+    container.querySelectorAll?.(":scope > .vie-player-panel").forEach((el) => el.remove?.());
 
     const btn = document.createElement("button");
     btn.type = "button";

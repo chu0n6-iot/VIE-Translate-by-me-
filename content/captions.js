@@ -1846,7 +1846,7 @@
         if (!player || typeof player.querySelectorAll !== "function") continue;
         const containers = player.querySelectorAll(cfg.containerSelector);
         for (const captionContainer of containers) {
-          if (!captionContainer || captionContainer.closest?.(".vie-overlay, .vie-toad-audio-btn, .vie-quick-sub-toggle, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel")) continue;
+          if (isIgnoredCaptionCandidate(captionContainer)) continue;
           const text = extractCaptionContainerText(captionContainer, cfg);
           if (text) {
             st.hasReceivedAnySubtitle = true;
@@ -2090,6 +2090,19 @@
     return normalizeSubtitleText(cleaned);
   }
 
+  const OWN_EXTENSION_UI_SELECTOR =
+    ".vie-overlay, .vie-player-panel, .vie-player-ctrl-dock, .vie-player-ctrl-btn, .vie-toad-audio-btn, .vie-quick-sub-toggle, .vie-sync-toast, #vie-mobile-dock, #vie-selection-bubble, .vie-chat-bilingual-card, .vie-chat-pill, .vie-web-pill, #vie-manga-toolbar";
+  const INTERACTIVE_NON_CAPTION_SELECTOR =
+    "button, input, select, textarea, a, [role='button'], [role='switch'], [role='checkbox'], [role='radio'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='group'], [role='slider'], [role='toolbar'], [role='menu'], [role='dialog']";
+
+  function isIgnoredCaptionCandidate(el) {
+    if (!el) return true;
+    if (el.closest?.(OWN_EXTENSION_UI_SELECTOR)) return true;
+    if (el.matches?.(INTERACTIVE_NON_CAPTION_SELECTOR)) return true;
+    if (el.closest?.("button, [role='button'], [role='menu'], [role='toolbar']")) return true;
+    return false;
+  }
+
   function observePlatformCaptions(video, onCaption) {
     if (!video || typeof onCaption !== "function") return;
     const scopeRoot =
@@ -2108,8 +2121,8 @@
       if (!player || typeof player.querySelectorAll !== "function") continue;
       const containers = player.querySelectorAll(cfg.containerSelector);
       containers.forEach((captionContainer) => {
-        if (!captionContainer || watchedCaptionContainers.has(captionContainer)) return;
-        if (captionContainer.closest?.(".vie-overlay")) return;
+        if (isIgnoredCaptionCandidate(captionContainer)) return;
+        if (watchedCaptionContainers.has(captionContainer)) return;
         watchedCaptionContainers.add(captionContainer);
 
         player.classList?.add("vie-player-active");
@@ -2372,6 +2385,7 @@
     extractYouTubeVideoId,
     ingestYouTubeTimedtext,
     observePlatformCaptions,
+    isIgnoredCaptionCandidate,
     extractCaptionContainerText,
     resyncActiveCaptions,
     toggleQuickSubMute,

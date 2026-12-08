@@ -5308,7 +5308,259 @@ await (async function test59_messengerVideoBubbleNoCollapseAndSafeClimb() {
   console.log("   ✅ Đã kiểm tra xong chống co rúm video bubble Messenger, leo flex row, hoãn 0x0 & lọc stream nhị phân!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 59 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// ==========================================
+// TEST 60: No Self-Captured Panel Captions ("80% 90% 100% 115% 130%") & No Duplicate Dock Logo
+// ==========================================
+await (async function test60_noSelfCapturedPanelCaptionsAndNoDuplicateDockButtons() {
+  console.log("6️⃣0️⃣ Kiểm tra chặn đọc nhầm panel '80% 90% 100% 115% 130%' làm phụ đề & chống trùng logo góc dưới...");
+
+  function matchSingle60(node, part) {
+    if (!node || !part) return false;
+    let rem = part.trim();
+    const tagMatch = rem.match(/^([a-zA-Z0-9_-]+)/);
+    if (tagMatch) {
+      if (String(node.tagName || "").toLowerCase() !== tagMatch[1].toLowerCase()) return false;
+      rem = rem.slice(tagMatch[1].length);
+    }
+    const clsMatches = [...rem.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+    for (const c of clsMatches) {
+      if (!node.classList?.contains(c)) return false;
+    }
+    const idMatches = [...rem.matchAll(/#([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+    for (const id of idMatches) {
+      if (node.id !== id) return false;
+    }
+    const attrMatches = [...rem.matchAll(/\[([^\]=*^$]+)(?:([*^$]?=)['"]?([^'"\]]*?)['"]?(?:\s+(i))?)?\]/g)];
+    for (const [, attr, op, valRaw, ciFlag] of attrMatches) {
+      const actual = node.getAttribute?.(attr);
+      if (actual == null) return false;
+      if (op) {
+        const a = ciFlag ? String(actual).toLowerCase() : String(actual);
+        const v = ciFlag ? String(valRaw).toLowerCase() : String(valRaw);
+        if (op === "=" && a !== v) return false;
+        if (op === "*=" && !a.includes(v)) return false;
+        if (op === "^=" && !a.startsWith(v)) return false;
+        if (op === "$=" && !a.endsWith(v)) return false;
+      }
+    }
+    return clsMatches.length > 0 || idMatches.length > 0 || attrMatches.length > 0 || Boolean(tagMatch);
+  }
+
+  function matchSel60(node, sel) {
+    if (!node || !sel) return false;
+    return String(sel)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .some((branch) => {
+        const tokens = [];
+        let curTok = "";
+        let bracketDepth = 0;
+        for (let i = 0; i < branch.length; i++) {
+          const ch = branch[i];
+          if (ch === "[") bracketDepth++;
+          else if (ch === "]" && bracketDepth > 0) bracketDepth--;
+          if (/\s/.test(ch) && bracketDepth === 0) {
+            if (curTok) { tokens.push(curTok); curTok = ""; }
+          } else {
+            curTok += ch;
+          }
+        }
+        if (curTok) tokens.push(curTok);
+        if (!tokens.length) return false;
+        if (!matchSingle60(node, tokens[tokens.length - 1])) return false;
+        let cur = node.parentElement;
+        for (let i = tokens.length - 2; i >= 0; i--) {
+          while (cur && !matchSingle60(cur, tokens[i])) cur = cur.parentElement;
+          if (!cur) return false;
+          cur = cur.parentElement;
+        }
+        return true;
+      });
+  }
+
+  function mkEl60(tag = "div", { className = "", attrs = {}, textContent = "", rect = null } = {}) {
+    const classes = new Set(className ? className.split(/\s+/).filter(Boolean) : []);
+    const attrMap = { ...attrs };
+    const children = [];
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id: "",
+      dataset: {},
+      children,
+      parentElement: null,
+      isConnected: true,
+      innerHTML: "",
+      textContent,
+      style: { position: "", display: "", left: "", setProperty: () => {}, getPropertyValue: () => "" },
+      get firstChild() { return children[0] || null; },
+      get className() { return Array.from(classes).join(" "); },
+      set className(v) {
+        classes.clear();
+        String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => {
+          const on = f === undefined ? !classes.has(c) : Boolean(f);
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => { attrMap[k] = String(v); },
+      getAttribute: (k) => (k in attrMap ? attrMap[k] : null),
+      removeAttribute: (k) => { delete attrMap[k]; },
+      hasAttribute: (k) => k in attrMap,
+      matches: (sel) => matchSel60(el, sel),
+      closest: (sel) => {
+        let cur = el;
+        while (cur) {
+          if (matchSel60(cur, sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      appendChild: (child) => {
+        if (child.parentElement && child.parentElement !== el) {
+          const idx = child.parentElement.children.indexOf(child);
+          if (idx >= 0) child.parentElement.children.splice(idx, 1);
+        }
+        child.parentElement = el;
+        child.isConnected = el.isConnected;
+        if (!children.includes(child)) children.push(child);
+        return child;
+      },
+      insertBefore: (child, ref) => {
+        if (child.parentElement && child.parentElement !== el) {
+          const idx = child.parentElement.children.indexOf(child);
+          if (idx >= 0) child.parentElement.children.splice(idx, 1);
+        }
+        child.parentElement = el;
+        child.isConnected = el.isConnected;
+        const idx = children.indexOf(ref);
+        if (idx >= 0) children.splice(idx, 0, child);
+        else children.unshift(child);
+        return child;
+      },
+      remove: () => {
+        if (el.parentElement) {
+          const idx = el.parentElement.children.indexOf(el);
+          if (idx >= 0) el.parentElement.children.splice(idx, 1);
+          el.parentElement = null;
+        }
+        el.isConnected = false;
+      },
+      addEventListener: () => {},
+      querySelectorAll: (sel) => {
+        const out = [];
+        const parts = String(sel).split(",").map((s) => s.trim()).filter(Boolean);
+        const directOnly = parts.every((p) => p.startsWith(":scope >"));
+        if (directOnly) {
+          const stripped = parts.map((p) => p.replace(/^:scope\s*>\s*/, "")).join(", ");
+          for (const ch of children) {
+            if (matchSel60(ch, stripped)) out.push(ch);
+          }
+          return out;
+        }
+        const walk = (n) => {
+          for (const ch of n.children) {
+            if (parts.some((p) => matchSel60(ch, p.replace(/^:scope\s*>\s*/, "")))) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+      getBoundingClientRect: () => rect || { left: 0, top: 0, width: 420, height: 240, right: 420, bottom: 240 }
+    };
+    return el;
+  }
+
+  const body60 = mkEl60("body", { rect: { left: 0, top: 0, width: 1280, height: 900, right: 1280, bottom: 900 } });
+  const doc60 = {
+    body: body60,
+    readyState: "complete",
+    addEventListener: () => {},
+    createElement: (tag) => mkEl60(tag),
+    createTextNode: (txt) => ({ nodeType: 3, textContent: txt }),
+    querySelectorAll: (sel) => body60.querySelectorAll(sel),
+    querySelector: (sel) => body60.querySelector(sel)
+  };
+  const ctx60 = createSandbox({
+    location: { hostname: "www.facebook.com", origin: "https://www.facebook.com", href: "https://www.facebook.com/messages/t/999" },
+    innerWidth: 1280,
+    innerHeight: 900,
+    addEventListener: () => {},
+    getComputedStyle: (el) => ({ position: el?.style?.position || "static", display: "block" }),
+    speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} },
+    document: doc60,
+    chrome: {
+      runtime: { lastError: null, getURL: (p) => `chrome-extension://mock/${p}`, onMessage: { addListener: () => {} } },
+      storage: { local: { get: (d, cb) => cb({ ...d, enabled: true }), set: (_u, cb) => cb && cb() }, onChanged: { addListener: () => {} } }
+    }
+  });
+  loadModule(ctx60, "utils/storage.js");
+  loadModule(ctx60, "content/dom.js");
+  loadModule(ctx60, "content/player-toolbar.js");
+  loadModule(ctx60, "content/captions.js");
+
+  // 60A: Self-capture guard for .vie-player-panel & native CC buttons
+  const container60 = mkEl60("div", { rect: { left: 100, top: 100, width: 420, height: 240, right: 520, bottom: 340 } });
+  const video60a = mkEl60("video", { rect: { left: 100, top: 100, width: 420, height: 240, right: 520, bottom: 340 } });
+  const panel60 = mkEl60("div", { className: "vie-player-panel", attrs: { role: "dialog" } });
+  const segGroup60 = mkEl60("div", {
+    className: "vie-pp-seg",
+    attrs: { role: "group", "aria-label": "Cỡ chữ phụ đề" },
+    textContent: "80% 90% 100% 115% 130%"
+  });
+  const nativeCcBtn60 = mkEl60("button", { attrs: { role: "button", "aria-label": "Phụ đề" }, textContent: "CC" });
+  const realCaption60 = mkEl60("div", { className: "captions", textContent: "Hello world" });
+
+  panel60.appendChild(segGroup60);
+  container60.appendChild(video60a);
+  container60.appendChild(panel60);
+  container60.appendChild(nativeCcBtn60);
+  body60.appendChild(container60);
+
+  const capturedCaptions60 = [];
+  ctx60.VieCaptions.observePlatformCaptions(video60a, (_v, txt) => {
+    if (txt) capturedCaptions60.push(txt);
+  });
+  ctx60.VieCaptions.resyncActiveCaptions(video60a);
+  assert.strictEqual(capturedCaptions60.length, 0, "KHÔNG được đọc nhầm '80% 90% 100% 115% 130%' hoặc nút 'CC' làm phụ đề!");
+  assert.strictEqual(ctx60.VieCaptions.getVideoState(video60a).hasReceivedAnySubtitle, false, "hasReceivedAnySubtitle phải vẫn là false!");
+  assert.strictEqual(ctx60.VieCaptions.isIgnoredCaptionCandidate(segGroup60), true, "segGroup trong .vie-player-panel phải bị bỏ qua!");
+  assert.strictEqual(ctx60.VieCaptions.isIgnoredCaptionCandidate(nativeCcBtn60), true, "Nút CC có role='button' phải bị bỏ qua!");
+  assert.strictEqual(ctx60.VieCaptions.isIgnoredCaptionCandidate(realCaption60), false, "Thẻ phụ đề thật phải được phép đọc!");
+
+  // 60B: No duplicate Toad logo inside .vie-player-ctrl-dock across stale orphans / video swap
+  const staleDock60 = mkEl60("div", { className: "vie-player-ctrl-dock" });
+  const deadOrphanBtn60 = mkEl60("button", { className: "vie-player-ctrl-btn vie-ctrl-floating" });
+  staleDock60.appendChild(deadOrphanBtn60);
+  container60.appendChild(staleDock60);
+
+  const inst60a = ctx60.ViePlayerToolbar.mountForVideo(video60a, ctx60.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(container60.querySelectorAll(":scope > .vie-player-ctrl-dock").length, 1, "Chỉ được có 1 .vie-player-ctrl-dock trong container!");
+  assert.strictEqual(staleDock60.querySelectorAll(".vie-player-ctrl-btn").length, 1, "Phải dọn nút orphan chết, chỉ giữ đúng 1 nút logo trong dock!");
+  assert.strictEqual(staleDock60.querySelector(".vie-player-ctrl-btn"), inst60a.button, "Nút còn lại phải là nút thật đang hoạt động!");
+
+  // Simulate Messenger swapping <video> inside the same player container
+  video60a.isConnected = false;
+  video60a.remove();
+  const video60b = mkEl60("video", { rect: { left: 100, top: 100, width: 420, height: 240, right: 520, bottom: 340 } });
+  container60.appendChild(video60b);
+  const inst60b = ctx60.ViePlayerToolbar.mountForVideo(video60b, ctx60.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(container60.querySelectorAll(":scope > .vie-player-ctrl-dock").length, 1, "Khi thay video mới vẫn chỉ được có 1 dock!");
+  assert.strictEqual(staleDock60.querySelectorAll(".vie-player-ctrl-btn").length, 1, "Khi thay video mới không được nhân đôi logo trong dock!");
+  assert.strictEqual(staleDock60.querySelector(".vie-player-ctrl-btn"), inst60b.button, "Nút trong dock phải là nút của video60b đang hoạt động!");
+
+  console.log("   ✅ Đã kiểm tra xong chặn đọc nhầm panel 80%-130% & chống trùng logo góc dưới!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 60 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 
