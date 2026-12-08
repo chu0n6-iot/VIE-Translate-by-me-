@@ -118,6 +118,30 @@
     { label: "Đỉnh", value: "76" }
   ];
 
+  const hadRuntimeId = Boolean(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id);
+  const docElForGen = typeof document !== "undefined" ? document.documentElement : null;
+  let myToolbarGen = "";
+  if (docElForGen && typeof docElForGen.getAttribute === "function" && typeof docElForGen.setAttribute === "function") {
+    const nextGen = (Number(docElForGen.getAttribute("data-vie-toolbar-gen")) || 0) + 1;
+    myToolbarGen = String(nextGen);
+    docElForGen.setAttribute("data-vie-toolbar-gen", myToolbarGen);
+  }
+
+  function isToolbarContextAlive() {
+    if (hadRuntimeId) {
+      try {
+        if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.id) return false;
+      } catch {
+        return false;
+      }
+    }
+    if (myToolbarGen && typeof document !== "undefined" && typeof document.documentElement?.getAttribute === "function") {
+      const cur = document.documentElement.getAttribute("data-vie-toolbar-gen");
+      if (cur && cur !== myToolbarGen) return false;
+    }
+    return true;
+  }
+
   const mountedVideos = new WeakMap();
   const activeVideoSet = new Set();
   let currentSettings = root.VieStorage ? { ...root.VieStorage.DEFAULT_SETTINGS } : {};
@@ -302,14 +326,17 @@
     if (globalListenersBound || typeof document === "undefined") return;
     globalListenersBound = true;
     document.addEventListener("pointerdown", (e) => {
+      if (!isToolbarContextAlive()) return;
       const target = e.target;
       if (target?.closest?.(".vie-player-panel, .vie-player-ctrl-btn, .vie-player-ctrl-dock")) return;
       closeAllPanels();
     }, true);
     document.addEventListener("keydown", (e) => {
+      if (!isToolbarContextAlive()) return;
       if (e.key === "Escape") closeAllPanels();
     }, true);
     const repositionOpenPanels = () => {
+      if (!isToolbarContextAlive()) return;
       for (const video of Array.from(activeVideoSet)) {
         const inst = mountedVideos.get(video);
         if (inst?.open) positionPanel(inst);
@@ -720,8 +747,39 @@
     }
   }
 
+  function dedupeToolbarButtons(keepBtn, target, container) {
+    if (target?.mode === "native" && target.bar) {
+      target.bar.querySelectorAll?.(".vie-player-ctrl-btn")?.forEach((el) => {
+        if (el !== keepBtn) el.remove?.();
+      });
+      if (target.platform === "youtube") {
+        const ytRoot =
+          target.bar.closest?.(".html5-video-player") ||
+          container?.closest?.(".html5-video-player") ||
+          (container?.classList?.contains?.("html5-video-player") ? container : null);
+        ytRoot?.querySelectorAll?.(".vie-player-ctrl-btn")?.forEach((el) => {
+          if (el !== keepBtn) el.remove?.();
+        });
+      }
+      container?.querySelectorAll?.(":scope > .vie-player-ctrl-dock")?.forEach((el) => el.remove?.());
+      return;
+    }
+
+    const docks = container?.querySelectorAll
+      ? Array.from(container.querySelectorAll(":scope > .vie-player-ctrl-dock"))
+      : [];
+    const primaryDock = docks[0] || null;
+    for (let i = 1; i < docks.length; i++) {
+      docks[i].remove?.();
+    }
+    primaryDock?.querySelectorAll?.(".vie-player-ctrl-btn")?.forEach((el) => {
+      if (el !== keepBtn) el.remove?.();
+    });
+  }
+
   function insertButtonIntoTarget(btn, target, container) {
     if (target.mode === "native" && target.bar) {
+      dedupeToolbarButtons(btn, target, container);
       btn.className = ["vie-player-ctrl-btn", ...(target.config?.extraClasses || [])].join(" ");
       const insertBeforeEl = target.config?.insertBeforeSelector
         ? target.bar.querySelector(target.config.insertBeforeSelector)
@@ -733,36 +791,29 @@
       } else {
         target.bar.appendChild(btn);
       }
-      // Remove any stale floating dock inside this container when native control bar appears
-      container?.querySelector?.(":scope > .vie-player-ctrl-dock")?.remove();
+      dedupeToolbarButtons(btn, target, container);
       return { mode: "native", platform: target.platform, dock: null };
     }
 
     // Fallback: sleek bottom-right floating launcher dock for generic HTML5 / Facebook / TikTok players
     btn.className = "vie-player-ctrl-btn vie-ctrl-floating";
-    const existingDocks = container?.querySelectorAll
-      ? Array.from(container.querySelectorAll(":scope > .vie-player-ctrl-dock"))
-      : [];
-    let dock = existingDocks[0] || null;
-    for (let i = 1; i < existingDocks.length; i++) {
-      existingDocks[i].remove?.();
-    }
+    dedupeToolbarButtons(btn, target, container);
+    let dock = container?.querySelector?.(":scope > .vie-player-ctrl-dock") || null;
     if (!dock) {
       dock = document.createElement("div");
       dock.className = "vie-player-ctrl-dock";
       stopPlayerPropagation(dock);
       container.appendChild(dock);
     }
-    dock.querySelectorAll?.(".vie-player-ctrl-btn")?.forEach((el) => {
-      if (el !== btn) el.remove?.();
-    });
     if (btn.parentElement !== dock) {
       dock.appendChild(btn);
     }
+    dedupeToolbarButtons(btn, target, container);
     return { mode: "floating", platform: "generic", dock };
   }
 
   function syncVideoUI(video, settingsOverride = null) {
+    if (!isToolbarContextAlive()) return;
     if (settingsOverride) currentSettings = { ...currentSettings, ...settingsOverride };
     if (!video) return;
     const inst = mountedVideos.get(video);
@@ -786,6 +837,7 @@
   }
 
   function mountForVideo(video, settingsOverride = null) {
+    if (!isToolbarContextAlive()) return null;
     if (!video || typeof document === "undefined") return null;
     if (settingsOverride) currentSettings = { ...currentSettings, ...settingsOverride };
     if (isVideoTooSmall(video)) return null;
@@ -809,10 +861,14 @@
       } catch {}
     }
 
-    // Clean up stale/disconnected toolbar instances or older video instances sharing the same container
+    const target = findPlayerControlTarget(video, container);
+
+    // Clean up stale/disconnected toolbar instances or older video instances sharing the same container or native control bar
     for (const oldVideo of Array.from(activeVideoSet)) {
       const oldInst = mountedVideos.get(oldVideo);
-      if (!oldInst || !oldVideo.isConnected || (oldInst.container === container && oldVideo !== video)) {
+      const sharesContainer = oldInst && oldInst.container === container && oldVideo !== video;
+      const sharesBar = Boolean(oldInst && target.bar && oldInst.bar === target.bar && oldVideo !== video);
+      if (!oldInst || !oldVideo.isConnected || sharesContainer || sharesBar) {
         try { oldInst?.button?.remove?.(); } catch {}
         try { oldInst?.panel?.remove?.(); } catch {}
         if (oldVideo !== video) {
@@ -822,7 +878,6 @@
       }
     }
 
-    const target = findPlayerControlTarget(video, container);
     let inst = mountedVideos.get(video);
 
     if (inst && inst.button) {
@@ -834,6 +889,7 @@
 
       if (needReattach) {
         inst.container = container;
+        inst.bar = target.bar || null;
         const mounted = insertButtonIntoTarget(inst.button, target, container);
         inst.mountMode = mounted.mode;
         inst.platform = mounted.platform;
@@ -841,6 +897,8 @@
         if (inst.panel && inst.panel.parentElement !== container) {
           container.appendChild(inst.panel);
         }
+      } else {
+        dedupeToolbarButtons(inst.button, target, container);
       }
       container.classList.add("vie-toolbar-mounted");
       syncVideoUI(video);
@@ -848,10 +906,7 @@
     }
 
     // Deduplicate any orphaned toolbar buttons inside the same target bar / floating dock / container
-    if (target.bar) {
-      target.bar.querySelectorAll?.(".vie-player-ctrl-btn").forEach((el) => el.remove?.());
-    }
-    container.querySelectorAll?.(":scope > .vie-player-ctrl-dock .vie-player-ctrl-btn").forEach((el) => el.remove?.());
+    dedupeToolbarButtons(null, target, container);
     container.querySelectorAll?.(":scope > .vie-player-panel").forEach((el) => el.remove?.());
 
     const btn = document.createElement("button");
@@ -875,6 +930,7 @@
     inst = {
       video,
       container,
+      bar: target.bar || null,
       button: btn,
       panel,
       dock: mounted.dock,
@@ -903,6 +959,7 @@
   }
 
   function syncAll(settingsOverride = null) {
+    if (!isToolbarContextAlive()) return;
     if (settingsOverride) currentSettings = { ...currentSettings, ...settingsOverride };
     if (typeof document !== "undefined") {
       document.querySelectorAll("video").forEach((v) => {

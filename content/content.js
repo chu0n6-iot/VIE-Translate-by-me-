@@ -7,7 +7,30 @@
   "use strict";
 
   const myGen = (root.__vieGen = (Number(root.__vieGen) || 0) + 1);
-  const isCurrentGen = () => root.__vieGen === myGen;
+  const hadRuntimeId = Boolean(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id);
+  let myDomGen = "";
+  if (typeof document !== "undefined" && typeof document.documentElement?.getAttribute === "function" && typeof document.documentElement?.setAttribute === "function") {
+    const nextDomGen = (Number(document.documentElement.getAttribute("data-vie-gen")) || 0) + 1;
+    myDomGen = String(nextDomGen);
+    document.documentElement.setAttribute("data-vie-gen", myDomGen);
+  }
+  const hasNewerDomGen = () => {
+    if (!myDomGen || typeof document === "undefined" || typeof document.documentElement?.getAttribute !== "function") return false;
+    const cur = document.documentElement.getAttribute("data-vie-gen");
+    return Boolean(cur && cur !== myDomGen);
+  };
+  const isCurrentGen = () => {
+    if (root.__vieGen !== myGen) return false;
+    if (hasNewerDomGen()) return false;
+    if (hadRuntimeId) {
+      try {
+        if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.id) return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  };
 
   let settings = root.VieStorage ? { ...root.VieStorage.DEFAULT_SETTINGS } : {};
   const localCache = new Map();
@@ -227,6 +250,14 @@
         const viEl = ov?.querySelector(".vie-vi");
         if (viEl && viEl.classList.contains("vie-preview")) {
           const entry = updated.get(st.lastText);
+          if (st.aiRefineTimer) {
+            clearTimeout(st.aiRefineTimer);
+            st.aiRefineTimer = null;
+          }
+          st.aiRefinePendingSince = 0;
+          const seq = ++st.reqSeq;
+          st.lastRenderedSeq = seq;
+          st.lastFinalRenderedSeq = seq;
           renderSubtitles(v, st.lastText, entry.vi, entry.sub2, false, false);
         }
       });
@@ -321,7 +352,7 @@
   // Nếu video đã chạy một lúc mà vẫn chưa có phụ đề, gợi ý người dùng tải lại trang
   function startNoSubWatchdog() {
     const wdTimer = setInterval(() => {
-      if (!isCurrentGen()) {
+      if (root.__vieGen !== myGen || hasNewerDomGen()) {
         clearInterval(wdTimer);
         return;
       }
@@ -335,7 +366,7 @@
       if (stale) {
         // Đợi 2.5s phòng trường hợp Service Worker đang tự tiêm nóng (hot-reinject) bản mới
         setTimeout(() => {
-          if (!isCurrentGen() || reloadHintVid === key) return;
+          if (root.__vieGen !== myGen || hasNewerDomGen() || reloadHintVid === key) return;
           reloadHintVid = key;
           showReloadHint(video, "Tiện ích vừa được cập nhật. Tải lại trang để phụ đề chạy lại.");
         }, 2500);
@@ -449,16 +480,31 @@
     const cleanText = root.VieCaptions.normalizeSubtitleText(rawText, settings.multiSpeakerSplit !== false);
 
     if (!cleanText) {
-      if (state.throttleTimer) clearTimeout(state.throttleTimer);
+      if (state.throttleTimer) {
+        clearTimeout(state.throttleTimer);
+        state.throttleTimer = null;
+      }
+      if (state.aiRefineTimer) {
+        clearTimeout(state.aiRefineTimer);
+        state.aiRefineTimer = null;
+      }
+      state.aiRefinePendingSince = 0;
       if (state.hideTimer) clearTimeout(state.hideTimer);
       state.hideTimer = setTimeout(() => {
+        state.hideTimer = null;
         state.lastText = "";
+        state.reqSeq = (state.reqSeq || 0) + 1;
+        state.lastRenderedSeq = state.reqSeq;
+        state.lastFinalRenderedSeq = state.reqSeq;
         root.VieDOM?.hideOverlay(video);
       }, 700);
       return;
     }
 
-    if (state.hideTimer) clearTimeout(state.hideTimer);
+    if (state.hideTimer) {
+      clearTimeout(state.hideTimer);
+      state.hideTimer = null;
+    }
     if (cleanText === state.lastText) return;
     state.lastText = cleanText;
 
@@ -473,6 +519,18 @@
         settings.secondaryLang !== settings.targetLang
       );
       if (!needsSub2 || cached.sub2) {
+        if (state.throttleTimer) {
+          clearTimeout(state.throttleTimer);
+          state.throttleTimer = null;
+        }
+        if (state.aiRefineTimer) {
+          clearTimeout(state.aiRefineTimer);
+          state.aiRefineTimer = null;
+        }
+        state.aiRefinePendingSince = 0;
+        const seq = ++state.reqSeq;
+        state.lastRenderedSeq = seq;
+        state.lastFinalRenderedSeq = seq;
         renderSubtitles(video, cleanText, cached.vi, cached.sub2, false, false);
         return;
       }
@@ -500,19 +558,19 @@
         }, (previewRes) => {
           if (chrome.runtime.lastError || !previewRes?.vi) return;
           if (previewRes.isFinalAi) {
-            if (currentSeq >= (state.lastFinalRenderedSeq || 0)) {
+            setLocalCache(ck, { vi: previewRes.vi, sub2: previewRes.sub2 || "" });
+            if (currentSeq >= (state.lastRenderedSeq || 0) && currentSeq >= (state.lastFinalRenderedSeq || 0)) {
               gotFinalFromPreview = true;
-              setLocalCache(ck, { vi: previewRes.vi, sub2: previewRes.sub2 || "" });
               if (state.aiRefineTimer) {
                 clearTimeout(state.aiRefineTimer);
                 state.aiRefineTimer = null;
               }
               state.aiRefinePendingSince = 0;
-              state.lastRenderedSeq = Math.max(state.lastRenderedSeq || 0, currentSeq);
+              state.lastRenderedSeq = currentSeq;
               state.lastFinalRenderedSeq = currentSeq;
               renderSubtitles(video, cleanText, previewRes.vi, previewRes.sub2 || "", false, false);
             }
-          } else if (currentSeq > (state.lastRenderedSeq || 0) && currentSeq >= (state.lastFinalRenderedSeq || 0)) {
+          } else if (currentSeq > (state.lastRenderedSeq || 0) && currentSeq > (state.lastFinalRenderedSeq || 0)) {
             state.lastRenderedSeq = currentSeq;
             renderSubtitles(video, cleanText, previewRes.vi, previewRes.sub2 || "", true, false);
           }
@@ -534,11 +592,15 @@
           if (!chrome.runtime.lastError && res?.quotaExhausted) showQuotaToast(video);
           if (!chrome.runtime.lastError && res?.vi) {
             setLocalCache(ck, { vi: res.vi, sub2: res.sub2 || "" });
-            if (currentSeq < (state.lastFinalRenderedSeq || 0)) return;
-            state.lastRenderedSeq = Math.max(state.lastRenderedSeq || 0, currentSeq);
+            if (currentSeq < (state.lastRenderedSeq || 0) || currentSeq < (state.lastFinalRenderedSeq || 0)) return;
+            state.lastRenderedSeq = currentSeq;
             state.lastFinalRenderedSeq = currentSeq;
             renderSubtitles(video, cleanText, res.vi, res.sub2 || "", false, false);
-          } else if (currentSeq >= (state.lastRenderedSeq || 0) && currentSeq >= (state.lastFinalRenderedSeq || 0)) {
+          } else if (
+            currentSeq === state.reqSeq &&
+            currentSeq >= (state.lastRenderedSeq || 0) &&
+            currentSeq >= (state.lastFinalRenderedSeq || 0)
+          ) {
             // Zero-Blank Guarantee: never leave the screen empty while native captions are hidden
             state.lastRenderedSeq = currentSeq;
             renderSubtitles(video, cleanText, cleanText, "", true, false);
@@ -565,8 +627,16 @@
     };
 
     if (immediate || elapsed >= THROTTLE_MS) {
+      if (state.throttleTimer) {
+        clearTimeout(state.throttleTimer);
+        state.throttleTimer = null;
+      }
       doTranslate();
-    } else if (!state.throttleTimer) {
+    } else {
+      if (state.throttleTimer) {
+        clearTimeout(state.throttleTimer);
+        state.throttleTimer = null;
+      }
       state.throttleTimer = setTimeout(() => {
         state.throttleTimer = null;
         doTranslate();
@@ -575,6 +645,7 @@
   }
 
   function watchVideosLight() {
+    if (!isCurrentGen()) return;
     let foundNew = false;
     document.querySelectorAll("video").forEach((video) => {
       if (!knownVideos.has(video)) {
@@ -590,6 +661,7 @@
   }
 
   function scanAndWatchVideos() {
+    if (!isCurrentGen()) return;
     root.VieDOM?.applySettingsToDOM(settings);
     document.querySelectorAll("video").forEach((video) => {
       knownVideos.add(video);
@@ -708,6 +780,7 @@
     window.addEventListener(
       "play",
       (e) => {
+        if (!isCurrentGen()) return;
         if (e.target && e.target.tagName === "VIDEO") {
           knownVideos.add(e.target);
           root.VieCaptions?.watchVideo(e.target, onCaptionReceived);
@@ -720,6 +793,7 @@
     window.addEventListener(
       "playing",
       (e) => {
+        if (!isCurrentGen()) return;
         if (e.target && e.target.tagName === "VIDEO") {
           knownVideos.add(e.target);
           root.VieCaptions?.watchVideo(e.target, onCaptionReceived);
@@ -731,13 +805,17 @@
 
     // Xử lý tua video (seek) trên mọi trang web: xóa ngay cache text cũ để phụ đề hiển thị tức thì không bị mất
     const handleGlobalSeek = (e) => {
+      if (!isCurrentGen()) return;
       if (e.target && e.target.tagName === "VIDEO") {
         const v = e.target;
         const state = root.VieCaptions?.getVideoState?.(v);
         if (state) {
           state.lastCueText = "";
           state.lastText = "";
-          state.lastRenderedSeq = 0;
+          state.reqSeq = (state.reqSeq || 0) + 1;
+          state.lastRenderedSeq = state.reqSeq;
+          state.lastFinalRenderedSeq = state.reqSeq;
+          state.aiRefinePendingSince = 0;
           if (state.hideTimer) {
             clearTimeout(state.hideTimer);
             state.hideTimer = null;
@@ -746,9 +824,14 @@
             clearTimeout(state.throttleTimer);
             state.throttleTimer = null;
           }
+          if (state.aiRefineTimer) {
+            clearTimeout(state.aiRefineTimer);
+            state.aiRefineTimer = null;
+          }
         }
         if (!root.VieCaptions?.renderYouTubeByTime?.(v) && !root.VieCaptions?.renderVideoSyncedCuesByTime?.(v)) {
           setTimeout(() => {
+            if (!isCurrentGen()) return;
             if (!root.VieCaptions?.renderYouTubeByTime?.(v) && !root.VieCaptions?.renderVideoSyncedCuesByTime?.(v)) {
               root.VieCaptions?.resyncActiveCaptions?.(v);
             }
@@ -767,11 +850,16 @@
       return Boolean(el && el.closest(OWN_UI_SELECTOR));
     };
     const observer = new MutationObserver((mutations) => {
+      if (!isCurrentGen()) {
+        observer.disconnect();
+        return;
+      }
       const hasExternalMutation = mutations.some((m) => !isOwnUiNode(m.target));
       if (!hasExternalMutation) return;
       if (!mutationScanTimer) {
         mutationScanTimer = setTimeout(() => {
           mutationScanTimer = null;
+          if (!isCurrentGen()) return;
           watchVideosLight();
         }, 120);
       }
@@ -784,6 +872,7 @@
     let lastHandledVid = "";
     const getYtVid = (u) => root.VieCaptions?.extractYouTubeVideoId?.(u) || new URL(u).searchParams.get("v") || "";
     const onYouTubePageChange = () => {
+      if (!isCurrentGen()) return;
       if (!location.hostname.includes("youtube.com")) return;
       const curVid = getYtVid(location.href);
       if (curVid && curVid !== lastHandledVid) {
@@ -805,6 +894,7 @@
     };
 
     const onYouTubeNavStart = () => {
+      if (!isCurrentGen()) return;
       if (!location.hostname.includes("youtube.com")) return;
       const curVid = getYtVid(location.href);
       lastHandledVid = curVid;
@@ -823,7 +913,11 @@
 
     // Interval phát hiện URL đổi tức thì ngay cả khi YouTube không bắn event SPA (120ms)
     let lastCheckedUrl = "";
-    setInterval(() => {
+    const urlWatchTimer = setInterval(() => {
+      if (!isCurrentGen()) {
+        clearInterval(urlWatchTimer);
+        return;
+      }
       if (!location.hostname.includes("youtube.com")) return;
       if (location.href === lastCheckedUrl) return;
       lastCheckedUrl = location.href;
@@ -834,7 +928,13 @@
     }, 120);
 
     // Interval to ensure dynamic SPA video players (YouTube SPA nav, etc.) are always watched
-    setInterval(watchVideosLight, 1200);
+    const rescanTimer = setInterval(() => {
+      if (!isCurrentGen()) {
+        clearInterval(rescanTimer);
+        return;
+      }
+      watchVideosLight();
+    }, 1200);
     startNoSubWatchdog();
     initHotkeys();
     if (typeof chrome !== "undefined" && chrome.runtime?.id) {

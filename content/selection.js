@@ -27,10 +27,23 @@
       }
     });
 
+    const OWN_SEL_IGNORE =
+      "#vie-selection-bubble, .vie-overlay, .vie-toad-audio-btn, #vie-mobile-dock, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel";
+    const PLAYER_CHROME_IGNORE_SELECTOR =
+      ".ytp-chrome-bottom, .ytp-chrome-top, .ytp-progress-bar-container, .ytp-progress-bar, .ytp-time-display, .ytp-time-wrapper, .ytp-tooltip, .ytp-chapter-container, .ytp-chapter-hover-container, .ytp-scrubber-container, .ytp-settings-menu, .ytp-popup, .vjs-control-bar, .plyr__controls, .jw-controlbar, .shaka-bottom-controls, .bpx-player-control-wrap, .art-bottom, .dplayer-controller, [role='slider'], [role='progressbar'], video";
+
     let selTimer = null;
     const scheduleSelectionEvaluate = (targetEl, delayMs = 30) => {
       if (!isEnabled) return;
-      if (targetEl?.closest?.("#vie-selection-bubble, .vie-overlay, .vie-toad-audio-btn, #vie-mobile-dock, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel")) {
+      if (targetEl?.closest?.(OWN_SEL_IGNORE)) {
+        return;
+      }
+      if (targetEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR)) {
+        if (selTimer) {
+          clearTimeout(selTimer);
+          selTimer = null;
+        }
+        root.VieDOM?.hideSelectionBubble();
         return;
       }
       if (selTimer) clearTimeout(selTimer);
@@ -41,6 +54,19 @@
           return;
         }
         const sel = window.getSelection();
+        const anchorNode = sel?.anchorNode;
+        const focusNode = sel?.focusNode;
+        const anchorEl = anchorNode?.nodeType === 1 ? anchorNode : anchorNode?.parentElement;
+        const focusEl = focusNode?.nodeType === 1 ? focusNode : focusNode?.parentElement;
+        if (
+          anchorEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR) ||
+          focusEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR) ||
+          anchorEl?.closest?.(OWN_SEL_IGNORE) ||
+          focusEl?.closest?.(OWN_SEL_IGNORE)
+        ) {
+          root.VieDOM?.hideSelectionBubble();
+          return;
+        }
         const text = sel ? sel.toString().trim() : "";
 
         if (!text || text.length < 2 || text.length > 2500) {
@@ -48,8 +74,8 @@
           return;
         }
 
-        // Avoid triggering on purely digits or symbols
-        if (/^[\d\s.,!?;:()\-+/*=]+$/.test(text)) {
+        // Avoid triggering on purely digits, timestamps, or symbols
+        if (/^[\d\s.,!?;:()\-+/*=•·|–—]+$/.test(text)) {
           root.VieDOM?.hideSelectionBubble();
           return;
         }

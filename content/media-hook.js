@@ -5,6 +5,11 @@
 
 (function () {
   "use strict";
+  try {
+    if (/(?:^|\.)youtube\.com$|(?:^|\.)youtu\.be$/i.test(String(location.hostname || ""))) {
+      return;
+    }
+  } catch {}
   if (window.__vieMediaHookInstalled) return;
   window.__vieMediaHookInstalled = true;
 

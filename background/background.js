@@ -2561,9 +2561,15 @@ async function hotReinjectOpenTabs(noticeMeta = null) {
           func: (bannerText, shouldShowToast) => {
             try {
               window.__vieGen = (window.__vieGen || 0) + 1;
+              if (document.documentElement?.getAttribute && document.documentElement?.setAttribute) {
+                ["data-vie-gen", "data-vie-toolbar-gen", "data-vie-captions-gen"].forEach((attr) => {
+                  const next = (Number(document.documentElement.getAttribute(attr)) || 0) + 1;
+                  document.documentElement.setAttribute(attr, String(next));
+                });
+              }
               document
                 .querySelectorAll(
-                  ".vie-overlay, .vie-player-panel, .vie-ctrl-yt, .vie-ctrl-native, .vie-ctrl-dock, .vie-player-ctrl-dock, .vie-toad-audio-btn, .vie-quick-sub-toggle, #vie-mobile-dock, #vie-selection-bubble, .vie-reload-hint, .vie-update-toast"
+                  ".vie-overlay, .vie-player-panel, .vie-player-ctrl-btn, .vie-ctrl-yt, .vie-ctrl-native, .vie-ctrl-dock, .vie-player-ctrl-dock, .vie-toad-audio-btn, .vie-quick-sub-toggle, #vie-mobile-dock, #vie-selection-bubble, .vie-reload-hint, .vie-update-toast"
                 )
                 .forEach((el) => el.remove());
               document.querySelectorAll(".vie-player-active, .vie-compact-video").forEach((el) => {
@@ -2595,11 +2601,20 @@ async function hotReinjectOpenTabs(noticeMeta = null) {
           args: [toastMsg, showBanner]
         });
         try {
-          await chrome.scripting.executeScript({
-            target: { tabId: tab.id, allFrames: true },
-            world: "MAIN",
-            files: ["content/media-hook.js"]
-          });
+          const isYtTab = /(?:^|\.)youtube\.com$|(?:^|\.)youtu\.be$/i.test((() => { try { return new URL(tab.url).hostname; } catch { return ""; } })());
+          if (isYtTab) {
+            await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              world: "MAIN",
+              files: ["content/youtube-hook.js"]
+            });
+          } else {
+            await chrome.scripting.executeScript({
+              target: { tabId: tab.id, allFrames: true },
+              world: "MAIN",
+              files: ["content/media-hook.js"]
+            });
+          }
         } catch {}
         await chrome.scripting.insertCSS({
           target: { tabId: tab.id, allFrames: true },

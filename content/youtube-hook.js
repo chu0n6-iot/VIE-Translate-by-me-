@@ -90,12 +90,29 @@
     return events;
   }
 
+  const MAX_CACHED_VIDS = 8;
+  const cachedTimedtextByVid = new Map();
+
+  function cacheTimedtextEntry(vid, isAsr, events) {
+    if (!vid || !Array.isArray(events) || !events.length) return;
+    if (cachedTimedtextByVid.has(vid)) {
+      cachedTimedtextByVid.delete(vid);
+    }
+    while (cachedTimedtextByVid.size >= MAX_CACHED_VIDS) {
+      const oldest = cachedTimedtextByVid.keys().next().value;
+      if (!oldest) break;
+      cachedTimedtextByVid.delete(oldest);
+    }
+    cachedTimedtextByVid.set(vid, { vid, isAsr: Boolean(isAsr), events, at: Date.now() });
+  }
+
   function handleTimedtextResponse(urlStr, rawText) {
     try {
       const events = parseTimedtextPayload(rawText);
       if (!events.length) return;
       const vid = extractVideoIdFromUrl(urlStr);
       const isAsr = /[?&]kind=asr\b/i.test(urlStr);
+      cacheTimedtextEntry(vid, isAsr, events);
       window.postMessage(
         {
           type: "VIE_YT_TIMEDTEXT",
@@ -114,7 +131,7 @@
     window.fetch = function (...args) {
       const p = origFetch.apply(this, args);
       try {
-        const reqUrl = typeof args[0] === "string" ? args[0] : args[0]?.url || "";
+        const reqUrl = typeof args[0] === "string" ? args[0] : (args[0]?.url || args[0]?.href || "");
         if (reqUrl && reqUrl.includes("/api/timedtext")) {
           p.then((res) => {
             if (res && res.ok && typeof res.clone === "function") {
@@ -134,7 +151,7 @@
 
     XMLHttpRequest.prototype.open = function (method, url, ...rest) {
       try {
-        this._vieUrl = typeof url === "string" ? url : String(url || "");
+        this._vieUrl = typeof url === "string" ? url : (url?.href || String(url || ""));
       } catch {}
       return origOpen.apply(this, [method, url, ...rest]);
     };
@@ -145,8 +162,26 @@
           this._vieListening = true;
           this.addEventListener("load", () => {
             try {
-              if (this.status >= 200 && this.status < 300 && typeof this.responseText === "string") {
-                handleTimedtextResponse(this._vieUrl, this.responseText);
+              if (this.status < 200 || this.status >= 300) return;
+              const rt = this.responseType || "";
+              if (rt === "" || rt === "text") {
+                if (typeof this.responseText === "string") {
+                  handleTimedtextResponse(this._vieUrl, this.responseText);
+                }
+              } else if (rt === "arraybuffer") {
+                if (this.response instanceof ArrayBuffer && typeof TextDecoder === "function") {
+                  const decoded = new TextDecoder("utf-8").decode(this.response);
+                  handleTimedtextResponse(this._vieUrl, decoded);
+                }
+              } else if (rt === "json") {
+                if (this.response && typeof this.response === "object") {
+                  handleTimedtextResponse(this._vieUrl, JSON.stringify(this.response));
+                }
+              } else if (rt === "blob") {
+                if (this.response && typeof this.response.text === "function") {
+                  const urlRef = this._vieUrl;
+                  this.response.text().then((txt) => handleTimedtextResponse(urlRef, txt)).catch(() => {});
+                }
               }
             } catch {}
           });
@@ -156,9 +191,31 @@
     };
   }
 
-  // Metadata bridge for ISOLATED world content scripts
+  // Metadata & timedtext replay bridge for ISOLATED world content scripts
   window.addEventListener("message", (e) => {
-    if (e.source !== window || !e.data || e.data.type !== "VIE_YT_REQUEST_META") return;
+    if (!e.data || (e.source && e.source !== window)) return;
+    if (e.data.type === "VIE_YT_REQUEST_TIMEDTEXT") {
+      try {
+        const targetVid = String(e.data.vid || extractVideoIdFromUrl(location.href) || "");
+        let rec = targetVid ? cachedTimedtextByVid.get(targetVid) : null;
+        if (!rec && !targetVid && cachedTimedtextByVid.size === 1) {
+          rec = cachedTimedtextByVid.values().next().value;
+        }
+        if (rec && Array.isArray(rec.events) && rec.events.length) {
+          window.postMessage(
+            {
+              type: "VIE_YT_TIMEDTEXT",
+              vid: rec.vid,
+              isAsr: rec.isAsr,
+              events: rec.events
+            },
+            "*"
+          );
+        }
+      } catch {}
+      return;
+    }
+    if (e.data.type !== "VIE_YT_REQUEST_META") return;
     try {
       const mp = document.getElementById("movie_player");
       const pr = (mp && typeof mp.getPlayerResponse === "function" ? mp.getPlayerResponse() : null) || window.ytInitialPlayerResponse || null;

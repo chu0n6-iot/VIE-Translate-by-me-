@@ -169,6 +169,9 @@
       if (parts.length >= 2) {
         return parts.map((p) => `- ${p}`).join("\n");
       }
+      if (parts.length === 1 && /^>>+/.test(text)) {
+        return parts[0];
+      }
     }
 
     // 2. Already has linebreaks:

@@ -5560,7 +5560,849 @@ await (async function test60_noSelfCapturedPanelCaptionsAndNoDuplicateDockButton
   console.log("   ✅ Đã kiểm tra xong chặn đọc nhầm panel 80%-130% & chống trùng logo góc dưới!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 60 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// ==========================================
+// TEST 61: YouTube Timedtext Replay, XHR ArrayBuffer, MediaHook Isolation, Fragment Merge & Clean >> Chevrons
+// ==========================================
+await (async function test61_youtubePrefetchReplayFragmentMergeAndCleanChevrons() {
+  console.log("6️⃣1️⃣ Kiểm tra khôi phục dịch trước YouTube (replay timedtext, XHR arraybuffer, gộp câu hearing & bỏ >> thừa)...");
+
+  // 61A: content/media-hook.js must exit immediately on youtube.com without wrapping fetch or addSourceBuffer
+  const origFetch61 = async () => ({ ok: true });
+  const origAddSb61 = function () {};
+  function MockMediaSource61() {}
+  MockMediaSource61.prototype.addSourceBuffer = origAddSb61;
+  const ctxYtMedia61 = createSandbox({
+    location: { hostname: "www.youtube.com", href: "https://www.youtube.com/watch?v=vid61" },
+    fetch: origFetch61,
+    MediaSource: MockMediaSource61,
+    addEventListener: () => {}
+  });
+  loadModule(ctxYtMedia61, "content/media-hook.js");
+  assert.strictEqual(ctxYtMedia61.fetch, origFetch61, "media-hook.js KHÔNG được wrap window.fetch trên youtube.com!");
+  assert.strictEqual(ctxYtMedia61.MediaSource.prototype.addSourceBuffer, origAddSb61, "media-hook.js KHÔNG được wrap MediaSource trên youtube.com!");
+  assert.ok(!ctxYtMedia61.__vieMediaHookInstalled, "media-hook.js phải return sớm trên youtube.com!");
+
+  // 61B: youtube-hook.js captures /api/timedtext from XHR arraybuffer & fetch(new URL(...)), caches & replays on VIE_YT_REQUEST_TIMEDTEXT
+  const ytHookListeners61 = [];
+  const ytHookPosts61 = [];
+  function MockXHR61() {
+    this.listeners = {};
+    this.responseType = "";
+    this.status = 200;
+    this.response = null;
+    this.responseText = "";
+  }
+  MockXHR61.prototype.open = function (_m, u) { this._url = u; };
+  MockXHR61.prototype.addEventListener = function (ev, fn) {
+    this.listeners[ev] = this.listeners[ev] || [];
+    this.listeners[ev].push(fn);
+  };
+  MockXHR61.prototype.send = function () {
+    const jsonPayload = JSON.stringify({
+      events: [
+        { tStartMs: 1000, dDurationMs: 1800, segs: [{ utf8: ">> I don't know" }] },
+        { tStartMs: 2800, dDurationMs: 2200, segs: [{ utf8: "if anyone vetted her." }] }
+      ]
+    });
+    const encoded = new TextEncoder().encode(jsonPayload);
+    this.responseType = "arraybuffer";
+    this.response = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
+    Object.defineProperty(this, "responseText", {
+      get() { throw new Error("InvalidStateError: responseText unreadable on arraybuffer"); }
+    });
+    (this.listeners.load || []).forEach((fn) => fn.call(this));
+  };
+
+  const ctxYtHook61 = createSandbox({
+    TextDecoder,
+    location: { hostname: "www.youtube.com", origin: "https://www.youtube.com", href: "https://www.youtube.com/watch?v=vid61xhr" },
+    XMLHttpRequest: MockXHR61,
+    document: { getElementById: () => null },
+    fetch: async () => ({
+      ok: true,
+      clone: () => ({
+        text: async () =>
+          JSON.stringify({
+            events: [
+              { tStartMs: 5000, dDurationMs: 1600, segs: [{ utf8: "Mr. Chairman," }] },
+              { tStartMs: 6600, dDurationMs: 1800, segs: [{ utf8: "we need answers now." }] }
+            ]
+          })
+      })
+    }),
+    addEventListener: (ev, fn) => {
+      if (ev === "message") ytHookListeners61.push(fn);
+    },
+    postMessage: (msg) => ytHookPosts61.push(msg)
+  });
+  loadModule(ctxYtHook61, "content/youtube-hook.js");
+
+  // Trigger XHR arraybuffer capture
+  const xhr61 = new ctxYtHook61.XMLHttpRequest();
+  xhr61.open("GET", "https://www.youtube.com/api/timedtext?v=vid61xhr&pot=abc&fmt=json3");
+  xhr61.send();
+  assert.strictEqual(ytHookPosts61.length, 1, "youtube-hook.js phải bắt được /api/timedtext từ XHR responseType='arraybuffer'!");
+  assert.strictEqual(ytHookPosts61[0].type, "VIE_YT_TIMEDTEXT");
+  assert.strictEqual(ytHookPosts61[0].vid, "vid61xhr");
+  assert.strictEqual(ytHookPosts61[0].events.length, 2);
+
+  // Trigger fetch(new URL(...)) capture
+  await ctxYtHook61.fetch(new URL("https://www.youtube.com/api/timedtext?v=vid61fetch&pot=xyz&fmt=json3"));
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(ytHookPosts61.length, 2, "youtube-hook.js phải bắt được /api/timedtext từ fetch(new URL(...))!");
+  assert.strictEqual(ytHookPosts61[1].vid, "vid61fetch");
+
+  // Replay cached timedtext on VIE_YT_REQUEST_TIMEDTEXT (e.g. after late captions.js init or hot-reload)
+  ytHookPosts61.length = 0;
+  const vmWin61 = vm.runInContext("window", ctxYtHook61);
+  ytHookListeners61.forEach((fn) => fn({ source: vmWin61, data: { type: "VIE_YT_REQUEST_TIMEDTEXT", vid: "vid61xhr" } }));
+  assert.strictEqual(ytHookPosts61.length, 1, "youtube-hook.js phải replay lại timedtext đã cache khi nhận VIE_YT_REQUEST_TIMEDTEXT!");
+  assert.strictEqual(ytHookPosts61[0].vid, "vid61xhr");
+  assert.strictEqual(ytHookPosts61[0].events.length, 2);
+
+  // 61C & 61D: VieStorage.formatMultiSpeakerDialogue strips standalone leading >>, preserves 2-speaker >>, and VieCaptions merges fragmented non-ASR hearing captions + prefetches
+  const batchCalls61 = [];
+  const fakeVideo61 = {
+    tagName: "VIDEO",
+    currentTime: 0,
+    paused: false,
+    ended: false,
+    isConnected: true,
+    classList: { contains: () => true, add: () => {}, remove: () => {}, toggle: () => {} },
+    closest: () => null,
+    parentElement: {
+      classList: { contains: () => false, add: () => {}, remove: () => {}, toggle: () => {} },
+      style: {},
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      appendChild: () => {}
+    },
+    addEventListener: () => {}
+  };
+  const ctxCap61 = createSandbox({
+    location: { hostname: "www.youtube.com", origin: "https://www.youtube.com", href: "https://www.youtube.com/watch?v=vid61" },
+    document: {
+      title: "Senate Hearing - YouTube",
+      body: { appendChild: () => {} },
+      getElementById: () => null,
+      querySelector: (sel) => (sel === "video.html5-main-video" || sel === "video" ? fakeVideo61 : null),
+      querySelectorAll: (sel) => (sel === "video" ? [fakeVideo61] : []),
+      createElement: () => ({
+        style: {},
+        classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false },
+        addEventListener: () => {},
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        remove: () => {}
+      })
+    },
+    getComputedStyle: () => ({ position: "relative" }),
+    addEventListener: () => {},
+    postMessage: () => {},
+    chrome: {
+      runtime: {
+        lastError: null,
+        getURL: (p) => `chrome-extension://mock/${p}`,
+        sendMessage: (msg, cb) => {
+          if (msg.type === "TRANSLATE_BATCH") batchCalls61.push(msg.texts);
+          cb && cb({ results: {} });
+        }
+      },
+      storage: { local: { get: (d, cb) => cb({ ...d }), set: (_u, cb) => cb && cb() }, onChanged: { addListener: () => {} } }
+    }
+  });
+  ctxCap61.VieDOM = {
+    getContainer: () => fakeVideo61.parentElement,
+    getOrCreateOverlay: () => null,
+    hideOverlay: () => {},
+    playUiSound: () => {}
+  };
+  ctxCap61.VieContent = {
+    onCaptionReceived: () => {},
+    ingestBatchTranslations: () => {}
+  };
+  loadModule(ctxCap61, "utils/storage.js");
+  loadModule(ctxCap61, "content/captions.js");
+
+  assert.strictEqual(
+    ctxCap61.VieStorage.formatMultiSpeakerDialogue(">> I don't know if anyone vetted her,"),
+    "I don't know if anyone vetted her,",
+    "formatMultiSpeakerDialogue phải bỏ >> dẫn đầu câu đơn lẻ!"
+  );
+  assert.strictEqual(
+    ctxCap61.VieStorage.formatMultiSpeakerDialogue(">> Hello! >> Hi there!"),
+    "- Hello!\n- Hi there!",
+    "formatMultiSpeakerDialogue vẫn phải tách 2 người nói khi có nhiều >>!"
+  );
+
+  const hearingEvents = [
+    { start: 1.0, end: 2.2, text: ">> I don't know" },
+    { start: 2.2, end: 3.6, text: "if anyone vetted her," },
+    { start: 3.6, end: 5.0, text: "Mr. Chairman." },
+    { start: 5.8, end: 7.0, text: "We need answers" },
+    { start: 7.0, end: 8.2, text: "right now." }
+  ];
+  assert.strictEqual(
+    ctxCap61.VieCaptions.looksLikeFragmentedEvents(hearingEvents),
+    true,
+    "looksLikeFragmentedEvents phải nhận diện đúng phụ đề non-ASR bị cắt khúc!"
+  );
+
+  const ingested61 = ctxCap61.VieCaptions.ingestYouTubeTimedtext("vid61", hearingEvents, false);
+  assert.strictEqual(ingested61, true, "ingestYouTubeTimedtext phải nạp thành công timedtext!");
+  const mergedCues61 = ctxCap61.VieCaptions.ytCueState.cues;
+  assert.ok(mergedCues61.length < hearingEvents.length, "Phải gộp các mảnh rời thành câu hoàn chỉnh ít cue hơn!");
+  assert.ok(
+    mergedCues61[0].text.includes("I don't know if anyone vetted her, Mr. Chairman."),
+    `Câu đầu sau khi gộp phải đầy đủ ý và không dính '>>' (thực tế: ${mergedCues61[0].text})`
+  );
+  assert.ok(!mergedCues61.some((c) => c.text.includes(">>")), "Không cue nào được giữ lại ký hiệu '>>' thô!");
+  assert.ok(batchCalls61.length >= 1 && batchCalls61[0].length >= 2, "Phải kích hoạt dịch trước (TRANSLATE_BATCH prefetch) ngay khi nạp timedtext!");
+
+  console.log("   ✅ Đã kiểm tra xong khôi phục dịch trước YouTube, replay timedtext, gộp câu hearing & bỏ >> thừa!\n");
+})();
+
+// ==========================================
+// TEST 62: YouTube Host-Scoping, No Timeline Translation & Monotonic Overlay Ordering
+// ==========================================
+await (async function test62_youtubeNoCrossPlatformPollutionNoTimelineTranslateAndOrderedOverlay() {
+  console.log("6️⃣2️⃣ Kiểm tra chặn rò rỉ timeline/platform observer trên YouTube & đảm bảo thứ tự overlay tịnh tiến...");
+
+  function matchSel62(el, sel) {
+    if (!el || !sel) return false;
+    return String(sel)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .some((part) => {
+        if (part.includes(" ")) {
+          const segs = part.split(/\s+/).filter(Boolean);
+          if (segs.length === 2) {
+            const p0 = segs[0], p1 = segs[1];
+            return matchSel62(el, p1) && Boolean(el.parentElement?.closest?.(p0));
+          }
+        }
+        if (part.startsWith(".")) return el.classList.contains(part.slice(1));
+        if (part.startsWith("#")) return el.id === part.slice(1);
+        const attrClassWild = part.match(/^([a-z0-9]*)?\[class\*='([^']+)'(?:\s+i)?\]$/i);
+        if (attrClassWild) {
+          const tagOk = !attrClassWild[1] || String(el.tagName || "").toLowerCase() === attrClassWild[1].toLowerCase();
+          return tagOk && String(el.className || "").toLowerCase().includes(attrClassWild[2].toLowerCase());
+        }
+        const attrExact = part.match(/^([a-z0-9]*)?\[([a-z0-9-]+)='([^']+)'\]$/i);
+        if (attrExact) {
+          const tagOk = !attrExact[1] || String(el.tagName || "").toLowerCase() === attrExact[1].toLowerCase();
+          return tagOk && String(el.getAttribute(attrExact[2]) || "") === attrExact[3];
+        }
+        return String(el.tagName || "").toLowerCase() === part.toLowerCase();
+      });
+  }
+
+  function mkEl62(tag, opts = {}) {
+    const attrMap = Object.assign({}, opts.attrs || {});
+    const classes = new Set((opts.className || "").split(/\s+/).filter(Boolean));
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      id: opts.id || "",
+      style: {},
+      children,
+      parentElement: null,
+      isConnected: true,
+      get className() {
+        return Array.from(classes).join(" ");
+      },
+      set className(v) {
+        classes.clear();
+        String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : f ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c)
+      },
+      get textContent() {
+        if (opts.textContent !== undefined) return opts.textContent;
+        return children.map((c) => c.textContent || "").join(" ").trim();
+      },
+      set textContent(v) {
+        opts.textContent = v;
+      },
+      setAttribute: (k, v) => { attrMap[k] = String(v); },
+      getAttribute: (k) => (k in attrMap ? attrMap[k] : null),
+      matches: (sel) => matchSel62(el, sel),
+      closest: (sel) => {
+        let cur = el;
+        while (cur) {
+          if (matchSel62(cur, sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      appendChild: (ch) => {
+        ch.parentElement = el;
+        if (!children.includes(ch)) children.push(ch);
+        return ch;
+      },
+      querySelectorAll: (sel) => {
+        const out = [];
+        const walk = (n) => {
+          for (const ch of n.children) {
+            if (matchSel62(ch, sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+      addEventListener: () => {},
+      getBoundingClientRect: () => ({ left: 10, top: 10, width: 800, height: 450, right: 810, bottom: 460 })
+    };
+    return el;
+  }
+
+  // --- 62A: YouTube host-scoping, nested-ancestor dedup, & player chrome/timestamp guard ---
+  const observers62 = [];
+  class MockMutationObserver62 {
+    constructor(cb) {
+      this.cb = cb;
+      this.targets = [];
+    }
+    observe(target) {
+      this.targets.push(target);
+      observers62.push(this);
+    }
+    disconnect() {}
+  }
+
+  const player62 = mkEl62("div", { className: "html5-video-player" });
+  const video62 = mkEl62("video", { className: "html5-main-video" });
+  const ytCapContainer62 = mkEl62("div", { className: "ytp-caption-window-container" });
+  const ytCapWindow62 = mkEl62("div", { className: "caption-window" });
+  const ytCapTextWrap62 = mkEl62("span", { className: "captions-text" });
+  const ytCapLine62 = mkEl62("span", { className: "caption-visual-line" });
+  const ytCapSeg62 = mkEl62("span", { className: "ytp-caption-segment", textContent: "Old live DOM caption" });
+  ytCapLine62.appendChild(ytCapSeg62);
+  ytCapTextWrap62.appendChild(ytCapLine62);
+  ytCapWindow62.appendChild(ytCapTextWrap62);
+  ytCapContainer62.appendChild(ytCapWindow62);
+
+  const ytAriaLive62 = mkEl62("div", {
+    attrs: { "aria-live": "polite" },
+    textContent: "1:36 / 17:08 Hagerty Questions Nvidia's Corporate Structure"
+  });
+  const ytChromeBottom62 = mkEl62("div", { className: "ytp-chrome-bottom" });
+  const ytTimeDisplay62 = mkEl62("div", { className: "ytp-time-display", textContent: "1:36 / 17:08" });
+  const ytStatus62 = mkEl62("div", { attrs: { role: "status" }, textContent: "Seek slider 1:36" });
+  ytChromeBottom62.appendChild(ytTimeDisplay62);
+
+  player62.appendChild(video62);
+  player62.appendChild(ytCapContainer62);
+  player62.appendChild(ytAriaLive62);
+  player62.appendChild(ytChromeBottom62);
+  player62.appendChild(ytStatus62);
+
+  const body62 = mkEl62("body");
+  body62.appendChild(player62);
+
+  const ctxCap62 = createSandbox({
+    MutationObserver: MockMutationObserver62,
+    location: { hostname: "www.youtube.com", origin: "https://www.youtube.com", href: "https://www.youtube.com/watch?v=vid62" },
+    document: {
+      title: "Nvidia Hearing - YouTube",
+      body: body62,
+      getElementById: () => null,
+      querySelector: (sel) => body62.querySelector(sel),
+      querySelectorAll: (sel) => body62.querySelectorAll(sel)
+    },
+    getComputedStyle: () => ({ position: "relative" }),
+    addEventListener: () => {},
+    postMessage: () => {},
+    chrome: {
+      runtime: { lastError: null, getURL: (p) => `chrome-extension://mock/${p}`, sendMessage: (_m, cb) => cb && cb({ results: {} }) },
+      storage: { local: { get: (d, cb) => cb({ ...d }), set: (_u, cb) => cb && cb() }, onChanged: { addListener: () => {} } }
+    }
+  });
+  ctxCap62.VieDOM = {
+    getContainer: () => player62,
+    getOrCreateOverlay: () => null,
+    hideOverlay: () => {},
+    playUiSound: () => {}
+  };
+  loadModule(ctxCap62, "utils/storage.js");
+  loadModule(ctxCap62, "content/captions.js");
+
+  assert.strictEqual(ctxCap62.VieCaptions.isIgnoredCaptionCandidate(ytTimeDisplay62), true, ".ytp-time-display phải bị bỏ qua khỏi caption observer!");
+  assert.strictEqual(ctxCap62.VieCaptions.isIgnoredCaptionCandidate(ytChromeBottom62), true, ".ytp-chrome-bottom phải bị bỏ qua khỏi caption observer!");
+  assert.strictEqual(ctxCap62.VieCaptions.isIgnoredCaptionCandidate(ytStatus62), true, "[role='status'] phải bị bỏ qua khỏi caption observer!");
+
+  assert.strictEqual(typeof ctxCap62.VieCaptions.looksLikePlayerChromeOrTimestampText, "function", "Phải export looksLikePlayerChromeOrTimestampText!");
+  assert.strictEqual(ctxCap62.VieCaptions.looksLikePlayerChromeOrTimestampText("1:36 / 17:08"), true);
+  assert.strictEqual(ctxCap62.VieCaptions.looksLikePlayerChromeOrTimestampText("1:36/17:08 Hagerty Questions Nvidia's Corporate Structure"), true);
+  assert.strictEqual(ctxCap62.VieCaptions.looksLikePlayerChromeOrTimestampText("1 Minute 36 Seconds of 17 Minutes 8 Seconds"), true);
+  assert.strictEqual(ctxCap62.VieCaptions.looksLikePlayerChromeOrTimestampText("Seek slider"), true);
+  assert.strictEqual(ctxCap62.VieCaptions.looksLikePlayerChromeOrTimestampText("Wait, 13 seconds longer."), false);
+  assert.strictEqual(ctxCap62.VieCaptions.looksLikePlayerChromeOrTimestampText("It happened at 1:36 yesterday."), false);
+
+  // Preload timedtext look-ahead cues -> DOM observers MUST NOT fire aria-live timeline OR bypass via generic/instagram
+  ctxCap62.VieCaptions.ytCueState.vid = "vid62";
+  ctxCap62.VieCaptions.ytCueState.cues = [{ start: 90, end: 100, text: "Look-ahead full sentence." }];
+
+  const emittedDom62 = [];
+  ctxCap62.VieCaptions.observePlatformCaptions(video62, (_v, txt) => {
+    if (txt) emittedDom62.push(txt);
+  });
+  observers62.forEach((o) => o.cb());
+  ctxCap62.VieCaptions.resyncActiveCaptions(video62);
+
+  assert.strictEqual(emittedDom62.length, 0, `Không được phát phụ đề từ aria-live timeline hoặc DOM khi ytCueState.cues đang hoạt động (thực tế: ${JSON.stringify(emittedDom62)})`);
+  assert.strictEqual(observers62.some((o) => o.targets.includes(ytAriaLive62)), false, "Không được gắn observer vào div[aria-live='polite'] của Facebook/Messenger trên YouTube!");
+
+  // In DOM fallback mode (empty ytCueState.cues) on a fresh player DOM, only 1 root caption observer is attached (no nested duplicates)
+  const playerFallback62 = mkEl62("div", { className: "html5-video-player" });
+  const videoFallback62 = mkEl62("video", { className: "html5-main-video" });
+  const ytCapRootFb = mkEl62("div", { className: "ytp-caption-window-container" });
+  const ytCapWinFb = mkEl62("div", { className: "caption-window" });
+  const ytCapSegFb = mkEl62("span", { className: "ytp-caption-segment", textContent: "Fallback live caption." });
+  ytCapWinFb.appendChild(ytCapSegFb);
+  ytCapRootFb.appendChild(ytCapWinFb);
+  playerFallback62.appendChild(videoFallback62);
+  playerFallback62.appendChild(ytCapRootFb);
+  playerFallback62.appendChild(mkEl62("div", { attrs: { "aria-live": "polite" }, textContent: "2:00 / 17:08 Seek slider" }));
+  body62.appendChild(playerFallback62);
+
+  ctxCap62.VieCaptions.ytCueState.cues = [];
+  observers62.length = 0;
+  const fallbackEmitted62 = [];
+  ctxCap62.VieCaptions.observePlatformCaptions(videoFallback62, (_v, txt) => {
+    if (txt) fallbackEmitted62.push(txt);
+  });
+  assert.strictEqual(observers62.length, 1, `Trên YouTube chỉ được gắn 1 observer gốc cho caption container, không gắn lồng ghép hay aria-live (thực tế: ${observers62.length})`);
+  assert.strictEqual(observers62[0].targets[0], ytCapRootFb);
+  assert.deepStrictEqual(fallbackEmitted62, ["Fallback live caption."]);
+
+  // --- 62B: Monotonic overlay ordering (cache hits & rendered previews block earlier slow AI + rolling mergeEventsIntoSentences) ---
+  const renderedLog62 = [];
+  const pendingMsgs62 = [];
+  const viEl62 = { classes: new Set(["vie-vi"]), classList: { contains: (c) => viEl62.classes.has(c), toggle: () => {} }, dataset: {} };
+  const origEl62 = { style: {}, dataset: {} };
+  const ov62 = {
+    classList: { add: () => {}, remove: () => {} },
+    querySelector: (s) => (s === ".vie-vi" ? viEl62 : s === ".vie-orig" ? origEl62 : null)
+  };
+  const mockVideo62 = { currentTime: 96, _vieOverlay: ov62 };
+
+  const ctxOrd62 = createSandbox({
+    document: { readyState: "loading", title: "Mock YT", addEventListener: () => {}, querySelector: () => null, querySelectorAll: () => [mockVideo62] },
+    chrome: {
+      storage: {
+        local: { get: (d, cb) => cb({ ...d, provider: "gemini" }), set: (_u, cb) => cb && cb() },
+        onChanged: { addListener: () => {} }
+      },
+      runtime: {
+        lastError: null,
+        sendMessage: (msg, cb) => pendingMsgs62.push({ msg, cb })
+      }
+    }
+  });
+  ctxOrd62.VieDOM = {
+    getContainer: () => null,
+    getOrCreateOverlay: () => ov62,
+    hideOverlay: () => { renderedLog62.push("[HIDDEN]"); },
+    formatSubtitleDecorations: (o, v) => ({ formattedOrig: o, formattedVi: v }),
+    renderInteractiveWords: () => {},
+    renderStableViText: (_el, txt) => { renderedLog62.push(txt); },
+    applySettingsToDOM: () => {}
+  };
+  loadModule(ctxOrd62, "utils/storage.js");
+  loadModule(ctxOrd62, "content/captions.js");
+  loadModule(ctxOrd62, "content/content.js");
+
+  // Scenario 1: Cue 1 in-flight; Cue 2 already cached renders; slow Cue 1 final arrives later -> must NOT overwrite Cue 2!
+  ctxOrd62.VieContent.ingestBatchTranslations({ "Second cached sentence.": "Bản dịch câu 2" });
+  ctxOrd62.VieContent.onCaptionReceived(mockVideo62, "First sentence.", true, "Second cached sentence.");
+  await new Promise((r) => setTimeout(r, 75));
+  ctxOrd62.VieContent.onCaptionReceived(mockVideo62, "Second cached sentence.", true, "");
+  assert.strictEqual(renderedLog62[renderedLog62.length - 1], "Bản dịch câu 2", "Câu 2 trong localCache phải hiển thị ngay!");
+
+  const slowCue1Final = pendingMsgs62.find((x) => x.msg.text === "First sentence." && x.msg.fastPreviewOnly === false);
+  const slowCue1Preview = pendingMsgs62.find((x) => x.msg.text === "First sentence." && x.msg.fastPreviewOnly === true);
+  assert.ok(slowCue1Final && slowCue1Preview, "Phải có pending request cho Cue 1");
+  slowCue1Preview.cb({ vi: "Nháp câu 1 trễ", isFinalAi: false });
+  slowCue1Final.cb({ vi: "Bản dịch câu 1 trễ" });
+  assert.strictEqual(
+    renderedLog62[renderedLog62.length - 1],
+    "Bản dịch câu 2",
+    "Phản hồi trễ của câu 1 TUYỆT ĐỐI KHÔNG được đè lên câu 2 đã hiện từ cache!"
+  );
+
+  // Scenario 2: Cue 3 in-flight; Cue 4 renders preview; slow Cue 3 final arrives later -> must NOT overwrite Cue 4 preview!
+  pendingMsgs62.length = 0;
+  ctxOrd62.VieContent.onCaptionReceived(mockVideo62, "Older line three.", true, "Newer line four.");
+  await new Promise((r) => setTimeout(r, 75));
+  ctxOrd62.VieContent.onCaptionReceived(mockVideo62, "Newer line four.", true, "");
+  const cue4Preview = pendingMsgs62.find((x) => x.msg.text === "Newer line four." && x.msg.fastPreviewOnly === true);
+  const cue3Final = pendingMsgs62.find((x) => x.msg.text === "Older line three." && x.msg.fastPreviewOnly === false);
+  cue4Preview.cb({ vi: "Bản nháp câu 4 mới", isFinalAi: false });
+  assert.strictEqual(renderedLog62[renderedLog62.length - 1], "Bản nháp câu 4 mới");
+  cue3Final.cb({ vi: "Bản dịch câu 3 đến chậm" });
+  assert.strictEqual(
+    renderedLog62[renderedLog62.length - 1],
+    "Bản nháp câu 4 mới",
+    "Bản dịch trễ của câu 3 TUYỆT ĐỐI KHÔNG được đè lùi lên bản nháp của câu 4 mới hơn!"
+  );
+
+  // Scenario 3: Rolling broadcast captions (5s overlapping dDurationMs, unsorted input, Ms. abbrev) in mergeEventsIntoSentences
+  const rollingBroadcastEvents = [
+    { start: 96.5, end: 101.5, text: ">> It only felt like forever." },
+    { start: 94.0, end: 99.0, text: "forever. Last question." },
+    { start: 99.5, end: 104.5, text: "Wong, Alice Wong." },
+    { start: 98.0, end: 103.0, text: "And on top of this, you gave Ms." }
+  ];
+  const mergedBroadcast = ctxCap62.VieCaptions.mergeEventsIntoSentences(rollingBroadcastEvents);
+  assert.ok(mergedBroadcast.length >= 3, `Rolling captions phải tách đúng lượt nói thay vì dồn chồng 2.5s sớm (thực tế: ${JSON.stringify(mergedBroadcast)})`);
+  for (let i = 0; i < mergedBroadcast.length - 1; i++) {
+    assert.ok(mergedBroadcast[i].start <= mergedBroadcast[i + 1].start, "Cues sau merge phải tăng dần theo thời gian!");
+    assert.ok(mergedBroadcast[i].end <= mergedBroadcast[i + 1].start + 1e-6, "Cues liên tiếp không được chồng lấn thời gian!");
+  }
+  assert.strictEqual(
+    mergedBroadcast[0].text,
+    "forever. Last question.",
+    "Câu kết thúc ở 94.0s không được gộp dính >> câu của người kế tiếp tại 96.5s (2.5s sau)!"
+  );
+  assert.ok(
+    mergedBroadcast.some((c) => c.text.includes("Ms. Wong, Alice Wong.")),
+    "Từ viết tắt 'Ms.' vẫn phải được nối sang 'Wong, Alice Wong.'!"
+  );
+
+  // --- 62C: content/selection.js ignores timeline controls & timestamp selections ---
+  const selListeners62 = {};
+  const shownBubbles62 = [];
+  let hideBubbleCount62 = 0;
+  let mockSelectionObj62 = { toString: () => "", rangeCount: 0, anchorNode: null, focusNode: null };
+  const progressBarEl62 = mkEl62("div", { className: "ytp-progress-bar-container" });
+  const sliderKnob62 = mkEl62("div", { attrs: { role: "slider" }, textContent: "1:36 / 17:08 Hagerty Questions" });
+  progressBarEl62.appendChild(sliderKnob62);
+  const articlePara62 = mkEl62("p", { textContent: "corporate structure" });
+  body62.appendChild(progressBarEl62);
+  body62.appendChild(articlePara62);
+
+  const ctxSel62 = createSandbox({
+    scrollX: 0,
+    scrollY: 0,
+    getSelection: () => mockSelectionObj62,
+    document: {
+      addEventListener: (ev, fn) => {
+        selListeners62[ev] = selListeners62[ev] || [];
+        selListeners62[ev].push(fn);
+      }
+    },
+    chrome: {
+      storage: { local: { get: (_d, cb) => cb({ enabled: true, selectionTranslate: true }) }, onChanged: { addListener: () => {} } },
+      runtime: { lastError: null, onMessage: { addListener: () => {} }, sendMessage: () => {} }
+    }
+  });
+  ctxSel62.VieDOM = {
+    showSelectionBubble: (text, coords) => shownBubbles62.push({ text, coords }),
+    hideSelectionBubble: () => { hideBubbleCount62++; }
+  };
+  loadModule(ctxSel62, "content/selection.js");
+  ctxSel62.VieSelection.init();
+
+  // Trigger mouseup on timeline slider
+  mockSelectionObj62 = {
+    toString: () => "1:36 / 17:08 Hagerty Questions",
+    rangeCount: 1,
+    anchorNode: sliderKnob62,
+    focusNode: sliderKnob62,
+    getRangeAt: () => ({ getBoundingClientRect: () => ({ left: 20, top: 420, width: 80, height: 18 }) })
+  };
+  selListeners62.mouseup.forEach((fn) => fn({ target: sliderKnob62 }));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.strictEqual(shownBubbles62.length, 0, "KHÔNG được hiện bong bóng dịch khi chạm/kéo thanh thời gian video!");
+  assert.ok(hideBubbleCount62 >= 1, "Phải ẩn bong bóng dịch nếu đang mở khi chạm thanh thời gian!");
+
+  // Trigger pure timestamp selection outside player
+  mockSelectionObj62 = {
+    toString: () => "1:36 • 17:08",
+    rangeCount: 1,
+    anchorNode: articlePara62,
+    focusNode: articlePara62,
+    getRangeAt: () => ({ getBoundingClientRect: () => ({ left: 20, top: 20, width: 60, height: 18 }) })
+  };
+  selListeners62.mouseup.forEach((fn) => fn({ target: articlePara62 }));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.strictEqual(shownBubbles62.length, 0, "KHÔNG được hiện bong bóng dịch khi bôi đen chuỗi thời gian thuần '1:36 • 17:08'!");
+
+  // Normal text selection still works
+  mockSelectionObj62 = {
+    toString: () => "corporate structure",
+    rangeCount: 1,
+    anchorNode: articlePara62,
+    focusNode: articlePara62,
+    getRangeAt: () => ({ getBoundingClientRect: () => ({ left: 20, top: 20, width: 120, height: 18 }) })
+  };
+  selListeners62.mouseup.forEach((fn) => fn({ target: articlePara62 }));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.strictEqual(shownBubbles62.length, 1, "Bôi đen văn bản bình thường vẫn phải hiện bong bóng dịch!");
+
+  console.log("   ✅ Đã kiểm tra xong chặn rò rỉ timeline/platform observer trên YouTube & thứ tự overlay tịnh tiến!\n");
+})();
+
+// ==========================================
+// TEST 63: No Duplicate YouTube Toolbar Buttons Across Reattach, Multi-Video & Cross-World Reload
+// ==========================================
+await (async function test63_noDuplicateYouTubeToolbarButtonsAcrossReattachMultiVideoAndReload() {
+  console.log("6️⃣3️⃣ Kiểm tra chống nhân đôi nút logo Toad trên thanh điều khiển YouTube...");
+
+  const makeMockEl63 = (tag, className = "") => {
+    const cls = new Set(className ? className.split(/\s+/).filter(Boolean) : []);
+    const attrs = {};
+    const listeners = {};
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      style: {},
+      dataset: {},
+      innerHTML: "",
+      textContent: "",
+      children,
+      parentElement: null,
+      isConnected: true,
+      get firstChild() { return children[0] || null; },
+      get className() { return Array.from(cls).join(" "); },
+      set className(v) {
+        cls.clear();
+        String(v || "").split(/\s+/).filter(Boolean).forEach((c) => cls.add(c));
+      },
+      classList: {
+        add: (...names) => names.forEach((n) => n && cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        contains: (n) => cls.has(n),
+        toggle: (n, force) => (force === undefined ? (cls.has(n) ? (cls.delete(n), false) : (cls.add(n), true)) : (force ? (cls.add(n), true) : (cls.delete(n), false)))
+      },
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      removeAttribute: (k) => { delete attrs[k]; },
+      closest: (sel) => {
+        let cur = el;
+        while (cur) {
+          if (String(sel).split(",").some((p) => {
+            const c = p.trim();
+            return c.startsWith(".") && cur.classList?.contains?.(c.slice(1));
+          })) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      addEventListener: (ev, fn) => {
+        listeners[ev] = listeners[ev] || [];
+        listeners[ev].push(fn);
+      },
+      dispatchEvent: (ev, eventObj = {}) => {
+        const e = { preventDefault: () => {}, stopPropagation: () => {}, target: el, ...eventObj };
+        (listeners[ev] || []).forEach((fn) => fn(e));
+      },
+      appendChild: (child) => {
+        if (child.parentElement && child.parentElement !== el) {
+          const i = child.parentElement.children.indexOf(child);
+          if (i >= 0) child.parentElement.children.splice(i, 1);
+        }
+        child.parentElement = el;
+        child.isConnected = el.isConnected;
+        if (!children.includes(child)) children.push(child);
+        return child;
+      },
+      insertBefore: (child, ref) => {
+        if (child.parentElement && child.parentElement !== el) {
+          const i = child.parentElement.children.indexOf(child);
+          if (i >= 0) child.parentElement.children.splice(i, 1);
+        }
+        child.parentElement = el;
+        child.isConnected = el.isConnected;
+        const idx = children.indexOf(ref);
+        if (idx >= 0) children.splice(idx, 0, child);
+        else children.unshift(child);
+        return child;
+      },
+      remove: () => {
+        if (el.parentElement) {
+          const i = el.parentElement.children.indexOf(el);
+          if (i >= 0) el.parentElement.children.splice(i, 1);
+          el.parentElement = null;
+        }
+        el.isConnected = false;
+      },
+      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+      querySelectorAll: (sel) => {
+        const out = [];
+        const parts = String(sel).split(",").map((s) => s.trim()).filter(Boolean);
+        const matchPart = (node, p) => {
+          const clean = p.replace(/^:scope\s*>\s*/, "");
+          if (clean.includes(" ")) {
+            const [p0, p1] = clean.split(/\s+/);
+            return matchPart(node, p1) && Boolean(node.parentElement?.closest?.(p0));
+          }
+          return clean.startsWith(".") && node.classList.contains(clean.slice(1));
+        };
+        const directOnly = parts.every((p) => p.startsWith(":scope >"));
+        if (directOnly) {
+          for (const ch of children) {
+            if (parts.some((p) => matchPart(ch, p))) out.push(ch);
+          }
+          return out;
+        }
+        const walk = (node) => {
+          for (const ch of node.children) {
+            if (parts.some((p) => matchPart(ch, p))) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720, right: 1280, bottom: 720 })
+    };
+    return el;
+  };
+
+  // 63A: Native YouTube .ytp-right-controls dedup on stray orphan, reattach & second video sharing control bar
+  const docEl63 = makeMockEl63("html");
+  const body63 = makeMockEl63("body");
+  const ytPlayer63 = makeMockEl63("div", "html5-video-player");
+  const ytWrapA = makeMockEl63("div", "html5-video-container");
+  const ytWrapB = makeMockEl63("div", "html5-video-container");
+  const ytRight63 = makeMockEl63("div", "ytp-right-controls");
+  const ytCc63 = makeMockEl63("button", "ytp-subtitles-button ytp-button");
+  ytRight63.appendChild(ytCc63);
+
+  const video63a = makeMockEl63("video", "html5-main-video");
+  video63a._container = ytWrapA;
+  ytWrapA.appendChild(video63a);
+  const video63b = makeMockEl63("video", "html5-main-video");
+  video63b._container = ytWrapB;
+  ytWrapB.appendChild(video63b);
+
+  ytPlayer63.appendChild(ytWrapA);
+  ytPlayer63.appendChild(ytWrapB);
+  ytPlayer63.appendChild(ytRight63);
+  body63.appendChild(ytPlayer63);
+
+  const sharedDoc63 = {
+    documentElement: docEl63,
+    body: body63,
+    addEventListener: () => {},
+    createElement: (tag) => makeMockEl63(tag),
+    querySelectorAll: (sel) => body63.querySelectorAll(sel)
+  };
+
+  const makeTbCtx63 = (runtimeId) => {
+    const ctx = createSandbox({
+      document: sharedDoc63,
+      addEventListener: () => {},
+      getComputedStyle: () => ({ position: "relative" }),
+      chrome: {
+        runtime: { id: runtimeId, getURL: (p) => `chrome-extension://${runtimeId}/${p}` }
+      }
+    });
+    ctx.VieStorage = {
+      DEFAULT_SETTINGS: { enabled: true, dualSub: true, targetLang: "vi", translationStyle: "natural", subSize: "100", subBoxFit: "auto", subBgStyle: "toad", subBottomPos: "6", provider: "gemini" },
+      SUPPORTED_LANGUAGES: [{ code: "vi", label: "🇻🇳 Tiếng Việt", name: "Tiếng Việt" }],
+      setSettings: () => {}
+    };
+    ctx.VieDOM = {
+      getContainer: (v) => v._container,
+      applySettingsToDOM: () => {},
+      playUiSound: () => {}
+    };
+    ctx.VieCaptions = {
+      ytCueState: { cues: [{ text: "Hi" }], isLyrics: false },
+      getVideoState: () => ({ subMuted: false, audioCaptureActive: false, hasReceivedAnySubtitle: true })
+    };
+    loadModule(ctx, "content/player-toolbar.js");
+    return ctx;
+  };
+
+  const ctxTb63 = makeTbCtx63("ext-gen-1");
+  const inst63a = ctxTb63.ViePlayerToolbar.mountForVideo(video63a, ctxTb63.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(ytRight63.querySelectorAll(".vie-player-ctrl-btn").length, 1);
+
+  // Inject an orphan duplicate into .ytp-right-controls and remount video63a (no reattach needed)
+  const orphan63 = makeMockEl63("button", "vie-player-ctrl-btn ytp-button vie-ctrl-yt");
+  ytRight63.insertBefore(orphan63, ytRight63.firstChild);
+  assert.strictEqual(ytRight63.querySelectorAll(".vie-player-ctrl-btn").length, 2);
+  ctxTb63.ViePlayerToolbar.mountForVideo(video63a, ctxTb63.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(
+    ytRight63.querySelectorAll(".vie-player-ctrl-btn").length,
+    1,
+    "mountForVideo trên instance sẵn có phải dọn sạch nút logo trùng trong .ytp-right-controls!"
+  );
+  assert.strictEqual(ytRight63.querySelector(".vie-player-ctrl-btn"), inst63a.button);
+
+  // Detach inst63a.button and re-inject orphan before reattach
+  inst63a.button.remove();
+  const orphanReattach63 = makeMockEl63("button", "vie-player-ctrl-btn ytp-button vie-ctrl-yt");
+  ytRight63.insertBefore(orphanReattach63, ytRight63.firstChild);
+  ctxTb63.ViePlayerToolbar.mountForVideo(video63a, ctxTb63.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(
+    ytRight63.querySelectorAll(".vie-player-ctrl-btn").length,
+    1,
+    "Khi needReattach cũng phải dọn sạch nút logo trùng trong .ytp-right-controls!"
+  );
+  assert.strictEqual(ytRight63.querySelector(".vie-player-ctrl-btn"), inst63a.button);
+
+  // Mount second <video> in a different wrapper inside the same .html5-video-player
+  const inst63b = ctxTb63.ViePlayerToolbar.mountForVideo(video63b, ctxTb63.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(
+    ytRight63.querySelectorAll(".vie-player-ctrl-btn").length,
+    1,
+    "2 <video> khác wrapper cùng .html5-video-player vẫn chỉ được giữ 1 nút logo trên thanh điều khiển!"
+  );
+  assert.strictEqual(ytRight63.querySelector(".vie-player-ctrl-btn"), inst63b.button);
+
+  // 63B: Cross-isolated-world extension reload zombie timer MUST NOT re-insert a duplicate button
+  const reloadPlayer = makeMockEl63("div", "html5-video-player");
+  const reloadRight = makeMockEl63("div", "ytp-right-controls");
+  const reloadVideo = makeMockEl63("video", "html5-main-video");
+  reloadVideo._container = reloadPlayer;
+  reloadPlayer.appendChild(reloadVideo);
+  reloadPlayer.appendChild(reloadRight);
+  body63.appendChild(reloadPlayer);
+
+  const ctxOld = makeTbCtx63("ext-v1");
+  const oldInst = ctxOld.ViePlayerToolbar.mountForVideo(reloadVideo, ctxOld.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(reloadRight.querySelectorAll(".vie-player-ctrl-btn").length, 1);
+
+  // Simulate extension reload + hotReinjectOpenTabs cleanup + GEN #2 mount
+  ctxOld.chrome.runtime.id = undefined;
+  oldInst.button.remove();
+  const ctxNew = makeTbCtx63("ext-v2");
+  const newInst = ctxNew.ViePlayerToolbar.mountForVideo(reloadVideo, ctxNew.VieStorage.DEFAULT_SETTINGS);
+  assert.strictEqual(reloadRight.querySelectorAll(".vie-player-ctrl-btn").length, 1);
+
+  // Zombie GEN #1 wakes up via setInterval/MutationObserver and tries mountForVideo + syncAll
+  ctxOld.ViePlayerToolbar.mountForVideo(reloadVideo, ctxOld.VieStorage.DEFAULT_SETTINGS);
+  ctxOld.ViePlayerToolbar.syncAll();
+  assert.strictEqual(
+    reloadRight.querySelectorAll(".vie-player-ctrl-btn").length,
+    1,
+    "Thế hệ script cũ sau khi Reload TUYỆT ĐỐI KHÔNG được gắn thêm nút logo thứ 2!"
+  );
+  assert.strictEqual(reloadRight.querySelector(".vie-player-ctrl-btn"), newInst.button);
+
+  // 63C: background.js hotReinjectOpenTabs cleans up .vie-player-ctrl-btn & bumps DOM generation marker
+  const bgSrc63 = fs.readFileSync(path.join(ROOT_DIR, "background/background.js"), "utf8");
+  assert.ok(bgSrc63.includes(".vie-player-ctrl-btn"), "hotReinjectOpenTabs phải xóa cả .vie-player-ctrl-btn khi nạp nóng!");
+  assert.ok(bgSrc63.includes("data-vie-toolbar-gen"), "hotReinjectOpenTabs phải nâng generation trên DOM để vô hiệu hóa isolated world cũ!");
+
+  console.log("   ✅ Đã kiểm tra xong chống nhân đôi nút logo Toad trên thanh điều khiển YouTube!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 63 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 
