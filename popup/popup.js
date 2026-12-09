@@ -319,7 +319,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const xp = Number(s.xp) || 0;
     const streak = Number(s.streakDays) || 0;
     if (toadXpVal) toadXpVal.textContent = `${xp} XP`;
-    if (toadStreakVal) toadStreakVal.textContent = `🔥 ${streak} ngày`;
+    if (toadStreakVal) toadStreakVal.textContent = `${streak} ngày`;
     if (toadXpBar) toadXpBar.title = `Kinh nghiệm học từ vựng: ${xp} XP • Chuỗi ${streak} ngày`;
   }
 
@@ -530,23 +530,45 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   const freeAiSection = document.getElementById("freeAiSection");
+  const gtxSection = document.getElementById("gtxSection");
   const freeAiTestBtn = document.getElementById("freeAiTestBtn");
   const freeAiStatus = document.getElementById("freeAiStatus");
+  const useFreeAiInstantBtn = document.getElementById("useFreeAiInstantBtn");
+
+  const FRIENDLY_PROVIDER_NAMES = {
+    free_ai: "Free Cloud AI (0-Key)",
+    gtx: "Google Neural 5-Mirror",
+    gemini: "Google Gemini",
+    groq: "Groq Cloud LPU",
+    openai: "Cloud AI Đa Hãng",
+    ollama: "Local AI (Ollama/LM)"
+  };
 
   freeAiTestBtn?.addEventListener("click", () => {
     if (freeAiStatus) freeAiStatus.innerHTML = "⏳ Đang kiểm tra hệ thống Free AI Đa Tầng (0-Key)...";
     chrome.runtime.sendMessage({ type: "TEST_API", provider: "free_ai" }, (res) => {
       if (chrome.runtime.lastError || !res?.ok) {
         const errText = res?.error || chrome.runtime.lastError?.message || "Lỗi kết nối Free AI";
-        if (freeAiStatus) freeAiStatus.innerHTML = `<span style="color:#f87171">✗ ${errText}</span>`;
+        if (freeAiStatus) freeAiStatus.innerHTML = `<span style="color:#f87171">✗ ${escapeHtml(errText)}</span>`;
         return;
       }
-      const warn = res.warning ? `<br/><span style="color:#fef08a;font-size:11px;">⚡ ${res.warning}</span>` : "";
+      const warn = res.warning ? `<br/><span style="color:#fef08a;font-size:11px;">⚡ ${escapeHtml(res.warning)}</span>` : "";
       if (freeAiStatus) {
-        freeAiStatus.innerHTML = `<span style="color:#34d399;font-weight:600">✓ Sẵn sàng! [${res.modelUsed || "Free AI Đa Tầng"}]</span><br/><span style="opacity:0.9">Bản dịch thử: "${res.sample || ""}"</span>${warn}`;
+        freeAiStatus.innerHTML = `<span style="color:#34d399;font-weight:600">✓ Sẵn sàng! [${escapeHtml(res.modelUsed || "Free AI Đa Tầng")}]</span><br/><span style="opacity:0.9">Bản dịch thử: "${escapeHtml(res.sample || "")}"</span>${warn}`;
       }
-      chrome.storage.local.set({ provider: "free_ai" });
+      chrome.storage.local.set({ provider: "free_ai" }, () => refreshEngineHealth());
     });
+  });
+
+  useFreeAiInstantBtn?.addEventListener("click", () => {
+    providerSelect.value = "free_ai";
+    updateProviderUI("free_ai");
+    hideModelList();
+    chrome.storage.local.set({ provider: "free_ai" }, () => refreshEngineHealth());
+    triggerToadHop();
+    triggerMicroToast("🌸 Đã bật Free Cloud AI (0-Key)!");
+    setToadSay("Ộp! Đã bật Free Cloud AI Đa Tầng — mở video xem ngay không cần Key! 🐸🌸");
+    showStatus("✓ Đã chuyển sang Free Cloud AI Đa Tầng (Không cần API Key) — Mở video là dịch ngay!", "ok");
   });
 
   function updateProviderUI(provider, keepCurrentKeyInput = false) {
@@ -555,6 +577,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     testBtn.style.display = hasOwnSection ? "none" : "inline-block";
     if (freeAiSection) {
       freeAiSection.style.display = provider === "free_ai" ? "block" : "none";
+    }
+    if (gtxSection) {
+      gtxSection.style.display = provider === "gtx" ? "block" : "none";
     }
 
     if (provider === "groq") {
@@ -626,14 +651,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     subLeftPos: "50"
   });
 
+  const storedMainKey = String(stored.apiKey || "").trim();
+  const detectedStoredKeyProv = detectProviderFromKey(storedMainKey);
   keysByProvider.groq =
-    stored.groqApiKey || (stored.apiKey.startsWith("gsk_") ? stored.apiKey : "");
+    stored.groqApiKey ||
+    (detectedStoredKeyProv === "groq" || (!detectedStoredKeyProv && stored.provider === "groq")
+      ? storedMainKey
+      : "");
   keysByProvider.gemini =
     stored.geminiApiKey ||
-    (stored.apiKey.startsWith("AQ.") || stored.apiKey.startsWith("AIza") ? stored.apiKey : "");
-  if (stored.apiKey && !keysByProvider.groq && !keysByProvider.gemini) {
-    keysByProvider[stored.provider === "gemini" ? "gemini" : "groq"] = stored.apiKey;
-  }
+    (detectedStoredKeyProv === "gemini" || (!detectedStoredKeyProv && stored.provider === "gemini")
+      ? storedMainKey
+      : "");
 
   const backupKeysEl = document.getElementById("backupKeys");
   if (backupKeysEl) {
@@ -703,7 +732,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     chrome.runtime.sendMessage({ type: "GET_ENGINE_STATS" }, (res) => {
       if (chrome.runtime.lastError || !res?.ok) return;
       const st = res.stats || {};
-      const lastInfo = st.lastModel ? `${st.lastProvider || ""} (${st.lastModel})` : (providerSelect?.value || "gemini");
+      const selectedProv = providerSelect?.value || "gemini";
+      const rawProv = st.totalTranslated > 0 && st.lastProvider ? st.lastProvider : selectedProv;
+      const friendlyName = FRIENDLY_PROVIDER_NAMES[rawProv] || rawProv;
+      const lastInfo =
+        st.lastModel && rawProv === st.lastProvider && rawProv !== "gtx"
+          ? `${friendlyName} (${st.lastModel})`
+          : friendlyName;
       engineHealthText.textContent = `⚡ ${lastInfo} • Đã dịch: ${st.totalTranslated || 0} • Cache: ${res.cacheSize || 0}`;
       if (resetCooldownBtn) {
         resetCooldownBtn.style.display = res.cooldownKeysCount > 0 ? "inline-flex" : "none";
@@ -876,11 +911,23 @@ document.addEventListener("DOMContentLoaded", async () => {
         autoBridgeStatusPill.style.background = "rgba(56, 189, 248, 0.16)";
         autoBridgeStatusPill.style.borderColor = "rgba(56, 189, 248, 0.45)";
         autoBridgeStatusPill.style.color = "#7dd3fc";
-        autoBridgeStatusPill.title = "Bấm để copy lệnh bật Tự động cập nhật ngầm vĩnh viễn trên máy";
+        autoBridgeStatusPill.title = "Bấm để xem hướng dẫn bật Tự động cập nhật ngầm vĩnh viễn trên máy";
       }
     }
     if (setupAutoBridgeBtn) {
       setupAutoBridgeBtn.style.display = bridgeOnline ? "none" : "inline-flex";
+    }
+  }
+
+  function toggleBridgeSetupGuide(forceShow = false) {
+    if (!bridgeSetupGuideBox) return;
+    const willShow = forceShow || bridgeSetupGuideBox.style.display === "none";
+    bridgeSetupGuideBox.style.display = willShow ? "block" : "none";
+    if (willShow) {
+      triggerToadHop();
+      try {
+        bridgeSetupGuideBox.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      } catch {}
     }
   }
 
@@ -900,14 +947,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   autoBridgeStatusPill?.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    copyAutoUpdateSetupCommand();
+    toggleBridgeSetupGuide();
   });
 
   setupAutoBridgeBtn?.addEventListener("click", () => {
-    if (bridgeSetupGuideBox) {
-      bridgeSetupGuideBox.style.display = bridgeSetupGuideBox.style.display === "none" ? "block" : "none";
-    }
-    copyAutoUpdateSetupCommand();
+    toggleBridgeSetupGuide();
+  });
+
+  document.getElementById("closeBridgeGuideBtn")?.addEventListener("click", () => {
+    if (bridgeSetupGuideBox) bridgeSetupGuideBox.style.display = "none";
   });
 
   copyAutoUpdateCmdBtn?.addEventListener("click", copyAutoUpdateSetupCommand);
@@ -976,8 +1024,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       chrome.runtime.sendMessage({ type: "CHECK_GITHUB_UPDATE" }, (res) => {
         checkUpdateMiniBtn.disabled = false;
         checkUpdateMiniBtn.textContent = `v${localManifestVersion} ↻`;
-        if (chrome.runtime.lastError || !res?.ok) {
-          showStatus("⚠ Không kiểm tra được GitHub lúc này.", "err");
+        if (chrome.runtime.lastError || !res?.ok || res?.networkError) {
+          showStatus("⚠ Không kiểm tra được GitHub lúc này (vui lòng kiểm tra kết nối mạng).", "err");
           return;
         }
         updateBridgeStatusUI(Boolean(res.bridgeOnline));
@@ -1025,7 +1073,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           return;
         }
         if (res?.needsBridgeSetup) {
-          if (bridgeSetupGuideBox) bridgeSetupGuideBox.style.display = "block";
+          toggleBridgeSetupGuide(true);
           showStatus(
             "⚠ Thư mục trên ổ cứng chưa có file mới! Hãy bật 'Auto-Update ngầm' (chỉ 1 lần bên trên) hoặc chạy git pull để tự động nạp nhé.",
             "err"
@@ -1045,10 +1093,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         () => void chrome.runtime.lastError
       );
     });
-  }
-
-  if (!currentKey) {
-    tryAutoReadClipboard(true);
   }
 
   // Lắng nghe sự kiện khi tab Google AI Studio tự động nhập Key hoặc khi Cóc âm thầm chuyển model
@@ -1074,6 +1118,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           apiKeyInput.value = s.apiKey;
           verifiedKey = s.verifiedKey;
           showModelList(s.availableModels, s.detectedModel, s.model || "auto");
+          refreshEngineHealth();
           triggerToadHop();
           triggerMicroToast("🎉 Đã tự động nạp Key!");
           setToadSay(`Ộp ộp! Đã tự động lấy Key thành công: [${s.detectedModel}] 🐸✨`);
@@ -1112,10 +1157,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     hideModelList();
     showStatus("");
     triggerToadHop();
-    triggerMicroToast(`⚡ Chuyển bộ máy: ${p.toUpperCase()}`);
-    if (p === "free_ai" || p === "gtx") {
-      chrome.storage.local.set({ provider: p });
-    }
+    const friendlyProv = FRIENDLY_PROVIDER_NAMES[p] || p.toUpperCase();
+    triggerMicroToast(`⚡ Chuyển bộ máy: ${friendlyProv}`);
+    chrome.storage.local.set({ provider: p }, () => refreshEngineHealth());
     const key = apiKeyInput.value.trim();
     if (p !== "gtx" && p !== "free_ai" && p !== "ollama" && p !== "openai" && key && key === verifiedKey) {
       chrome.storage.local
@@ -1432,14 +1476,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         return true;
       } else if (!silent) {
         showStatus(
-          "⚠ Chưa thấy API Key (AIza... / AQ... / gsk_...) trong Clipboard. Hãy bấm '⚡ Tự động lấy Key từ Google AI Studio'!",
+          "⚠ Chưa thấy API Key trong Clipboard. Hãy bấm 'Lấy key tự động' hoặc '🌸 Dùng ngay không cần Key (Free Cloud AI)'!",
           "err"
         );
       }
     } catch {
       if (!silent) {
         showStatus(
-          "⚠ Không thể đọc Clipboard. Hãy bấm '⚡ Tự động lấy Key từ Google AI Studio' hoặc dán trực tiếp.",
+          "⚠ Không thể đọc Clipboard. Hãy dán trực tiếp hoặc bấm '🌸 Dùng ngay không cần Key (Free Cloud AI)'!",
           "err"
         );
       }
@@ -1514,6 +1558,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (p === "groq") keysByProvider.groq = key;
     if (p === "gemini") keysByProvider.gemini = key;
 
+    const openaiKeyVal = (document.getElementById("openaiApiKey")?.value || "").trim();
+    const effectiveApiKey =
+      p === "openai"
+        ? openaiKeyVal
+        : p === "groq"
+        ? keysByProvider.groq
+        : p === "gemini"
+        ? keysByProvider.gemini
+        : "";
+
     const modelValue =
       modelField && modelField.style.display !== "none" && modelSelect.value
         ? modelSelect.value
@@ -1522,12 +1576,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     syncInstantPreferences();
     await chrome.storage.local.set({
       provider: p,
-      apiKey: key,
+      apiKey: effectiveApiKey,
       backupKeys: (document.getElementById("backupKeys")?.value || "").trim(),
       groqApiKey: keysByProvider.groq,
       geminiApiKey: keysByProvider.gemini,
       model: modelValue
     });
+    refreshEngineHealth();
 
     if (!silent) {
       triggerToadHop();
@@ -1550,7 +1605,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const key = (keyToTest || apiKeyInput.value || "").trim();
     if (!key) {
       showStatus(
-        "⚠ Vui lòng nhập API Key hoặc bấm '🚀 Tự động lấy Key từ Google AI Studio' ở trên.",
+        "⚠ Vui lòng nhập API Key, bấm 'Lấy key tự động', hoặc chọn '🌸 Dùng ngay không cần Key (Free Cloud AI)' ở trên.",
         "err"
       );
       return;
@@ -1606,6 +1661,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           detectedModel: res.modelUsed,
           model: preferred || "auto"
         });
+        refreshEngineHealth();
 
         triggerToadHop();
         if (res.isQuotaExceeded) {
@@ -1630,7 +1686,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   saveBtn.addEventListener("click", async () => {
     await saveCurrentSettings(false);
     const key = apiKeyInput.value.trim();
-    if (providerSelect.value !== "gtx" && providerSelect.value !== "ollama" && providerSelect.value !== "openai" && key && key !== verifiedKey) {
+    const p = providerSelect.value;
+    if (
+      p !== "free_ai" &&
+      p !== "gtx" &&
+      p !== "ollama" &&
+      p !== "openai" &&
+      key &&
+      key !== verifiedKey
+    ) {
       verifyKey(key);
     }
   });
@@ -1667,19 +1731,26 @@ document.addEventListener("DOMContentLoaded", async () => {
         };
 
   function detectLanguageForSpeech(text, langHint = "") {
-    if (langHint && LANG_SPEECH_MAP[langHint]) {
-      return LANG_SPEECH_MAP[langHint];
+    const cleanHint = String(langHint || "").trim();
+    if (cleanHint && cleanHint !== "all" && cleanHint !== "auto") {
+      if (LANG_SPEECH_MAP[cleanHint]) return LANG_SPEECH_MAP[cleanHint];
+      const normHint = typeof VieStorage !== "undefined" ? VieStorage?.normalizeSourceLangCode?.(cleanHint, "") : "";
+      if (normHint && LANG_SPEECH_MAP[normHint]) return LANG_SPEECH_MAP[normHint];
     }
-    const normHint = typeof VieStorage !== "undefined" ? VieStorage?.normalizeSourceLangCode?.(langHint, "") : "";
-    if (normHint && LANG_SPEECH_MAP[normHint]) {
-      return LANG_SPEECH_MAP[normHint];
+    if (typeof VieStorage !== "undefined" && typeof VieStorage?.detectLanguageForSpeech === "function") {
+      const storageDetected = VieStorage.detectLanguageForSpeech(text, cleanHint !== "all" ? cleanHint : "");
+      if (storageDetected) {
+        return LANG_SPEECH_MAP[storageDetected] || storageDetected;
+      }
     }
     const t = String(text || "").trim();
     if (!t) return "en-US";
     if (/[\u3040-\u309F\u30A0-\u30FF]/.test(t)) return "ja-JP";
     if (/[\uAC00-\uD7AF\u1100-\u11FF]/.test(t)) return "ko-KR";
     if (/[\u4E00-\u9FFF]/.test(t)) {
-      return /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東]/.test(t) ? "zh-TW" : "zh-CN";
+      return /[歡迎謝謝請問對不起學習時間點樣這裏個們會說愛國語台灣體臺灣國學語門開關點書車長馬鳥魚風雲電現見話讀寫聽買賣東]/.test(t)
+        ? "zh-TW"
+        : "zh-CN";
     }
     if (/[\u0400-\u04FF]/.test(t)) return /[іїєґ]/i.test(t) ? "uk-UA" : "ru-RU";
     if (/[\u0E00-\u0E7F]/.test(t)) return "th-TH";
@@ -1688,10 +1759,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (/[\u0980-\u09FF]/.test(t)) return "bn-BD";
     if (/[\u0370-\u03FF]/.test(t)) return "el-GR";
     if (/[\u0590-\u05FF]/.test(t)) return "he-IL";
-    if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]/.test(t)) {
+    // Match Vietnamese ONLY on Vietnamese-exclusive letters/tone marks so French/Spanish/Portuguese words aren't misread as vi-VN
+    if (
+      /[ăđơưĂĐƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹẠẢẤẦẨẪẬẮẰẲẴẶẸẺẼẾỀỂỄỆỈỊỌỎỐỒỔỖỘỚỜỞỠỢỤỦỨỪỬỮỰỲỴỶỸ]/.test(t) ||
+      /\b(?:không|được|nhưng|của|những|người|trong|chúng|mình|tôi|bạn)\b/i.test(t)
+    ) {
       return "vi-VN";
     }
-    if (/[éèêëàâôûùçîïœæ]|(?:\b(?:l'|d'|j'|qu'|c'est|n'est)\w*)/i.test(t)) return "fr-FR";
+    if (
+      /[œæçëï]|(?:\b(?:l'|d'|j'|qu'|s'|c'est|n'est|aujourd'hui|bonjour|merci|très|être|avec|dans|pour|vous|nous|boulangerie)\b)|[èêàâîôûù]|é/i.test(t) &&
+      !/[ñ¿¡]/i.test(t)
+    ) {
+      return "fr-FR";
+    }
     if (/[äöüß]/i.test(t)) return "de-DE";
     if (/[áéíóúñ¿¡]/i.test(t)) return "es-ES";
     if (/[ãõ]/i.test(t)) return "pt-PT";
@@ -1729,10 +1809,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function speakWordWithNativeVoice(word, langHint = "") {
     if (!("speechSynthesis" in window) || !word) return;
+    const cleanWord = String(word).replace(/[♪♫♬♩]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!cleanWord) return;
     try {
       window.speechSynthesis.cancel();
-      const targetLang = detectLanguageForSpeech(word, langHint);
-      const u = new SpeechSynthesisUtterance(word);
+      const targetLang = detectLanguageForSpeech(cleanWord, langHint);
+      const u = new SpeechSynthesisUtterance(cleanWord);
       u.lang = targetLang;
       const voice = getBestVoiceForLang(targetLang);
       if (voice) {
@@ -1785,7 +1867,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   function getVocabPosClass(posText) {
     const p = (posText || "").toLowerCase();
     if (/cụm động từ|phrasal/.test(p)) return "pos-phrasal";
-    if (/thành ngữ|\bidiom\b|cụm từ|\bphrase\b/.test(p)) return "pos-idiom";
+    if (/thành ngữ|tục ngữ|\bproverb\b|\bidiom\b|cụm từ|\bphrase\b/.test(p)) return "pos-idiom";
     if (/lóng|\bslang\b/.test(p)) return "pos-slang";
     if (/trạng từ|phó từ|\badverb\b|\badv\b|부사|副詞|副词/.test(p)) return "pos-adv";
     if (/tính từ|\badj|형용사|形容詞|形容词/.test(p)) return "pos-adj";
@@ -1796,7 +1878,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function categorizeVocabPos(posText) {
     const p = (posText || "").toLowerCase();
-    if (/phrasal|cụm|thành ngữ|idiom|lóng|slang|phrase/.test(p)) return "idiom";
+    if (/phrasal|cụm|thành ngữ|tục ngữ|proverb|idiom|lóng|slang|phrase/.test(p)) return "idiom";
     if (/trạng từ|phó từ|\badverb\b|\badv\b|부사|副詞|副词/.test(p)) return "adv";
     if (/tính từ|\badjective\b|\badj\b|형용사|形容詞|形容词/.test(p)) return "adj";
     if (/động từ|\bverb\b|동사|動詞|动词/.test(p)) return "verb";
@@ -1804,11 +1886,63 @@ document.addEventListener("DOMContentLoaded", async () => {
     return "other";
   }
 
+  function stripToneMarks(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  }
+
+  function mergeSavedVocabEntry(oldEntry, newEntry) {
+    const prev = oldEntry && typeof oldEntry === "object" ? oldEntry : {};
+    const next = newEntry && typeof newEntry === "object" ? newEntry : {};
+    const pickArr = (a, b) => (Array.isArray(a) && a.length > 0 ? a : Array.isArray(b) ? b : []);
+    const merged = {
+      ...prev,
+      ...next,
+      word: next.word || prev.word || "",
+      baseForm: next.baseForm || prev.baseForm || "",
+      lang: next.lang || prev.lang || "",
+      pron: next.pron || prev.pron || "",
+      pos: next.pos && next.pos !== "Từ vựng" ? next.pos : prev.pos || next.pos || "Từ vựng",
+      posCategory: next.posCategory || prev.posCategory || "",
+      meaning: next.meaning || prev.meaning || "",
+      meanings: pickArr(next.meanings, prev.meanings),
+      usage: next.usage || prev.usage || "",
+      note: next.note || prev.note || "",
+      sentence: next.sentence || prev.sentence || "",
+      cefr: next.cefr || prev.cefr || "",
+      posVariants: pickArr(next.posVariants, prev.posVariants),
+      examples: pickArr(next.examples, prev.examples),
+      funFact: next.funFact || prev.funFact || prev.fact || "",
+      collocations: pickArr(next.collocations, prev.collocations),
+      savedAt: prev.savedAt || next.savedAt || Date.now(),
+      updatedAt: Date.now()
+    };
+    // Preserve SRS spaced-repetition state & mastery progress!
+    if (prev.srsReps !== undefined) merged.srsReps = prev.srsReps;
+    if (prev.srsEase !== undefined) merged.srsEase = prev.srsEase;
+    if (prev.srsInterval !== undefined) merged.srsInterval = prev.srsInterval;
+    if (prev.srsNextAt !== undefined) merged.srsNextAt = prev.srsNextAt;
+    if (prev.mastered !== undefined) merged.mastered = prev.mastered;
+    return merged;
+  }
+
   let currentPosFilter = "all";
   let currentSearchQuery = "";
   let cachedVocabList = [];
   let flashcardIdx = 0;
   let flashcardFlipped = false;
+  let flashcardTargetKey = "";
+
+  function filterVocabByActiveLang(list) {
+    const arr = Array.isArray(list) ? list : [];
+    const learningLang = learningLangSelect?.value || "all";
+    if (learningLang === "all") return arr;
+    return arr.filter(
+      (item) => item.lang === learningLang || (!item.lang && resolveVocabItemLang(item) === learningLang)
+    );
+  }
 
   function renderVocabNotebook(vocabArr) {
     const list = Array.isArray(vocabArr) ? vocabArr : [];
@@ -1874,16 +2008,32 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     const q = currentSearchQuery.trim().toLowerCase();
+    const qToneless = q ? stripToneMarks(q) : "";
     const filteredList = languageEntries.filter(({ item }) => {
       if (currentPosFilter !== "all" && categorizeVocabPos(item.posCategory || item.pos) !== currentPosFilter) {
         return false;
       }
       if (!q) return true;
+      const pronLower = (item.pron || "").toLowerCase();
+      const pronMatch =
+        pronLower.includes(q) || (qToneless.length >= 2 && stripToneMarks(pronLower).includes(qToneless));
+      const sensesMatch =
+        Array.isArray(item.meanings) &&
+        item.meanings.some(
+          (m) =>
+            (m?.gloss || "").toLowerCase().includes(q) ||
+            (m?.sample || "").toLowerCase().includes(q)
+        );
       return (
         (item.word || "").toLowerCase().includes(q) ||
+        (item.baseForm || "").toLowerCase().includes(q) ||
+        pronMatch ||
         (item.meaning || "").toLowerCase().includes(q) ||
+        sensesMatch ||
         (item.sentence || "").toLowerCase().includes(q) ||
-        (item.usage || "").toLowerCase().includes(q)
+        (item.usage || "").toLowerCase().includes(q) ||
+        (item.note || "").toLowerCase().includes(q) ||
+        (item.funFact || item.fact || "").toLowerCase().includes(q)
       );
     });
 
@@ -2036,143 +2186,182 @@ document.addEventListener("DOMContentLoaded", async () => {
     const pipeParts = rawQuery.split("|").map((p) => p.trim()).filter(Boolean);
     const word = pipeParts[0];
     const sentence = pipeParts[1] || word;
+    const selectedLearningLang =
+      learningLangSelect && learningLangSelect.value !== "all" ? learningLangSelect.value : "";
 
     vocabQuickLookupBtn.disabled = true;
     vocabQuickLookupBtn.textContent = "⏳...";
     vocabQuickLookupBox.style.display = "block";
     vocabQuickLookupBox.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;">⏳ Cóc đang phân tích từ loại, đa nghĩa &amp; mẫu câu cho <b>${escapeHtml(word)}</b>...</div>`;
 
-    chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word, sentence }, (res) => {
-      vocabQuickLookupBtn.disabled = false;
-      vocabQuickLookupBtn.textContent = "Tra từ";
+    chrome.runtime.sendMessage(
+      { type: "LOOKUP_WORD", word, sentence, sourceLang: selectedLearningLang },
+      (res) => {
+        vocabQuickLookupBtn.disabled = false;
+        vocabQuickLookupBtn.textContent = "Tra từ";
 
-      if (chrome.runtime.lastError || !res?.ok) {
-        vocabQuickLookupBox.innerHTML = `<div style="color:#fca5a5;font-size:11.5px;">⚠ Không thể tra từ lúc này. Vui lòng thử lại!</div>`;
-        return;
-      }
-
-      const srcLang = res.sourceLang || res.lang || resolveVocabItemLang({ word: res.word || word, sentence });
-      const langBadge = getLangShortBadge(srcLang);
-      const pronDisp = formatVocabPron(res.pron, srcLang);
-      const meaningsList = Array.isArray(res.meanings) ? res.meanings.filter((m) => m && m.gloss) : [];
-      const exList = Array.isArray(res.examples) ? res.examples.slice(0, 3) : [];
-      const collocList = Array.isArray(res.collocations) ? res.collocations.slice(0, 5) : [];
-
-      speakWordWithNativeVoice(res.word || word, srcLang);
-
-      vocabQuickLookupBox.innerHTML = `
-        <div class="vocab-item-top">
-          <div class="vocab-word-group">
-            <span class="vocab-word" id="qlSpeakWordBtn" title="Bấm nghe phát âm">🔊 ${escapeHtml(res.word || word)}</span>
-            ${res.baseForm ? `<span class="vocab-baseform">gốc: ${escapeHtml(res.baseForm)}</span>` : ""}
-            ${langBadge ? `<span class="vocab-lang-pill">${escapeHtml(langBadge)}</span>` : ""}
-            ${pronDisp ? `<span class="vocab-pron">${escapeHtml(pronDisp)}</span>` : ""}
-            ${res.pos ? `<span class="vocab-pos ${getVocabPosClass(res.pos)}">${escapeHtml(res.pos)}</span>` : ""}
-            ${res.cefr ? `<span class="vocab-cefr-pill">${escapeHtml(res.cefr)}</span>` : ""}
-          </div>
-          <div style="display:flex;gap:4px;">
-            <button type="button" id="qlSaveVocabBtn" class="btn-add-glossary" style="padding:2px 8px;font-size:10.8px;">⭐ Lưu từ</button>
-            <button type="button" id="qlCloseBoxBtn" class="btn-toggle-key" style="padding:2px 6px;font-size:10.5px;">✕</button>
-          </div>
-        </div>
-        <div class="vocab-meaning">🎯 ${escapeHtml(res.meaning || "")}</div>
-        ${
-          meaningsList.length > 1
-            ? `<div class="vocab-meanings-box">
-                <div class="vocab-section-heading">📚 Các lớp nghĩa của từ:</div>
-                ${meaningsList
-                  .map(
-                    (m, idx) => `
-                  <div class="vocab-meaning-sense-row">
-                    <span class="vocab-sense-idx">${idx + 1}.</span>
-                    ${m.pos ? `<span class="vocab-pos ${getVocabPosClass(m.pos)}" style="font-size:9.5px;padding:0.5px 5px;">${escapeHtml(m.pos)}</span>` : ""}
-                    <span class="vocab-sense-gloss">${escapeHtml(m.gloss || "")}</span>
-                    ${m.sample ? `<span class="vocab-sense-sample">${escapeHtml(m.sample)}</span>` : ""}
-                  </div>`
-                  )
-                  .join("")}
-              </div>`
-            : ""
+        if (chrome.runtime.lastError || !res?.ok) {
+          vocabQuickLookupBox.innerHTML = `<div style="color:#fca5a5;font-size:11.5px;">⚠ Không thể tra từ lúc này. Vui lòng thử lại!</div>`;
+          return;
         }
-        ${res.usage ? `<div class="vocab-usage-box">✍️ <b>Cách dùng &amp; Dấu câu:</b> ${escapeHtml(res.usage)}</div>` : ""}
-        ${
-          exList.length
-            ? `<div class="vocab-examples-box">
-                <div class="vocab-section-heading">🗣️ Ví dụ đặt câu:</div>
-                ${exList
-                  .map(
-                    (ex, idx) => `
-                  <div class="vocab-ex-item">
-                    <span class="vocab-ex-orig ql-ex-speak" data-ex-idx="${idx}" title="Bấm để nghe câu này">🔊 ${escapeHtml(ex.orig || "")}</span>
-                    ${ex.pron ? `<span class="vocab-ex-pron">${escapeHtml(ex.pron)}</span>` : ""}
-                    ${ex.trans ? `<span class="vocab-ex-trans">➔ ${escapeHtml(ex.trans)}</span>` : ""}
-                  </div>`
-                  )
-                  .join("")}
-              </div>`
-            : ""
-        }
-        ${
-          collocList.length
-            ? `<div class="vocab-syn-row">
-                <span style="font-weight:600;color:#94a3b8;">🧩 Cụm từ:</span>
-                ${collocList.map((c) => `<span class="vocab-syn-pill">${escapeHtml(c)}</span>`).join("")}
-              </div>`
-            : ""
-        }
-      `;
 
-      document.getElementById("qlSpeakWordBtn")?.addEventListener("click", () => {
+        const srcLang =
+          res.sourceLang ||
+          res.lang ||
+          selectedLearningLang ||
+          resolveVocabItemLang({ word: res.word || word, sentence });
+        const langBadge = getLangShortBadge(srcLang);
+        const pronDisp = formatVocabPron(res.pron, srcLang);
+        const meaningsList = Array.isArray(res.meanings) ? res.meanings.filter((m) => m && m.gloss) : [];
+        const posVariants = Array.isArray(res.posVariants) ? res.posVariants.filter((v) => v && v.pos && v.desc) : [];
+        const exList = Array.isArray(res.examples) ? res.examples.slice(0, 3) : [];
+        const collocList = Array.isArray(res.collocations) ? res.collocations.slice(0, 5) : [];
+        const factText = res.funFact || res.fact || "";
+
         speakWordWithNativeVoice(res.word || word, srcLang);
-      });
-      vocabQuickLookupBox.querySelectorAll(".ql-ex-speak").forEach((el) => {
-        el.addEventListener("click", () => {
-          const ex = exList[Number(el.dataset.exIdx) || 0];
-          if (ex?.orig) speakWordWithNativeVoice(ex.orig, srcLang);
+
+        vocabQuickLookupBox.innerHTML = `
+          <div class="vocab-item-top">
+            <div class="vocab-word-group">
+              <span class="vocab-word" id="qlSpeakWordBtn" title="Bấm nghe phát âm">🔊 ${escapeHtml(res.word || word)}</span>
+              ${res.baseForm ? `<span class="vocab-baseform">gốc: ${escapeHtml(res.baseForm)}</span>` : ""}
+              ${langBadge ? `<span class="vocab-lang-pill">${escapeHtml(langBadge)}</span>` : ""}
+              ${pronDisp ? `<span class="vocab-pron">${escapeHtml(pronDisp)}</span>` : ""}
+              ${res.pos ? `<span class="vocab-pos ${getVocabPosClass(res.pos)}">${escapeHtml(res.pos)}</span>` : ""}
+              ${res.cefr ? `<span class="vocab-cefr-pill">${escapeHtml(res.cefr)}</span>` : ""}
+            </div>
+            <div style="display:flex;gap:4px;">
+              <button type="button" id="qlSaveVocabBtn" class="btn-add-glossary" style="padding:2px 8px;font-size:10.8px;">⭐ Lưu từ</button>
+              <button type="button" id="qlCloseBoxBtn" class="btn-toggle-key" style="padding:2px 6px;font-size:10.5px;">✕</button>
+            </div>
+          </div>
+          <div class="vocab-meaning">🎯 ${escapeHtml(res.meaning || "")}</div>
+          ${
+            meaningsList.length > 1
+              ? `<div class="vocab-meanings-box">
+                  <div class="vocab-section-heading">📚 Các lớp nghĩa của từ:</div>
+                  ${meaningsList
+                    .map(
+                      (m, idx) => `
+                    <div class="vocab-meaning-sense-row">
+                      <span class="vocab-sense-idx">${idx + 1}.</span>
+                      ${m.pos ? `<span class="vocab-pos ${getVocabPosClass(m.pos)}" style="font-size:9.5px;padding:0.5px 5px;">${escapeHtml(m.pos)}</span>` : ""}
+                      <span class="vocab-sense-gloss">${escapeHtml(m.gloss || "")}</span>
+                      ${m.sample ? `<span class="vocab-sense-sample">${escapeHtml(m.sample)}</span>` : ""}
+                    </div>`
+                    )
+                    .join("")}
+                </div>`
+              : ""
+          }
+          ${
+            posVariants.length > 0
+              ? `<div class="vocab-multipos-box">
+                  <div class="vocab-section-heading">🔄 So sánh từ loại khác nhau:</div>
+                  ${posVariants
+                    .map(
+                      (v) => `
+                    <div class="vocab-multipos-row">
+                      <span class="vocab-pos ${getVocabPosClass(v.pos)}" style="font-size:9.5px;padding:0.5px 5px;">${escapeHtml(v.pos)}</span>
+                      <span class="vocab-multipos-text">${escapeHtml(v.desc)}</span>
+                    </div>`
+                    )
+                    .join("")}
+                </div>`
+              : ""
+          }
+          ${res.usage ? `<div class="vocab-usage-box">✍️ <b>Cách dùng &amp; Dấu câu:</b> ${escapeHtml(res.usage)}</div>` : ""}
+          ${res.note ? `<div class="vocab-ctx" style="font-style:normal;">💡 <b>Ghi chú:</b> ${escapeHtml(res.note)}</div>` : ""}
+          ${
+            exList.length
+              ? `<div class="vocab-examples-box">
+                  <div class="vocab-section-heading">🗣️ Ví dụ đặt câu:</div>
+                  ${exList
+                    .map(
+                      (ex, idx) => `
+                    <div class="vocab-ex-item">
+                      <span class="vocab-ex-orig ql-ex-speak" data-ex-idx="${idx}" title="Bấm để nghe câu này">🔊 ${escapeHtml(ex.orig || "")}</span>
+                      ${ex.pron ? `<span class="vocab-ex-pron">${escapeHtml(ex.pron)}</span>` : ""}
+                      ${ex.trans ? `<span class="vocab-ex-trans">➔ ${escapeHtml(ex.trans)}</span>` : ""}
+                    </div>`
+                    )
+                    .join("")}
+                </div>`
+              : ""
+          }
+          ${factText ? `<div class="vocab-fact-box">✨ <b>Fact &amp; Mẹo nhớ:</b> ${escapeHtml(factText)}</div>` : ""}
+          ${
+            collocList.length
+              ? `<div class="vocab-syn-row">
+                  <span style="font-weight:600;color:#94a3b8;">🧩 Cụm từ:</span>
+                  ${collocList.map((c) => `<span class="vocab-syn-pill">${escapeHtml(c)}</span>`).join("")}
+                </div>`
+              : ""
+          }
+        `;
+
+        document.getElementById("qlSpeakWordBtn")?.addEventListener("click", () => {
+          speakWordWithNativeVoice(res.word || word, srcLang);
         });
-      });
-      document.getElementById("qlCloseBoxBtn")?.addEventListener("click", () => {
-        vocabQuickLookupBox.style.display = "none";
-      });
-      const saveQlBtn = document.getElementById("qlSaveVocabBtn");
-      saveQlBtn?.addEventListener("click", async () => {
-        const storedVocab = await chrome.storage.local.get({ savedVocab: [] });
-        const curList = Array.isArray(storedVocab.savedVocab) ? storedVocab.savedVocab : [];
-        const finalLang =
-          srcLang ||
-          (learningLangSelect && learningLangSelect.value !== "all" ? learningLangSelect.value : "en");
-        const newEntry = {
-          word: res.word || word,
-          baseForm: res.baseForm || "",
-          lang: finalLang,
-          pron: res.pron || "",
-          pos: res.pos || "Từ vựng",
-          posCategory: res.posCategory || "",
-          meaning: res.meaning || "",
-          meanings: meaningsList,
-          usage: res.usage || "",
-          note: res.note || "",
-          sentence: sentence !== word ? sentence : (exList[0]?.orig || ""),
-          cefr: res.cefr || "",
-          posVariants: Array.isArray(res.posVariants) ? res.posVariants : [],
-          examples: exList,
-          funFact: res.funFact || "",
-          collocations: collocList,
-          savedAt: Date.now()
-        };
-        const existIdx = curList.findIndex(
-          (x) => (x.word || "").toLowerCase() === newEntry.word.toLowerCase() && (x.lang || "") === finalLang
-        );
-        if (existIdx >= 0) curList[existIdx] = newEntry;
-        else curList.unshift(newEntry);
-        const nextList = curList.slice(0, 300);
-        await chrome.storage.local.set({ savedVocab: nextList });
-        await awardToadXp(4);
-        renderVocabNotebook(nextList);
-        saveQlBtn.textContent = "✓ Đã lưu (+4 XP)";
-        triggerMicroToast("⭐ Đã lưu vào Sổ từ vựng!");
-      });
-    });
+        vocabQuickLookupBox.querySelectorAll(".ql-ex-speak").forEach((el) => {
+          el.addEventListener("click", () => {
+            const ex = exList[Number(el.dataset.exIdx) || 0];
+            if (ex?.orig) speakWordWithNativeVoice(ex.orig, srcLang);
+          });
+        });
+        document.getElementById("qlCloseBoxBtn")?.addEventListener("click", () => {
+          vocabQuickLookupBox.style.display = "none";
+        });
+        const saveQlBtn = document.getElementById("qlSaveVocabBtn");
+        saveQlBtn?.addEventListener("click", async () => {
+          const storedVocab = await chrome.storage.local.get({ savedVocab: [] });
+          const curList = Array.isArray(storedVocab.savedVocab) ? storedVocab.savedVocab : [];
+          const finalLang = srcLang || selectedLearningLang || "en";
+          const newEntry = {
+            word: res.word || word,
+            baseForm: res.baseForm || "",
+            lang: finalLang,
+            pron: res.pron || "",
+            pos: res.pos || "Từ vựng",
+            posCategory: res.posCategory || "",
+            meaning: res.meaning || "",
+            meanings: meaningsList,
+            usage: res.usage || "",
+            note: res.note || "",
+            sentence: sentence !== word ? sentence : (exList[0]?.orig || ""),
+            cefr: res.cefr || "",
+            posVariants,
+            examples: exList,
+            funFact: factText,
+            collocations: collocList,
+            savedAt: Date.now()
+          };
+          const existIdx = curList.findIndex((x) => {
+            const sameWord = (x.word || "").trim().toLowerCase() === newEntry.word.trim().toLowerCase();
+            if (!sameWord) return false;
+            const xLang = x.lang || resolveVocabItemLang(x);
+            return !xLang || !finalLang || xLang === finalLang;
+          });
+          const isNewWord = existIdx < 0;
+          if (!isNewWord) {
+            curList[existIdx] = mergeSavedVocabEntry(curList[existIdx], newEntry);
+          } else {
+            curList.unshift(newEntry);
+          }
+          const nextList = curList.slice(0, 300);
+          await chrome.storage.local.set({ savedVocab: nextList });
+          if (isNewWord) {
+            await awardToadXp(4);
+            saveQlBtn.textContent = "✓ Đã lưu (+4 XP)";
+            triggerMicroToast("⭐ Đã lưu từ mới vào Sổ từ vựng (+4 XP)!");
+          } else {
+            saveQlBtn.textContent = "✓ Đã cập nhật";
+            triggerMicroToast("⭐ Đã cập nhật từ trong Sổ (giữ nguyên SRS)!");
+          }
+          renderVocabNotebook(nextList);
+        });
+      }
+    );
   }
 
   vocabQuickLookupBtn?.addEventListener("click", runPopupQuickLookup);
@@ -2270,6 +2459,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (aDue !== bDue) return aDue - bDue;
       return (a.srsNextAt || 0) - (b.srsNextAt || 0);
     });
+    if (flashcardTargetKey) {
+      const targetIdx = deck.findIndex((x) => getVocabItemKey(x) === flashcardTargetKey);
+      flashcardTargetKey = "";
+      if (targetIdx >= 0) {
+        flashcardIdx = targetIdx;
+      }
+    }
     if (flashcardIdx >= deck.length) flashcardIdx = 0;
     if (flashcardIdx < 0) flashcardIdx = deck.length - 1;
     const card = deck[flashcardIdx];
@@ -2299,7 +2495,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 ${cardPron ? `<div class="flashcard-pron">${escapeHtml(cardPron)}</div>` : ""}
                 <div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
                   <button type="button" id="fcSpeakBtn" class="btn-toggle-key" style="font-size:11px;padding:3px 9px;">🔊 Phát âm</button>
-                  <span style="font-size:11px;color:#94a3b8;align-self:center;">${escapeHtml(intervalLabel)} • Bấm thẻ để lật</span>
+                  <span style="font-size:11px;color:#94a3b8;align-self:center;">${escapeHtml(intervalLabel)}</span>
                 </div>
               </div>`
             : `<div class="flashcard-back">
@@ -2312,12 +2508,16 @@ document.addEventListener("DOMContentLoaded", async () => {
               </div>`
         }
       </div>
-      <div class="flashcard-srs-row">
-        <button type="button" class="srs-btn srs-again" data-srs="again">😵 Quên</button>
-        <button type="button" class="srs-btn srs-hard" data-srs="hard">😓 Khó</button>
-        <button type="button" class="srs-btn srs-good" data-srs="good">🙂 Nhớ</button>
-        <button type="button" class="srs-btn srs-easy" data-srs="easy">😎 Dễ (+10 XP)</button>
-      </div>
+      ${
+        !flashcardFlipped
+          ? `<div class="flashcard-flip-hint" id="fcFlipHintBtn">👆 Bấm vào thẻ để lật xem nghĩa &amp; ví dụ</div>`
+          : `<div class="flashcard-srs-row">
+              <button type="button" class="srs-btn srs-again" data-srs="again">😵 Quên</button>
+              <button type="button" class="srs-btn srs-hard" data-srs="hard">😓 Khó</button>
+              <button type="button" class="srs-btn srs-good" data-srs="good">🙂 Nhớ</button>
+              <button type="button" class="srs-btn srs-easy" data-srs="easy">😎 Dễ (+10 XP)</button>
+            </div>`
+      }
       <div class="flashcard-controls">
         <button type="button" id="fcPrevBtn" class="btn-toggle-key">← Trước</button>
         <button type="button" id="fcShuffleBtn" class="btn-toggle-key">🔀 Trộn</button>
@@ -2329,6 +2529,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("flashcardCardBox")?.addEventListener("click", (e) => {
       if (e.target.closest("#fcSpeakBtn")) return;
       flashcardFlipped = !flashcardFlipped;
+      renderFlashcard();
+    });
+    document.getElementById("fcFlipHintBtn")?.addEventListener("click", () => {
+      flashcardFlipped = true;
       renderFlashcard();
     });
     document.getElementById("fcSpeakBtn")?.addEventListener("click", (e) => {
@@ -2366,6 +2570,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     flashcardStage.querySelectorAll(".srs-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const grade = btn.dataset.srs || "good";
+        // Pick the next unreviewed due card in circular deck order BEFORE re-sorting so 0 due cards get skipped
+        let nextTarget = null;
+        for (let step = 1; step < deck.length; step++) {
+          const cand = deck[(flashcardIdx + step) % deck.length];
+          if (!cand.srsNextAt || cand.srsNextAt <= now) {
+            nextTarget = cand;
+            break;
+          }
+        }
+        if (!nextTarget && deck.length > 1) {
+          nextTarget = deck[(flashcardIdx + 1) % deck.length];
+        }
+        flashcardTargetKey = nextTarget ? getVocabItemKey(nextTarget) : "";
+
         const srsPatch = computeNextSrsState(card, grade);
         await updateCardInStorage((item) => ({ ...item, ...srsPatch }));
         const xpGain = grade === "easy" ? 10 : grade === "good" ? 6 : 3;
@@ -2373,7 +2591,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         triggerToadHop();
         triggerMicroToast(`+${xpGain} XP • SRS đã lên lịch!`);
         flashcardFlipped = false;
-        flashcardIdx = (flashcardIdx + 1) % deck.length;
+        if (!flashcardTargetKey) {
+          flashcardIdx = 0;
+        }
         renderFlashcard();
       });
     });
@@ -2387,6 +2607,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderVocabNotebook(stored.savedVocab || []);
 
   learningLangSelect?.addEventListener("change", async () => {
+    flashcardIdx = 0;
+    flashcardFlipped = false;
     await chrome.storage.local.set({ learningLang: learningLangSelect.value });
     renderVocabNotebook(cachedVocabList);
     if (paneFlashcardSub && paneFlashcardSub.style.display !== "none") renderFlashcard();
@@ -2399,6 +2621,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         renderFlashcard();
       }
     }
+    if (area === "local" && changes.toadStats) {
+      renderToadStats(changes.toadStats.newValue);
+    }
     if (area === "local" && changes.learningLang && learningLangSelect) {
       learningLangSelect.value = changes.learningLang.newValue || "all";
       renderVocabNotebook(cachedVocabList);
@@ -2409,9 +2634,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (exportVocabBtn) {
     exportVocabBtn.addEventListener("click", async () => {
       const s = await chrome.storage.local.get({ savedVocab: [] });
-      const list = s.savedVocab || [];
+      const rawList = s.savedVocab || [];
+      const activeLang = learningLangSelect?.value || "all";
+      const list = filterVocabByActiveLang(rawList);
       if (!list.length) {
-        showStatus("⚠ Sổ từ vựng đang trống, hãy chạm từ trên phụ đề video để lưu trước nhé!", "err");
+        showStatus(
+          rawList.length > 0
+            ? "⚠ Chưa có từ vựng nào thuộc ngôn ngữ đang chọn để xuất!"
+            : "⚠ Sổ từ vựng đang trống, hãy chạm từ trên phụ đề video để lưu trước nhé!",
+          "err"
+        );
         return;
       }
       const lines = list.map((v, i) => {
@@ -2458,7 +2690,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `VIE-Translate-Vocab-${new Date().toISOString().slice(0, 10)}.txt`;
+      const langSuffix = activeLang !== "all" ? `-${activeLang}` : "";
+      a.download = `VIE-Translate-Vocab${langSuffix}-${new Date().toISOString().slice(0, 10)}.txt`;
       a.click();
       URL.revokeObjectURL(url);
       showStatus(`✓ Đã xuất ${list.length} từ vựng ra file .txt!`, "ok");
@@ -2468,12 +2701,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (exportAnkiBtn) {
     exportAnkiBtn.addEventListener("click", async () => {
       const s = await chrome.storage.local.get({ savedVocab: [] });
-      const list = s.savedVocab || [];
+      const rawList = s.savedVocab || [];
+      const activeLang = learningLangSelect?.value || "all";
+      const list = filterVocabByActiveLang(rawList);
       if (!list.length) {
-        showStatus("⚠ Sổ từ vựng đang trống!", "err");
+        showStatus(
+          rawList.length > 0 ? "⚠ Chưa có từ vựng nào thuộc ngôn ngữ đang chọn để xuất Anki!" : "⚠ Sổ từ vựng đang trống!",
+          "err"
+        );
         return;
       }
-      const csvEsc = (v) => `"${String(v || "").replace(/"/g, '""')}"`;
+      const csvEsc = (v) => `"${String(v || "").replace(/\r?\n/g, "<br>").replace(/"/g, '""')}"`;
       const rows = list.map((v) => {
         const vLang = resolveVocabItemLang(v);
         const pronText = formatVocabPron(v.pron, vLang);
@@ -2495,7 +2733,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `VIE-Translate-Anki-${new Date().toISOString().slice(0, 10)}.csv`;
+      const langSuffix = activeLang !== "all" ? `-${activeLang}` : "";
+      a.download = `VIE-Translate-Anki${langSuffix}-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
       triggerMicroToast(`📥 Đã xuất ${list.length} thẻ Anki CSV!`);
@@ -2513,6 +2752,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           enabled: all.enabled,
           dualSub: all.dualSub,
           provider: all.provider,
+          fallbackToFree: all.fallbackToFree,
+          autoAudioNoCC: all.autoAudioNoCC,
+          mobileFloatingDock: all.mobileFloatingDock,
+          chatReplyLang: all.chatReplyLang || "en",
           targetLang: all.targetLang,
           secondaryLang: all.secondaryLang,
           learningLang: all.learningLang || "all",
@@ -2537,8 +2780,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           selectionTranslate: all.selectionTranslate,
           hotkeysEnabled: all.hotkeysEnabled,
           autoCheckUpdates: all.autoCheckUpdates,
-          autoApplyUpdates: all.autoApplyUpdates
+          autoApplyUpdates: all.autoApplyUpdates,
+          toadStats: all.toadStats || { xp: 0, streakDays: 0, lastStudyDate: "" }
         },
+        toadStats: all.toadStats || { xp: 0, streakDays: 0, lastStudyDate: "" },
         customGlossary: Array.isArray(all.customGlossary) ? all.customGlossary : [],
         savedVocab: Array.isArray(all.savedVocab) ? all.savedVocab : []
       };
@@ -2602,12 +2847,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         const updates = { ...(data.settings || {}) };
         if (updates.subSize != null) updates.overlayScale = Number(updates.subSize) || 100;
         if (updates.subBottomPos != null) updates.overlayBottom = Number(updates.subBottomPos) || 6;
+        if (data.toadStats && typeof data.toadStats === "object") updates.toadStats = data.toadStats;
         if (Array.isArray(data.customGlossary)) updates.customGlossary = data.customGlossary;
         if (Array.isArray(data.savedVocab)) updates.savedVocab = data.savedVocab;
         await chrome.storage.local.set(updates);
         applySettingsToForm(updates);
         triggerMicroToast("📂 Đã khôi phục dữ liệu!");
-        showStatus("✓ Đã khôi phục Sổ từ, Glossary & Cài đặt thành công!", "ok");
+        showStatus("✓ Đã khôi phục Sổ từ, XP/Chuỗi ngày, Glossary & Cài đặt thành công!", "ok");
         if (updates.savedVocab) renderVocabNotebook(updates.savedVocab);
         if (updates.customGlossary) renderGlossaryList(updates.customGlossary);
       } catch {
@@ -2744,6 +2990,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if (addGlossaryBtn) {
     addGlossaryBtn.addEventListener("click", handleAddGlossary);
+  }
+
+  if (glossarySrcInput) {
+    glossarySrcInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        glossaryTargetInput?.focus();
+      }
+    });
   }
 
   if (glossaryTargetInput) {

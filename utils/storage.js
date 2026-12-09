@@ -108,6 +108,7 @@
     apiKey: "",
     geminiApiKey: "",
     groqApiKey: "",
+    backupKeys: "",
     model: "auto",
     detectedModel: "",
     availableModels: [],
@@ -140,6 +141,7 @@
     selectionTranslate: true,
     hotkeysEnabled: true,
     webpageBilingualMode: true,
+    chatReplyLang: "en",
     mobileFloatingDock: true,
     autoCheckUpdates: true,
     autoApplyUpdates: true,
@@ -529,10 +531,28 @@
     return typeof fixed.normalize === "function" ? fixed.normalize("NFC") : fixed;
   }
 
+  const TRAD_CHINESE_DISTINCT_RE =
+    /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東歡謝請問對習樣這裏裡個們會發後麼為無與實經還進動機頭師親萬億禮樂醫處號變讓識認議護譯證]/;
+  const VIETNAMESE_DISTINCT_CHAR_RE =
+    /[ăđơưĂĐƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịĩọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹẠẢẤẦẨẪẬẮẰẲẴẶẸẺẼẾỀỂỄỆỈỊĨỌỎỐỒỔỖỘỚỜỞỠỢỤỦŨỨỪỬỮỰỲỴỶỸ]/;
+  const VIETNAMESE_FUNC_WORD_RE =
+    /(?<![\p{L}\p{N}_])(không|được|nhưng|của|những|người|trong|chúng|mình|tôi|bạn|xin\s+chào|cảm\s+ơn|cám\s+ơn|tạm\s+biệt)(?![\p{L}\p{N}_])/iu;
+  const SPANISH_DISTINCT_RE =
+    /[ñ¿¡áíóú]/i;
+  const SPANISH_WORD_RE =
+    /(?<![\p{L}\p{N}_])(hola|gracias|por\s+favor|buenos|buenas|usted|ustedes|nosotros|también|después|porque|qué\s+tal)(?![\p{L}\p{N}_])/iu;
+  const FRENCH_CHAR_OR_CONTRACTION_RE =
+    /[àâçéèêëîïôûùœæ]|(?:^|[^\p{L}\p{N}_])(?:(?:l|d|j|qu)['’]\p{L}+|(?:c|n)['’](?:est|était|ai|as|a|ont|y)|s['’]il|aujourd['’]hui)(?![\p{L}\p{N}_])/iu;
+  const FRENCH_WORD_RE =
+    /(?<![\p{L}\p{N}_])(bonjour|bonsoir|merci|monsieur|madame|mademoiselle|boulangerie|beaucoup|pourquoi|toujours|jamais|avec|vous|nous)(?![\p{L}\p{N}_])/iu;
+  const NON_LATIN_LANG_CODES = new Set([
+    "ja", "ko", "zh-CN", "zh-TW", "th", "ru", "uk", "ar", "hi", "bn", "el", "he"
+  ]);
+
   function normalizeSourceLangCode(rawLang = "", sampleText = "") {
     const raw = String(rawLang || "").trim().replace(/_/g, "-");
     const lower = raw.toLowerCase();
-    if (lower) {
+    if (lower && lower !== "auto" && lower !== "all" && lower !== "orig" && lower !== "none") {
       if (lower === "zh" || lower === "zh-cn" || lower === "zh-sg" || lower.includes("hans") || lower === "cmn") {
         return "zh-CN";
       }
@@ -543,12 +563,14 @@
       if (lower === "iw") return "he";
       if (lower === "tl") return "fil";
       if (lower === "in" || lower === "jw") return "id";
-      if (lower === "nb" || lower === "nn") return "no";
+      if (lower === "nb" || lower === "nn" || lower === "nb-no") return "no";
       const exact = SUPPORTED_LANGUAGES.find((l) => l.code.toLowerCase() === lower);
       if (exact) return exact.code;
-      const primary = lower.split("-")[0];
-      const byPrimary = SUPPORTED_LANGUAGES.find((l) => l.code.toLowerCase() === primary);
-      if (byPrimary) return byPrimary.code;
+      if (/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/i.test(lower)) {
+        const primary = lower.split("-")[0];
+        const byPrimary = SUPPORTED_LANGUAGES.find((l) => l.code.toLowerCase() === primary);
+        if (byPrimary) return byPrimary.code;
+      }
     }
 
     const s = String(sampleText || "").trim();
@@ -556,7 +578,7 @@
     if (/[\u3040-\u30ff]/.test(s)) return "ja";
     if (/[\uac00-\ud7af\u1100-\u11ff]/.test(s)) return "ko";
     if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(s)) {
-      return /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東]/.test(s) ? "zh-TW" : "zh-CN";
+      return TRAD_CHINESE_DISTINCT_RE.test(s) ? "zh-TW" : "zh-CN";
     }
     if (/[\u0e00-\u0e7f]/.test(s)) return "th";
     if (/[\u0400-\u04ff]/.test(s)) return /[іїєґ]/i.test(s) ? "uk" : "ru";
@@ -565,17 +587,78 @@
     if (/[\u0980-\u09ff]/.test(s)) return "bn";
     if (/[\u0370-\u03ff]/.test(s)) return "el";
     if (/[\u0590-\u05ff]/.test(s)) return "he";
-    if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]/.test(s)) {
+    if (VIETNAMESE_DISTINCT_CHAR_RE.test(s) || VIETNAMESE_FUNC_WORD_RE.test(s)) {
       return "vi";
     }
-    if (/[œæç]|(?:\b(?:l'|d'|j'|qu'|c'est|n'est|aujourd'hui)\w*)/i.test(s) || /[èêëàâîïôûù]/i.test(s)) return "fr";
-    if (/[äöüß]/i.test(s)) return "de";
-    if (/[ñ¿¡]/i.test(s)) return "es";
-    if (/[ãõ]/i.test(s)) return "pt";
-    if (/[ğışçöü]/i.test(s) && /[ğış]/i.test(s)) return "tr";
     if (/[ąćęłńśźż]/i.test(s)) return "pl";
+    if (/[ğışİ]/.test(s)) return "tr";
+    if (/[äöüß]/i.test(s)) return "de";
+    if (/[ãõ]/i.test(s)) return "pt";
+    if (SPANISH_DISTINCT_RE.test(s) || SPANISH_WORD_RE.test(s)) return "es";
+    if (FRENCH_CHAR_OR_CONTRACTION_RE.test(s) || FRENCH_WORD_RE.test(s)) return "fr";
     if (/[a-zA-Z]/.test(s)) return "en";
     return "";
+  }
+
+  function detectLanguageForSpeech(text, hintLang = "") {
+    const cleanText = String(text || "").replace(/[♪♫♬♩♯]+/g, " ").trim();
+    const rawHint = String(hintLang || "").trim();
+    const hasCjkInText = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(cleanText);
+    const isPureLatinText =
+      Boolean(cleanText) &&
+      /[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]/.test(cleanText) &&
+      !/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u09ff\u0370-\u03ff\u0590-\u05ff]/.test(cleanText);
+
+    if (rawHint && !/^(?:all|auto|orig|none)$/i.test(rawHint)) {
+      // If caller passed a Japanese context sentence containing Kana while text is pure Kanji
+      if (/[\u3040-\u30ff]/.test(rawHint) && hasCjkInText) {
+        return "ja-JP";
+      }
+      // Check if rawHint is a language code or BCP-47 tag (e.g. "ja", "fr", "zh-TW", "ja-JP", "fr-FR")
+      if (/^[a-z]{2,3}(?:[-_][a-z0-9]{2,4})?$/i.test(rawHint)) {
+        const directBcp = LANG_BCP47_MAP[rawHint];
+        const normCode = normalizeSourceLangCode(rawHint, "");
+        const resolvedCode = directBcp ? rawHint : normCode;
+        const resolvedBcp =
+          directBcp ||
+          (normCode && LANG_BCP47_MAP[normCode]) ||
+          Object.values(LANG_BCP47_MAP).find((v) => v.toLowerCase() === rawHint.replace(/_/g, "-").toLowerCase()) ||
+          "";
+        if (resolvedBcp) {
+          // Guard against stale non-Latin hint (e.g. "ja") applied to a pure Latin word (e.g. "hello"),
+          // or generic "en" hint applied to clearly non-English script/diacritics
+          const canonicalCode =
+            resolvedCode && LANG_BCP47_MAP[resolvedCode]
+              ? resolvedCode
+              : Object.keys(LANG_BCP47_MAP).find((k) => LANG_BCP47_MAP[k] === resolvedBcp) || "";
+          if (canonicalCode && NON_LATIN_LANG_CODES.has(canonicalCode) && isPureLatinText) {
+            const textDetected = normalizeSourceLangCode("", cleanText);
+            return (textDetected && LANG_BCP47_MAP[textDetected]) || "en-US";
+          }
+          if (canonicalCode === "en" && cleanText) {
+            const textDetected = normalizeSourceLangCode("", cleanText);
+            if (textDetected && textDetected !== "en" && LANG_BCP47_MAP[textDetected]) {
+              return LANG_BCP47_MAP[textDetected];
+            }
+          }
+          return resolvedBcp;
+        }
+      } else {
+        // Caller passed a full context sentence as hintLang
+        const inferredFromSentence = normalizeSourceLangCode("", rawHint);
+        if (inferredFromSentence && LANG_BCP47_MAP[inferredFromSentence]) {
+          if (!NON_LATIN_LANG_CODES.has(inferredFromSentence) || !isPureLatinText) {
+            if (inferredFromSentence !== "en") {
+              return LANG_BCP47_MAP[inferredFromSentence];
+            }
+          }
+        }
+      }
+    }
+
+    if (!cleanText) return "en-US";
+    const detectedCode = normalizeSourceLangCode("", cleanText);
+    return (detectedCode && LANG_BCP47_MAP[detectedCode]) || "en-US";
   }
 
   function normalizePosInfo(rawPos) {
@@ -742,6 +825,7 @@
     buildTranslationPrompts,
     normalizeUnicodeText,
     normalizeSourceLangCode,
+    detectLanguageForSpeech,
     normalizePosInfo,
     normalizeLookupResult,
     parseJsonSafe(rawText) {
@@ -761,9 +845,13 @@
         return null;
       }
     },
-    buildLookupPrompt(word, sentence, targetLang = "vi") {
+    buildLookupPrompt(word, sentence, targetLang = "vi", sourceLangHint = "") {
       const langName = LANGUAGE_NAMES[targetLang] || targetLang || "Tiếng Việt";
-      return `Phân tích từ vựng chuyên sâu '${word}'${sentence && sentence !== word ? ` trong ngữ cảnh câu: "${sentence}"` : ""}.
+      const normSrc = sourceLangHint ? (normalizeSourceLangCode(sourceLangHint, "") || sourceLangHint) : "";
+      const srcHintLine = normSrc
+        ? `\nNgôn ngữ nguồn gợi ý ưu tiên: ${LANGUAGE_NAMES[normSrc] || normSrc} (${normSrc}).`
+        : "";
+      return `Phân tích từ vựng chuyên sâu '${word}'${sentence && sentence !== word ? ` trong ngữ cảnh câu: "${sentence}"` : ""}.${srcHintLine}
 Hỗ trợ mọi ngôn ngữ nguồn (Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Nga, Thái...). Giải thích sang ngôn ngữ đích: ${langName}.
 YÊU CẦU QUAN TRỌNG:
 1. Chỉ rõ TỪ LOẠI chuẩn xác (Noun/Danh từ, Verb/Động từ, Adjective/Tính từ, Adverb/Trạng từ, Preposition/Giới từ, Conjunction/Liên từ, Particle/Trợ từ, Classifier/Lượng từ, Phrasal Verb, Idiom...).

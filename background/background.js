@@ -295,7 +295,7 @@ function isAuthError(err) {
 function markKeyCooldown(key, err) {
   const clean = (key || "").trim();
   if (!clean) return;
-  const duration = clean === "pollinations_free"
+  const duration = clean === "pollinations_free" || clean === "free_no_key"
     ? FREE_AI_COOLDOWN_MS
     : (isBillingError(err) || isAuthError(err) || err?.status === 402)
     ? KEY_LONG_COOLDOWN_MS
@@ -304,8 +304,43 @@ function markKeyCooldown(key, err) {
   schedulePersistKeyCooldowns();
 }
 
-function getKeyProvider(key, settings) {
-  const clean = (key || "").trim();
+function sanitizeSingleKeyToken(raw) {
+  let entry = String(raw || "").trim();
+  if (!entry || entry.startsWith("#") || entry.startsWith("//")) return "";
+  if (entry === "pollinations_free" || entry === "free_no_key") return entry;
+  if (/^https?:\/\//i.test(entry)) {
+    entry = entry.replace(/\s*\|\s*/, "|");
+    const pipeIdx = entry.indexOf("|");
+    if (pipeIdx <= 6 || pipeIdx === entry.length - 1) return "";
+  } else {
+    entry = entry.replace(/^([a-z_]{2,16})\s*:\s*/i, "$1:");
+  }
+  if (/\s/.test(entry) || /[^\x21-\x7E]/.test(entry)) return "";
+  return entry;
+}
+
+function parseCleanBackupKeys(rawBackupText) {
+  if (!rawBackupText) return [];
+  const out = [];
+  for (const rawLine of String(rawBackupText).split(/[\r\n,;]+/)) {
+    let line = rawLine.trim();
+    if (!line || line.startsWith("#") || line.startsWith("//")) continue;
+    line = line.replace(/\s+(?:#|\/\/).*$/, "").trim();
+    if (!line) continue;
+    line = line
+      .replace(/(https?:\/\/[^|\s]+)\s*\|\s*(?=\S)/gi, "$1|")
+      .replace(/\b([a-z_]{2,16})\s*:\s*(?=\S)/gi, (m, p1) => (/^(?:https?|ftp)$/i.test(p1) ? m : `${p1}:`));
+    const parts = /\s/.test(line) ? line.split(/\s+/) : [line];
+    for (const part of parts) {
+      const clean = sanitizeSingleKeyToken(part);
+      if (clean) out.push(clean);
+    }
+  }
+  return out;
+}
+
+function getKeyProvider(key, settings, { allowProviderFallback = true } = {}) {
+  const clean = sanitizeSingleKeyToken(key);
   if (!clean) return "";
   if (clean === "pollinations_free") return "free_ai";
   if (clean === "free_no_key") return "openai";
@@ -313,31 +348,51 @@ function getKeyProvider(key, settings) {
   if (detected === "gemini" || detected === "groq" || detected === "openai" || detected === "free_ai") {
     return detected;
   }
-  if (clean === (settings?.openaiApiKey || "").trim()) return "openai";
-  if (clean === (settings?.groqApiKey || "").trim()) return "groq";
-  if (clean === (settings?.geminiApiKey || "").trim()) return "gemini";
-  if (settings?.provider === "groq" || settings?.provider === "gemini" || settings?.provider === "openai") {
+  if (clean === sanitizeSingleKeyToken(settings?.openaiApiKey)) return "openai";
+  if (clean === sanitizeSingleKeyToken(settings?.groqApiKey)) return "groq";
+  if (clean === sanitizeSingleKeyToken(settings?.geminiApiKey)) return "gemini";
+  if (
+    allowProviderFallback &&
+    (settings?.provider === "groq" || settings?.provider === "gemini" || settings?.provider === "openai")
+  ) {
     return settings.provider;
   }
   return "";
 }
 
 function buildKeyPool(settings, rawKey) {
-  const list = [
-    rawKey,
-    ...String(settings?.backupKeys || "").split(/[\s,;]+/),
-    settings?.geminiApiKey,
-    settings?.groqApiKey,
-    settings?.openaiApiKey
+  const primaryClean = sanitizeSingleKeyToken(rawKey);
+  const backupItems = parseCleanBackupKeys(settings?.backupKeys);
+  const storedItems = [
+    sanitizeSingleKeyToken(settings?.geminiApiKey),
+    sanitizeSingleKeyToken(settings?.groqApiKey),
+    sanitizeSingleKeyToken(settings?.openaiApiKey)
   ];
+
+  const out = [];
   const seen = new Set();
-  return list
-    .map((k) => (k || "").trim())
-    .filter((k) => k && getKeyProvider(k, settings) && !seen.has(k) && seen.add(k));
+
+  if (primaryClean && getKeyProvider(primaryClean, settings, { allowProviderFallback: true })) {
+    seen.add(primaryClean);
+    out.push(primaryClean);
+  }
+  for (const bk of backupItems) {
+    if (bk && !seen.has(bk) && getKeyProvider(bk, settings, { allowProviderFallback: false })) {
+      seen.add(bk);
+      out.push(bk);
+    }
+  }
+  for (const sk of storedItems) {
+    if (sk && !seen.has(sk) && getKeyProvider(sk, settings, { allowProviderFallback: false })) {
+      seen.add(sk);
+      out.push(sk);
+    }
+  }
+  return out;
 }
 
 function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = []) {
-  const cleanWin = (winningKey || "").trim();
+  const cleanWin = sanitizeSingleKeyToken(winningKey);
   if (
     !cleanWin ||
     !winningProvider ||
@@ -349,23 +404,33 @@ function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = [
   ) {
     return;
   }
-  const currentPrimary = (
+  const currentPrimary = sanitizeSingleKeyToken(
     settings?.apiKey ||
-    (settings?.provider === "openai" ? settings?.openaiApiKey : settings?.provider === "groq" ? settings?.groqApiKey : settings?.geminiApiKey) ||
-    ""
-  ).trim();
+      (settings?.provider === "openai"
+        ? settings?.openaiApiKey
+        : settings?.provider === "groq"
+        ? settings?.groqApiKey
+        : settings?.geminiApiKey) ||
+      ""
+  );
   const prevProvider = settings?.provider || "";
   if (cleanWin === currentPrimary && (!prevProvider || prevProvider === winningProvider)) return;
 
-  // Preserve ALL user keys: promote winningKey to active slot and move exhausted/previous key(s) to the back of backupKeys
-  const existingBackups = String(settings?.backupKeys || "")
-    .split(/[\s,;]+/)
-    .map((k) => k.trim())
-    .filter(Boolean);
+  // Preserve ALL valid user keys: promote winningKey to active slot and move exhausted/previous key(s) to the back of backupKeys
+  const existingBackups = parseCleanBackupKeys(settings?.backupKeys).filter((k) =>
+    Boolean(getKeyProvider(k, settings, { allowProviderFallback: false }))
+  );
   const rotatedToBack = [];
   for (const fk of [...failedKeys, currentPrimary]) {
-    const c = (fk || "").trim();
-    if (c && c !== cleanWin && c !== "pollinations_free" && c !== "free_no_key" && !rotatedToBack.includes(c)) {
+    const c = sanitizeSingleKeyToken(fk);
+    if (
+      c &&
+      c !== cleanWin &&
+      c !== "pollinations_free" &&
+      c !== "free_no_key" &&
+      getKeyProvider(c, settings, { allowProviderFallback: false }) &&
+      !rotatedToBack.includes(c)
+    ) {
       rotatedToBack.push(c);
     }
   }
@@ -423,9 +488,28 @@ function resolveProviderConfig(settings) {
     return { provider: "gtx", rawKey: "" };
   }
 
-  let rawKey = p === "openai"
-    ? (settings.openaiApiKey || settings.apiKey || "").trim()
-    : (settings.apiKey || (p === "groq" ? settings.groqApiKey : settings.geminiApiKey) || "").trim();
+  const apiKeyTrim = (settings.apiKey || "").trim();
+  const apiKeyProv = self.VieStorage.detectProviderFromKey(apiKeyTrim);
+  let rawKey = "";
+  if (p === "openai") {
+    rawKey = (
+      settings.openaiApiKey ||
+      (apiKeyProv === "openai" ? apiKeyTrim : "") ||
+      apiKeyTrim
+    ).trim();
+  } else if (p === "groq") {
+    rawKey = (
+      settings.groqApiKey ||
+      (apiKeyProv === "groq" ? apiKeyTrim : "") ||
+      apiKeyTrim
+    ).trim();
+  } else {
+    rawKey = (
+      settings.geminiApiKey ||
+      (apiKeyProv === "gemini" ? apiKeyTrim : "") ||
+      apiKeyTrim
+    ).trim();
+  }
 
   if (!rawKey && p === "openai" && self.VieOpenAI?.isZeroKeyBaseUrl?.(settings.openaiBaseUrl)) {
     const isPollinations = String(settings.openaiBaseUrl || "").toLowerCase().includes("pollinations.ai");
@@ -471,14 +555,19 @@ async function withKeyPool(settings, rawKey, fn) {
     } catch (err) {
       lastErr = err;
       failedKeys.push(key);
-      if (isQuotaError(err) || isBillingError(err) || isAuthError(err)) {
+      const isZeroToken = key === "pollinations_free" || key === "free_no_key";
+      const isZeroTransient =
+        isZeroToken &&
+        (err?.status >= 500 || err?.isTimeout || err?.isNetworkError || err?.name === "AbortError");
+      if (isQuotaError(err) || isBillingError(err) || isAuthError(err) || isZeroTransient) {
         quotaHits++;
         markKeyCooldown(key, err);
       }
     }
   }
+  const realKeysInPool = pool.filter((k) => k && k !== "pollinations_free" && k !== "free_no_key");
   const e = lastErr || new Error("no key available");
-  e.allKeysExhausted = pool.length > 0 && (avail.length === 0 || quotaHits === avail.length);
+  e.allKeysExhausted = realKeysInPool.length > 0 && (avail.length === 0 || quotaHits === avail.length);
   throw e;
 }
 
@@ -608,7 +697,14 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
             sub2Promise
           ]);
           const vi = postProcessTranslation(rawVi, cleanText, settings, ctx, persona, targetLang, glossaryList, splitMulti);
-          if (vi) setCached(cacheKey, vi);
+          if (vi) {
+            setCached(cacheKey, vi);
+            if (cacheKey !== `gtx:${baseCacheKey}`) setCached(`gtx:${baseCacheKey}`, vi);
+            if (!fastPreviewOnly || provider === "gtx" || !rawKey) {
+              engineStats.totalTranslated++;
+              engineStats.lastProvider = "gtx";
+            }
+          }
           return { vi, sub2, provider: "gtx" };
         } catch (err) {
           const msg = err?.message || "Lỗi dịch Google Translate";
@@ -814,13 +910,21 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
       }),
       sub2BatchPromise
     ]);
+    let gtxCount = 0;
     for (let i = 0; i < uncached.length; i++) {
       const src = uncached[i];
       const vi = postProcessTranslation(rawBatch[i] || "", src, settings, ctx, persona, targetLang, batchGlossary, splitMulti);
       if (vi) {
-        setCached(`gtx:${self.VieStorage.getCacheKey(src, settings)}`, vi);
+        const baseCk = self.VieStorage.getCacheKey(src, settings);
+        setCached(`gtx:${baseCk}`, vi);
+        if (provider !== "gtx") setCached(`${provider}:${baseCk}`, vi);
         results[src] = vi;
+        gtxCount++;
       }
+    }
+    if (gtxCount > 0) {
+      engineStats.totalTranslated += gtxCount;
+      engineStats.lastProvider = "gtx";
     }
     const out = { results, sub2Results, provider: "gtx" };
     if (gtxError) {
@@ -888,6 +992,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
           pushTabContext(tabId, videoTitle, src, vi);
           results[src] = vi;
           itemProviders[src] = usedProvider;
+          engineStats.totalTranslated++;
         } else {
           missingSrcs.push(src);
         }
@@ -903,6 +1008,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
               setCached(`gtx:${self.VieStorage.getCacheKey(mSrc, settings)}`, mVi);
               results[mSrc] = mVi;
               itemProviders[mSrc] = "gtx";
+              engineStats.totalTranslated++;
             }
           }
         } catch {}
@@ -919,6 +1025,8 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
           error: err?.message || "Lỗi dịch hàng loạt (Dự phòng Google Translate đang tắt)"
         };
       }
+      engineStats.gtxFallbacks++;
+      engineStats.lastProvider = "gtx";
       try {
         const recovered = await translateGtxBatch(uncached, targetLang, batchGlossary);
         for (let i = 0; i < uncached.length; i++) {
@@ -928,6 +1036,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
             setCached(`gtx:${self.VieStorage.getCacheKey(src, settings)}`, vi);
             results[src] = vi;
             itemProviders[src] = "gtx";
+            engineStats.totalTranslated++;
           }
         }
       } catch {}
@@ -1447,19 +1556,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           };
         } catch (err) {
           const errMsg = err?.message || "";
-          if (isQuotaError(err) || /402|429|free_limit/i.test(errMsg)) {
-            const sample = await self.VieGTX.translate("Hello world!", "vi");
-            return {
-              ok: true,
-              provider: "free_ai",
-              isQuotaExceeded: false,
-              modelUsed: "Pollinations AI + 5 Cổng Google Neural",
-              availableModels: ["openai-fast", "gtx-5-mirrors"],
-              sample: sample || "Xin chào thế giới!",
-              warning: "Pollinations AI đang nghỉ nhịp 45s (gói 0-Key), hệ thống tự động xoay sang 5 Cổng Google Neural tốc độ 0ms!"
-            };
-          }
-          throw err;
+          const isQuota = isQuotaError(err) || /402|429|free_limit/i.test(errMsg);
+          const sample = await self.VieGTX.translate("Hello world!", "vi");
+          return {
+            ok: true,
+            provider: "free_ai",
+            isQuotaExceeded: false,
+            modelUsed: "Pollinations AI + 5 Cổng Google Neural",
+            availableModels: ["openai-fast", "gtx-5-mirrors"],
+            sample: sample || "Xin chào thế giới!",
+            warning: isQuota
+              ? "Pollinations AI đang nghỉ nhịp 45s (gói 0-Key), hệ thống tự động xoay sang 5 Cổng Google Neural tốc độ 0ms!"
+              : "Pollinations AI đang bận hoặc kết nối chậm, hệ thống đã tự động chuyển mượt sang 5 Cổng Google Neural tốc độ 0ms!"
+          };
         }
       }
       if (p === "ollama") {
@@ -1485,17 +1594,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return { ok: true, provider: "openai", modelUsed: res.modelUsed, availableModels: models, sample: res.vi };
         } catch (err) {
           const errMsg = err?.message || "";
-          if (/quota|rate_limit|free_limit|429|402/i.test(errMsg)) {
-            const isZero = self.VieOpenAI?.isZeroKeyBaseUrl?.(base);
+          const isZero = Boolean(self.VieOpenAI?.isZeroKeyBaseUrl?.(base) && !key);
+          const isQuota = /quota|rate_limit|free_limit|429|402/i.test(errMsg) || isQuotaError(err);
+          if (isQuota || isZero) {
+            const gtxSample = isZero ? await self.VieGTX.translate("Hello world!", "vi") : "";
             return {
               ok: true,
               provider: "openai",
-              isQuotaExceeded: true,
+              isQuotaExceeded: !isZero,
               modelUsed: modelToTest,
               availableModels: models,
-              sample: "Xin chào thế giới! (Chế độ Dự phòng 5 Cổng Không Giới Hạn)",
+              sample: gtxSample || "Xin chào thế giới! (Chế độ Dự phòng 5 Cổng Không Giới Hạn)",
               warning: isZero
-                ? "Pollinations 0-Key đang nghỉ nhịp 45s — hệ thống tự động chuyển mượt sang 5 Cổng Google Neural!"
+                ? "Pollinations 0-Key đang bận/nghỉ nhịp 45s — hệ thống tự động chuyển mượt sang 5 Cổng Google Neural!"
                 : "Key OpenAI-Compatible hợp lệ! Tạm thời chạm ngưỡng gọi, đã tự động bật Dự phòng Đa Tầng."
             };
           }
@@ -1609,14 +1720,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const s = await self.VieStorage.getSettings();
       const targetLang = s.targetLang || "vi";
-      const dictCacheKey = `dict:v2:${targetLang}:${(msg.word || "").toLowerCase()}:${(msg.sentence || "").slice(0, 80)}`;
+      const rawSourceLang = String(msg.sourceLang || "").trim();
+      const sourceLangHint =
+        rawSourceLang && !/^(?:all|auto|orig|none)$/i.test(rawSourceLang)
+          ? (self.VieStorage?.normalizeSourceLangCode?.(rawSourceLang, "") || rawSourceLang)
+          : "";
+      const dictCacheKey = `dict:v2:${targetLang}:${sourceLangHint || "auto"}:${(msg.word || "").toLowerCase()}:${(msg.sentence || "").slice(0, 80)}`;
       const cachedDict = getCached(dictCacheKey);
       if (cachedDict) return cachedDict;
 
       const gtxFallback = async () => {
         if (typeof self.VieGTX?.lookupWord === "function") {
           try {
-            const rich = await self.VieGTX.lookupWord(msg.word, msg.sentence || "", targetLang);
+            const rich = await self.VieGTX.lookupWord(msg.word, msg.sentence || "", targetLang, sourceLangHint);
             if (rich?.ok) {
               setCached(dictCacheKey, rich);
               return rich;
@@ -1630,34 +1746,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           try { ctx = await self.VieGTX.translate(msg.sentence, targetLang); } catch {}
         }
         return {
-          ok: true, word: msg.word, meaning: vi || msg.word, pron: "", pos: "Từ vựng",
+          ok: true, word: msg.word, sourceLang: sourceLangHint, meaning: vi || msg.word, pron: "", pos: "Từ vựng",
           note: ctx ? "Cả câu: " + ctx : "", fallback: true
         };
       };
+
+      const srcLangLabel = sourceLangHint ? (self.VieStorage?.LANGUAGE_NAMES?.[sourceLangHint] || sourceLangHint) : "";
+      const aiSentence = sourceLangHint
+        ? `${msg.sentence || ""}${msg.sentence ? " " : ""}[Ngôn ngữ nguồn: ${srcLangLabel} (${sourceLangHint})]`
+        : (msg.sentence || "");
 
       const { provider, rawKey } = resolveProviderConfig(s);
       try {
         let res = null;
         if (provider === "ollama") {
-          res = await self.VieOllama.lookupWordWithOllama(msg.word, msg.sentence || "", s.ollamaBaseUrl, s.ollamaModel, targetLang);
+          res = await self.VieOllama.lookupWordWithOllama(msg.word, aiSentence, s.ollamaBaseUrl, s.ollamaModel, targetLang);
         } else if (provider !== "gtx") {
           const pool = buildKeyPool(s, rawKey || s.geminiApiKey || s.groqApiKey || s.openaiApiKey || "");
           if (pool.length > 0) {
             res = await withKeyPool(s, rawKey || pool[0], (key, prov) =>
               prov === "free_ai" || key === "pollinations_free"
-                ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", "https://text.pollinations.ai/openai", "", "openai-fast", targetLang)
+                ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", "https://text.pollinations.ai/openai", "", "openai-fast", targetLang, sourceLangHint)
                 : prov === "openai"
-                ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", s.openaiBaseUrl, key === "free_no_key" ? "" : key, s.openaiModel || s.model, targetLang)
+                ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", s.openaiBaseUrl, key === "free_no_key" ? "" : key, s.openaiModel || s.model, targetLang, sourceLangHint)
                 : prov === "groq"
-                ? self.VieGroq.lookupWordWithGroq(msg.word, msg.sentence || "", key, targetLang)
-                : self.VieGemini.lookupWordWithGemini(msg.word, msg.sentence || "", key, targetLang)
+                ? self.VieGroq.lookupWordWithGroq(msg.word, aiSentence, key, targetLang)
+                : self.VieGemini.lookupWordWithGemini(msg.word, aiSentence, key, targetLang)
             );
           }
         }
         if (res?.ok && !res.fallback) {
+          const enrichedRes = sourceLangHint && !res.sourceLang ? { ...res, sourceLang: sourceLangHint } : res;
           const normalized = self.VieStorage?.normalizeLookupResult
-            ? self.VieStorage.normalizeLookupResult(res, msg.word, msg.sentence || "")
-            : res;
+            ? self.VieStorage.normalizeLookupResult(enrichedRes, msg.word, msg.sentence || "")
+            : enrichedRes;
           engineStats.aiCalls++;
           setCached(dictCacheKey, normalized);
           return normalized;
@@ -2335,7 +2457,8 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
   if (msg.type === "GET_ENGINE_STATS") {
     const now = Date.now();
     let cooldownKeysCount = 0;
-    for (const until of keyCooldown.values()) {
+    for (const [k, until] of keyCooldown.entries()) {
+      if (k === "pollinations_free" || k === "free_no_key") continue;
       if (until > now) cooldownKeysCount++;
     }
     sendResponse({
@@ -2350,6 +2473,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
   if (msg.type === "RESET_COOLDOWNS") {
     keyCooldown.clear();
     self.VieGTX?.resetMirrorCooldowns?.();
+    self.VieOpenAI?.resetCooldowns?.();
     try { chrome.storage?.local?.remove?.(["vieKeyCooldowns"]); } catch {}
     sendResponse({ ok: true });
     return false;

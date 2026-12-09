@@ -157,8 +157,10 @@
   keyInput.addEventListener("input", () => {
     const raw = keyInput.value.trim();
     if (!raw || typeof VieStorage === "undefined" || !VieStorage?.inferOpenAiBaseUrlFromKey) return;
-    const inferred = VieStorage.inferOpenAiBaseUrlFromKey(raw, "");
-    if (inferred && inferred !== urlInput.value.trim()) {
+    if (VieStorage.detectProviderFromKey?.(raw) !== "openai") return;
+    const currentUrl = urlInput.value.trim();
+    const inferred = VieStorage.inferOpenAiBaseUrlFromKey(raw, currentUrl);
+    if (inferred && inferred !== currentUrl) {
       urlInput.value = inferred;
       modelSel.innerHTML = '<option value="">(tự chọn model tốt nhất / :free)</option>';
       updatePresetButtons(inferred);
@@ -173,7 +175,18 @@
     (s) => {
       urlInput.value = s.openaiBaseUrl || "https://openrouter.ai/api/v1";
       keyInput.value = s.openaiApiKey || "";
-      if (s.openaiModel) fillModels([s.openaiModel], s.openaiModel);
+      const savedModel = s.openaiModel && s.openaiModel !== "auto" ? s.openaiModel : "";
+      if (savedModel) {
+        const preset =
+          typeof VieOpenAI !== "undefined" && VieOpenAI?.getPresetForUrl
+            ? VieOpenAI.getPresetForUrl(urlInput.value)
+            : null;
+        const seedModels =
+          preset && Array.isArray(preset.defaultModels) && preset.defaultModels.length
+            ? (preset.defaultModels.includes(savedModel) ? preset.defaultModels : [savedModel, ...preset.defaultModels])
+            : [savedModel];
+        fillModels(seedModels, savedModel);
+      }
       updatePresetButtons(urlInput.value);
       toggle();
     }

@@ -1787,3 +1787,39 @@
   border-radius: 4px;
   font-size: 10.6px;
 }
+.btn-use-free-ai {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(52, 211, 153, 0.58);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(14, 165, 233, 0.22) 100%);
+  color: #6ee7b7;
+  font-size: 11.4px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn-use-free-ai:hover {
+  background: linear-gradient(135deg, #10b981 0%, #0ea5e9 100%);
+  border-color: #a7f3d0;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+.flashcard-flip-hint {
+  margin-top: 7px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(56, 189, 248, 0.42);
+  background: rgba(11, 19, 36, 0.58);
+  color: #bae6fd;
+  font-size: 11.2px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.flashcard-flip-hint:hover {
+  border-color: #fbbf24;
+  color: #fef08a;
+}

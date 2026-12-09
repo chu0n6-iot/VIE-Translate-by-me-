@@ -27,42 +27,111 @@
       }
     });
 
+    const EDITABLE_IGNORE_SELECTOR =
+      'input, textarea, select, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], [role="textbox"]';
     const OWN_SEL_IGNORE =
-      "#vie-selection-bubble, .vie-overlay, .vie-toad-audio-btn, #vie-mobile-dock, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel";
+      "#vie-selection-bubble, .vie-overlay, .vie-toad-audio-btn, #vie-mobile-dock, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel, #vie-manga-toolbar, .vie-manga-toolbar, .vie-manga-layer, .vie-manga-capture-overlay, .vie-manga-region, .vie-web-pill, #vie-web-pill, .vie-chat-pill, #vie-chat-pill, .vie-chat-composer-wrap, .vie-chat-bilingual-card";
     const PLAYER_CHROME_IGNORE_SELECTOR =
       ".ytp-chrome-bottom, .ytp-chrome-top, .ytp-progress-bar-container, .ytp-progress-bar, .ytp-time-display, .ytp-time-wrapper, .ytp-tooltip, .ytp-chapter-container, .ytp-chapter-hover-container, .ytp-scrubber-container, .ytp-settings-menu, .ytp-popup, .vjs-control-bar, .plyr__controls, .jw-controlbar, .shaka-bottom-controls, .bpx-player-control-wrap, .art-bottom, .dplayer-controller, [role='slider'], [role='progressbar'], video";
 
+    const getDeepTarget = (e) => {
+      if (typeof e?.composedPath === "function") {
+        const path = e.composedPath();
+        if (path && path.length > 0) return path[0];
+      }
+      return e?.target || null;
+    };
+
+    const toElement = (node) => {
+      if (!node) return null;
+      return node.nodeType === 1 ? node : node.parentElement || null;
+    };
+
+    const isEditableElement = (node) => {
+      let el = toElement(node);
+      while (el) {
+        if (el.isContentEditable === true) return true;
+        const tag = String(el.tagName || "").toUpperCase();
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+        const ce = typeof el.getAttribute === "function" ? el.getAttribute("contenteditable") : null;
+        if (ce === "true" || ce === "" || ce === "plaintext-only") return true;
+        const role = typeof el.getAttribute === "function" ? el.getAttribute("role") : null;
+        if (role === "textbox") return true;
+        if (el.closest?.(EDITABLE_IGNORE_SELECTOR)) return true;
+        const rootNode = typeof el.getRootNode === "function" ? el.getRootNode() : null;
+        el = rootNode && rootNode.host ? toElement(rootNode.host) : null;
+      }
+      return false;
+    };
+
+    const isActiveElementEditable = () => {
+      let active = document.activeElement || null;
+      while (active) {
+        if (isEditableElement(active)) return true;
+        active = active.shadowRoot?.activeElement || null;
+      }
+      return false;
+    };
+
+    const isOwnUiElement = (node) => {
+      const el = toElement(node);
+      return Boolean(el?.closest?.(OWN_SEL_IGNORE));
+    };
+
+    let isPointerDown = false;
     let selTimer = null;
-    const scheduleSelectionEvaluate = (targetEl, delayMs = 30) => {
-      if (!isEnabled) return;
-      if (targetEl?.closest?.(OWN_SEL_IGNORE)) {
+    let scTimer = null;
+
+    const clearPendingTimers = () => {
+      if (selTimer) {
+        clearTimeout(selTimer);
+        selTimer = null;
+      }
+      if (scTimer) {
+        clearTimeout(scTimer);
+        scTimer = null;
+      }
+    };
+
+    const scheduleSelectionEvaluate = (targetNode, delayMs = 30) => {
+      if (!isEnabled || isPointerDown) return;
+      const targetEl = toElement(targetNode);
+      if (targetEl?.closest?.("#vie-selection-bubble")) {
         return;
       }
-      if (targetEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR)) {
-        if (selTimer) {
-          clearTimeout(selTimer);
-          selTimer = null;
-        }
+      if (
+        isOwnUiElement(targetEl) ||
+        isEditableElement(targetEl) ||
+        isActiveElementEditable() ||
+        targetEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR)
+      ) {
+        clearPendingTimers();
         root.VieDOM?.hideSelectionBubble();
         return;
       }
       if (selTimer) clearTimeout(selTimer);
       selTimer = setTimeout(() => {
         selTimer = null;
-        if (!isEnabled) {
+        if (!isEnabled || isPointerDown) {
+          if (!isEnabled) root.VieDOM?.hideSelectionBubble();
+          return;
+        }
+        if (isActiveElementEditable()) {
           root.VieDOM?.hideSelectionBubble();
           return;
         }
         const sel = window.getSelection();
         const anchorNode = sel?.anchorNode;
         const focusNode = sel?.focusNode;
-        const anchorEl = anchorNode?.nodeType === 1 ? anchorNode : anchorNode?.parentElement;
-        const focusEl = focusNode?.nodeType === 1 ? focusNode : focusNode?.parentElement;
+        const anchorEl = toElement(anchorNode);
+        const focusEl = toElement(focusNode);
         if (
           anchorEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR) ||
           focusEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR) ||
-          anchorEl?.closest?.(OWN_SEL_IGNORE) ||
-          focusEl?.closest?.(OWN_SEL_IGNORE)
+          isOwnUiElement(anchorEl) ||
+          isOwnUiElement(focusEl) ||
+          isEditableElement(anchorEl) ||
+          isEditableElement(focusEl)
         ) {
           root.VieDOM?.hideSelectionBubble();
           return;
@@ -97,38 +166,62 @@
     };
 
     document.addEventListener("mouseup", (e) => {
-      scheduleSelectionEvaluate(e.target, 30);
+      isPointerDown = false;
+      scheduleSelectionEvaluate(getDeepTarget(e), 30);
     });
 
     document.addEventListener("touchend", (e) => {
-      scheduleSelectionEvaluate(e.target, 160);
+      isPointerDown = false;
+      scheduleSelectionEvaluate(getDeepTarget(e), 160);
     }, { passive: true });
 
-    let scTimer = null;
+    document.addEventListener("touchcancel", () => {
+      isPointerDown = false;
+    }, { passive: true });
+
+    document.addEventListener("dragend", () => {
+      isPointerDown = false;
+    });
+
     document.addEventListener("selectionchange", () => {
-      if (!isEnabled) return;
+      if (!isEnabled || isPointerDown) return;
       if (scTimer) clearTimeout(scTimer);
       scTimer = setTimeout(() => {
         scTimer = null;
+        if (!isEnabled || isPointerDown) return;
+        if (isActiveElementEditable()) {
+          root.VieDOM?.hideSelectionBubble();
+          return;
+        }
         const sel = window.getSelection();
-        const anchorNode = sel?.anchorNode;
-        const anchorEl = anchorNode?.nodeType === 1 ? anchorNode : anchorNode?.parentElement;
+        const anchorEl = toElement(sel?.anchorNode);
+        const focusEl = toElement(sel?.focusNode);
+        if (isEditableElement(anchorEl) || isEditableElement(focusEl) || isOwnUiElement(anchorEl) || isOwnUiElement(focusEl)) {
+          root.VieDOM?.hideSelectionBubble();
+          return;
+        }
         if (sel && sel.toString().trim().length >= 2) {
           scheduleSelectionEvaluate(anchorEl, 20);
         }
       }, 220);
     });
 
-    const hideIfOutside = (e) => {
-      if (!e.target?.closest?.("#vie-selection-bubble")) {
+    const onPressStart = (e) => {
+      const deepTarget = toElement(getDeepTarget(e));
+      if (!deepTarget?.closest?.("#vie-selection-bubble")) {
+        if (e.type === "mousedown" && (e.button === undefined || e.button === 0)) {
+          isPointerDown = true;
+        }
+        clearPendingTimers();
         root.VieDOM?.hideSelectionBubble();
       }
     };
-    document.addEventListener("mousedown", hideIfOutside);
-    document.addEventListener("touchstart", hideIfOutside, { passive: true });
+    document.addEventListener("mousedown", onPressStart);
+    document.addEventListener("touchstart", onPressStart, { passive: true });
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        isPointerDown = false;
         root.VieDOM?.hideSelectionBubble();
       }
     });

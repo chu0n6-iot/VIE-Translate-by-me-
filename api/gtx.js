@@ -241,11 +241,76 @@
     return String(rawLang || "").trim();
   }
 
-  async function fetchRichGtxPayload(word, targetLang = "vi", timeoutMs = 4000) {
+  const NON_LATIN_LOOKUP_LANGS = new Set([
+    "ja", "ko", "zh-CN", "zh-TW", "th", "ru", "uk", "ar", "hi", "bn", "el", "he"
+  ]);
+  const GTX_TRAD_HANZI_RE =
+    /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東歡謝請問對習樣這裏裡個們會發後麼為無與實經還進動機頭師親萬億禮樂醫處號變讓識認議護譯證]/;
+  const GTX_VI_DISTINCT_RE =
+    /[ăđơưĂĐƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịĩọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹẠẢẤẦẨẪẬẮẰẲẴẶẸẺẼẾỀỂỄỆỈỊĨỌỎỐỒỔỖỘỚỜỞỠỢỤỦŨỨỪỬỮỰỲỴỶỸ]/;
+
+  function inferLookupSourceLang(word, sentence = "", sourceLangHint = "") {
+    const cleanWord = String(word || "").trim();
+    const cleanSent = String(sentence || "").trim();
+    const rawHint = String(sourceLangHint || "").trim();
+    const isPureLatinWord =
+      Boolean(cleanWord) &&
+      /[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]/.test(cleanWord) &&
+      !/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u09ff\u0370-\u03ff\u0590-\u05ff]/.test(cleanWord);
+
+    if (rawHint && !/^(?:auto|all|orig|none)$/i.test(rawHint)) {
+      const normalizedHint = normLang(rawHint, "") || rawHint;
+      if (normalizedHint && !(NON_LATIN_LOOKUP_LANGS.has(normalizedHint) && isPureLatinWord)) {
+        return normalizedHint;
+      }
+    }
+
+    const combined = `${cleanWord} ${cleanSent}`.trim();
+    if (/[\u3040-\u30ff]/.test(combined) && /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(cleanWord)) {
+      return "ja";
+    }
+    if (/[\uac00-\ud7af\u1100-\u11ff]/.test(cleanWord)) {
+      return "ko";
+    }
+    if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(cleanWord) && !/[\u3040-\u30ff]/.test(combined)) {
+      if (GTX_TRAD_HANZI_RE.test(combined)) return "zh-TW";
+    }
+
+    if (isPureLatinWord && cleanSent && !GTX_VI_DISTINCT_RE.test(combined)) {
+      if (
+        /[ñ¿¡áíóú]/i.test(combined) ||
+        /(?<![\p{L}\p{N}_])(hola|gracias|por\s+favor|usted|ustedes|nosotros|también|después|porque)(?![\p{L}\p{N}_])/iu.test(cleanSent)
+      ) {
+        return "es";
+      }
+      const hasStrongFrench =
+        /[àâçèêëîïôûùœæ]/i.test(combined) ||
+        /(?:^|[^\p{L}\p{N}_])(?:(?:j|l|d|qu)['’]\p{L}+|(?:c|n)['’](?:est|était|ai|as|a|ont|y)|s['’]il|aujourd['’]hui)(?![\p{L}\p{N}_])/iu.test(combined) ||
+        /(?<![\p{L}\p{N}_])(du|des|dans|avec|très|être|boulangerie|bonjour|bonsoir|merci|monsieur|madame|mademoiselle|beaucoup|toujours|jamais|vous|nous|suis|chez)(?![\p{L}\p{N}_])/iu.test(combined);
+      if (hasStrongFrench) {
+        return "fr";
+      }
+      const softFrenchMatches = cleanSent.match(/(?<![\p{L}\p{N}_])(les|la|le|un|une|pour|mais|est|sont|pas|sur|aux)(?![\p{L}\p{N}_])/giu);
+      if (softFrenchMatches && softFrenchMatches.length >= 2) {
+        return "fr";
+      }
+      if (/[äöüß]/i.test(combined) && !/[ğışİ]/.test(combined)) {
+        return "de";
+      }
+    }
+
+    return "auto";
+  }
+
+  async function fetchRichGtxPayload(word, targetLang = "vi", timeoutMs = 4000, sourceLangHint = "") {
     const clean = String(word || "").trim();
     if (!clean) return null;
+    const sl =
+      sourceLangHint && !/^(?:auto|all|orig|none)$/i.test(String(sourceLangHint).trim())
+        ? String(sourceLangHint).trim()
+        : "auto";
     const url =
-      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto` +
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}` +
       `&tl=${encodeURIComponent(targetLang)}&hl=${encodeURIComponent(targetLang)}` +
       `&dt=t&dt=bd&dt=rm&dt=md&dt=ex&dt=ss&dt=at&dj=1&q=${encodeURIComponent(clean)}`;
 
@@ -261,7 +326,7 @@
           : "";
         return {
           sentences: [{ trans: legacyTrans, orig: clean }],
-          src: typeof data[2] === "string" ? data[2] : ""
+          src: typeof data[2] === "string" ? data[2] : (sl !== "auto" ? sl : "")
         };
       }
       return data;
@@ -341,13 +406,14 @@
     return tips.join(" ");
   }
 
-  async function lookupWordWithGoogleFree(word, sentence = "", targetLang = "vi") {
+  async function lookupWordWithGoogleFree(word, sentence = "", targetLang = "vi", sourceLangHint = "") {
     const cleanWord = String(word || "").trim();
     if (!cleanWord) throw new Error("Từ cần tra trống.");
 
+    const resolvedSl = inferLookupSourceLang(cleanWord, sentence, sourceLangHint);
     const hasDistinctSentence = Boolean(sentence && String(sentence).trim() && String(sentence).trim() !== cleanWord);
     const [primaryData, ctxTrans] = await Promise.all([
-      fetchRichGtxPayload(cleanWord, targetLang, 4200),
+      fetchRichGtxPayload(cleanWord, targetLang, 4200, resolvedSl),
       hasDistinctSentence ? translateWithGoogleFree(sentence, targetLang, 3500).catch(() => "") : Promise.resolve("")
     ]);
 
@@ -360,13 +426,16 @@
     const rawTranslit = normText(
       (primaryData?.sentences || []).map((s) => s?.src_translit || "").find(Boolean) || ""
     );
-    const sourceLang = normLang(primaryData?.src || "", cleanWord || sentence);
+    const sourceLang = normLang(
+      primaryData?.src || (resolvedSl !== "auto" ? resolvedSl : ""),
+      cleanWord || sentence
+    );
 
     const hasTargetDict = Array.isArray(primaryData?.dict) && primaryData.dict.length > 0;
     let enBridgeData = null;
     if (!hasTargetDict && targetLang !== "en" && sourceLang !== "en") {
       try {
-        enBridgeData = await fetchRichGtxPayload(cleanWord, "en", 3200);
+        enBridgeData = await fetchRichGtxPayload(cleanWord, "en", 3200, resolvedSl);
       } catch {}
     }
 
@@ -683,6 +752,8 @@
     ZERO_KEY_MIRRORS,
     resetMirrorCooldowns,
     tryBrowserBuiltinTranslator,
+    inferLookupSourceLang,
+    fetchRichGtxPayload,
     translate: translateWithGoogleFree,
     translateWithGoogleFree,
     translateBatch: translateBatchWithGoogleFree,

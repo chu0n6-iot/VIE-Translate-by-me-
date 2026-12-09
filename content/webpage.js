@@ -6,12 +6,14 @@
 (function (root) {
   "use strict";
 
-  const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, td, th, dd, #content-text, [data-testid='tweetText']";
+  const BLOCK_SELECTOR =
+    "p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, td, th, dd, #content-text, [data-testid='tweetText'], div[slot='comment'] p, div[slot='comment'], [id$='-post-rtjson-content'] p, [id$='-post-rtjson-content']";
   const SKIP_ANCESTOR_SELECTOR = [
     ".vie-overlay",
     ".vie-web-trans",
     ".vie-web-pill",
     ".vie-chat-pill",
+    ".vie-chat-bilingual-card",
     ".vie-player-panel",
     "#vie-mobile-dock",
     "#vie-selection-bubble",
@@ -41,12 +43,14 @@
   const state = {
     active: false,
     hidden: false,
+    targetLang: "vi",
     totalBlocks: 0,
     translatedCount: 0,
     attemptedCount: 0,
     failedCount: 0,
     failedItems: [],
     observer: null,
+    retranslateTimer: null,
     queue: [],
     flushTimer: null,
     inFlight: false,
@@ -63,17 +67,63 @@
     return ratio >= 0.08;
   }
 
+  function extractDirectListItemText(liEl) {
+    if (!liEl || !liEl.childNodes || typeof liEl.childNodes[Symbol.iterator] !== "function") {
+      return "";
+    }
+    const parts = [];
+    const NESTED_BLOCK_TAGS = new Set(["UL", "OL", "LI", "DL", "P", "DIV", "BLOCKQUOTE", "PRE", "TABLE", "H1", "H2", "H3", "H4", "H5", "H6"]);
+    for (const child of liEl.childNodes) {
+      if (!child) continue;
+      if (child.nodeType === 3) {
+        parts.push(child.textContent || "");
+      } else if (child.nodeType === 1) {
+        const tag = String(child.tagName || "").toUpperCase();
+        if (NESTED_BLOCK_TAGS.has(tag)) continue;
+        if (child.classList?.contains?.("vie-web-trans")) continue;
+        if (child.querySelector?.("ul, ol, li, p, blockquote")) continue;
+        parts.push(child.innerText || child.textContent || "");
+      }
+    }
+    return parts.join(" ").replace(/\s+/g, " ").trim();
+  }
+
+  function extractCleanBlockText(el) {
+    if (el.querySelector?.(":scope > .vie-web-trans") && typeof el.cloneNode === "function") {
+      try {
+        const clone = el.cloneNode(true);
+        clone.querySelectorAll?.(".vie-web-trans")?.forEach((n) => n.remove());
+        return String(clone.innerText || clone.textContent || "").replace(/\s+/g, " ").trim();
+      } catch {}
+    }
+    return String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+  }
+
   function collectTranslatableBlocks(doc = typeof document !== "undefined" ? document : null, targetLang = "vi") {
     if (!doc || !doc.body) return [];
     const nodes = Array.from(doc.querySelectorAll(BLOCK_SELECTOR));
     const eligible = [];
+    const seenEls = new Set();
 
     for (const el of nodes) {
-      if (!el || state.processedBlocks.has(el)) continue;
+      if (!el || seenEls.has(el) || state.processedBlocks.has(el)) continue;
+      seenEls.add(el);
       if (el.closest && el.closest(SKIP_ANCESTOR_SELECTOR)) continue;
-      if (el.querySelector && el.querySelector("p, h1, h2, h3, h4, h5, h6, blockquote, li")) continue;
 
-      const text = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+      let text = "";
+      const hasNestedBlockNoLi = Boolean(el.querySelector && el.querySelector("p, h1, h2, h3, h4, h5, h6, blockquote"));
+      if (hasNestedBlockNoLi) continue;
+
+      const hasNestedLi = Boolean(el.querySelector && el.querySelector("li"));
+      if (hasNestedLi) {
+        // Only keep a parent <li> if it actually has direct text outside its nested sub-lists
+        const isLi = String(el.tagName || "").toUpperCase() === "LI";
+        if (!isLi) continue;
+        text = extractDirectListItemText(el);
+      } else {
+        text = extractCleanBlockText(el);
+      }
+
       if (text.length < 6) continue;
       if (/^[\d\s.,!?;:()\-+/*=@#$%^&[\]{}<>~`_|\\]+$/.test(text)) continue;
       if (targetLang === "vi" && isLikelyVietnamese(text)) continue;
@@ -83,18 +133,30 @@
     return eligible;
   }
 
-  function injectTranslation(blockEl, translatedText, doc = typeof document !== "undefined" ? document : null) {
+  function injectTranslation(blockEl, translatedText, doc = typeof document !== "undefined" ? document : null, lang = "") {
     if (!blockEl || !translatedText || !doc) return null;
+    const resolvedLang = lang || state.targetLang || "vi";
     const existing = blockEl.querySelector?.(":scope > .vie-web-trans");
     if (existing) {
+      existing.lang = resolvedLang;
       existing.textContent = translatedText;
       return existing;
     }
     const span = doc.createElement("span");
     span.className = "vie-web-trans";
+    span.lang = resolvedLang;
     span.setAttribute("data-vie-web", "1");
     span.textContent = translatedText;
-    blockEl.appendChild(span);
+
+    const nestedList =
+      String(blockEl.tagName || "").toUpperCase() === "LI"
+        ? blockEl.querySelector?.(":scope > ul, :scope > ol")
+        : null;
+    if (nestedList && typeof blockEl.insertBefore === "function") {
+      blockEl.insertBefore(span, nestedList);
+    } else {
+      blockEl.appendChild(span);
+    }
     return span;
   }
 
@@ -107,26 +169,33 @@
       retryBtn.style.display = !state.inFlight && state.queue.length === 0 && state.failedItems.length > 0 ? "inline-flex" : "none";
     }
     if (statusSpan) {
+      let nextStatus = "";
       if (state.totalBlocks === 0) {
-        statusSpan.textContent = "🐸 Không tìm thấy đoạn văn cần dịch";
+        nextStatus = "🐸 Không tìm thấy đoạn văn cần dịch";
       } else if (state.queue.length === 0 && !state.inFlight && state.failedCount > 0) {
-        statusSpan.textContent = state.translatedCount > 0
+        nextStatus = state.translatedCount > 0
           ? `⚠️ Đã dịch ${state.translatedCount}/${state.totalBlocks} (${state.failedCount} lỗi)`
           : `⚠️ Lỗi dịch trang (${state.failedCount} đoạn)`;
       } else if (state.translatedCount < state.totalBlocks && (state.inFlight || state.queue.length > 0 || state.attemptedCount < state.totalBlocks)) {
-        statusSpan.textContent = `🐸 Đang dịch ${state.translatedCount}/${state.totalBlocks}...`;
+        nextStatus = `🐸 Đang dịch ${state.translatedCount}/${state.totalBlocks}...`;
       } else {
-        statusSpan.textContent = `🐸 Đã dịch ${state.translatedCount} đoạn`;
+        nextStatus = `🐸 Đã dịch ${state.translatedCount} đoạn`;
+      }
+      if (statusSpan.textContent !== nextStatus) {
+        statusSpan.textContent = nextStatus;
       }
     }
     if (toggleBtn) {
-      toggleBtn.textContent = state.hidden ? "👁️ Hiện dịch" : "🙈 Ẩn dịch";
+      const nextToggle = state.hidden ? "👁️ Hiện dịch" : "🙈 Ẩn dịch";
+      if (toggleBtn.textContent !== nextToggle) {
+        toggleBtn.textContent = nextToggle;
+      }
     }
   }
 
   function ensurePill() {
     if (typeof document === "undefined" || !document.body) return null;
-    if (state.pillEl && document.body.contains(state.pillEl)) return state.pillEl;
+    if (state.pillEl && (state.pillEl.isConnected || document.body.contains?.(state.pillEl))) return state.pillEl;
 
     const pill = document.createElement("div");
     pill.id = "vie-web-pill";
@@ -167,6 +236,7 @@
     state.inFlight = true;
     const batch = state.queue.splice(0, 10);
     const texts = batch.map((b) => b.text);
+    const batchLang = state.targetLang || "vi";
     updatePill();
 
     try {
@@ -183,13 +253,13 @@
           resolve({ results: {} });
         }
       });
-      if (!state.active) return;
+      if (!state.active || batchLang !== (state.targetLang || "vi")) return;
       const results = res?.results || {};
       for (const item of batch) {
         state.attemptedCount++;
         const trans = (results[item.text] || "").trim();
         if (trans) {
-          injectTranslation(item.el, trans);
+          injectTranslation(item.el, trans, document, batchLang);
           state.translatedCount++;
         } else {
           state.failedCount++;
@@ -221,13 +291,26 @@
     }
   }
 
+  async function resolveCurrentTargetLang() {
+    let targetLang = state.targetLang || "vi";
+    try {
+      if (root.VieStorage?.getSettings) {
+        const s = await root.VieStorage.getSettings();
+        if (s?.targetLang) targetLang = s.targetLang;
+      } else if (typeof chrome !== "undefined" && chrome.storage?.local?.get) {
+        const s = await new Promise((resolve) => {
+          chrome.storage.local.get({ targetLang: "vi" }, (res) => resolve(res || {}));
+        });
+        if (s?.targetLang) targetLang = s.targetLang;
+      }
+    } catch {}
+    state.targetLang = targetLang;
+    return targetLang;
+  }
+
   async function enable() {
     if (state.active || typeof document === "undefined") return;
-    let targetLang = "vi";
-    try {
-      const s = await root.VieStorage?.getSettings?.();
-      if (s?.targetLang) targetLang = s.targetLang;
-    } catch {}
+    const targetLang = await resolveCurrentTargetLang();
 
     const items = collectTranslatableBlocks(document, targetLang);
     state.active = true;
@@ -272,6 +355,30 @@
     return { ok: true, count: items.length };
   }
 
+  async function retranslateActiveWebpage() {
+    if (!state.active || typeof document === "undefined") return;
+    const wasHidden = state.hidden;
+    if (state.flushTimer) {
+      clearTimeout(state.flushTimer);
+      state.flushTimer = null;
+    }
+    if (state.observer) {
+      try { state.observer.disconnect(); } catch {}
+      state.observer = null;
+    }
+    document.querySelectorAll?.(".vie-web-trans")?.forEach((el) => el.remove());
+    state.active = false;
+    state.inFlight = false;
+    state.queue = [];
+    state.processedBlocks = new WeakSet();
+    await enable();
+    if (wasHidden && state.active) {
+      state.hidden = true;
+      document.documentElement.classList.toggle("vie-web-trans-hidden", true);
+      updatePill();
+    }
+  }
+
   function disable() {
     state.active = false;
     state.hidden = false;
@@ -285,6 +392,10 @@
     if (state.flushTimer) {
       clearTimeout(state.flushTimer);
       state.flushTimer = null;
+    }
+    if (state.retranslateTimer) {
+      clearTimeout(state.retranslateTimer);
+      state.retranslateTimer = null;
     }
     if (state.observer) {
       try { state.observer.disconnect(); } catch {}
@@ -309,6 +420,33 @@
     return state.active;
   }
 
+  const onSettingsChanged = (changes, area) => {
+    if (area && area !== "local") return;
+    if (!changes || typeof changes !== "object") return;
+    if ("targetLang" in changes && changes.targetLang?.newValue) {
+      state.targetLang = changes.targetLang.newValue;
+    }
+    if (
+      "targetLang" in changes ||
+      "translationStyle" in changes ||
+      "provider" in changes ||
+      "customGlossary" in changes
+    ) {
+      if (!state.active) return;
+      if (state.retranslateTimer) clearTimeout(state.retranslateTimer);
+      state.retranslateTimer = setTimeout(() => {
+        state.retranslateTimer = null;
+        retranslateActiveWebpage().catch(() => {});
+      }, 80);
+    }
+  };
+
+  if (root.VieStorage?.onChanged) {
+    root.VieStorage.onChanged((changes) => onSettingsChanged(changes, "local"));
+  } else if (typeof chrome !== "undefined" && chrome.storage?.onChanged?.addListener) {
+    chrome.storage.onChanged.addListener(onSettingsChanged);
+  }
+
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (!msg?.type) return;
@@ -328,6 +466,7 @@
     toggle,
     enable,
     disable,
+    retranslateActiveWebpage,
     isActive,
     collectTranslatableBlocks,
     injectTranslation,

@@ -501,6 +501,11 @@
   backdrop-filter: blur(12px);
 }
 
+.vie-dict-card[data-flip-down="1"] {
+  bottom: auto !important;
+  top: calc(100% + 10px) !important;
+}
+
 .vie-dict-card.vie-dict-hidden {
   display: none !important;
 }
@@ -1238,20 +1243,40 @@
 }
 .vie-manga-toolbar button:hover { background: #344158; }
 .vie-manga-toolbar button.primary { background: #eab308; color: #16130a; }
+.vie-manga-toolbar.is-minimized button:not([data-action="minimize"]):not([data-action="scan"]):not([data-action="clear"]) {
+  display: none !important;
+}
 .vie-manga-notice {
   position: fixed;
   right: 18px;
   bottom: 70px;
-  max-width: 390px;
+  max-width: 410px;
   z-index: 2147483646;
   padding: 9px 13px;
   border: 1px solid rgba(250, 204, 21, 0.55);
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.95);
+  background: rgba(15, 23, 42, 0.96);
   color: #fef08a;
-  font: 600 12px/1.4 "Segoe UI", sans-serif;
+  font: 600 12px/1.42 "Segoe UI", sans-serif;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(10px);
+}
+.vie-manga-key-setup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.75);
+  background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%);
+  color: #0f172a;
+  font: 800 11.5px "Segoe UI", sans-serif;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(245, 158, 11, 0.35);
+}
+.vie-manga-key-setup-btn:hover {
+  filter: brightness(1.06);
 }
 .vie-manga-snip-backdrop {
   position: fixed;
@@ -1261,6 +1286,10 @@
   cursor: crosshair;
   user-select: none;
   touch-action: none;
+}
+.vie-manga-snip-backdrop.is-tap-mode {
+  z-index: 2147483643;
+  background: rgba(15, 23, 42, 0.06);
 }
 .vie-manga-snip-hint {
   position: fixed;
@@ -1285,7 +1314,7 @@
 }
 .vie-manga-capture-overlay {
   position: absolute;
-  z-index: 2147483644;
+  z-index: 2147483645;
   pointer-events: none;
   border: 1.5px solid rgba(250, 204, 21, 0.55);
   border-radius: 8px;
@@ -1668,6 +1697,9 @@
 /* Immersive Full-Page Bilingual Web Translator */
 .vie-web-trans {
   display: block;
+  width: 100%;
+  flex-basis: 100%;
+  box-sizing: border-box;
   margin-top: 4px;
   margin-bottom: 4px;
   padding: 3px 9px;
@@ -1679,6 +1711,16 @@
   color: inherit;
   opacity: 0.95;
   font-weight: 500;
+}
+h1:has(> .vie-web-trans),
+h2:has(> .vie-web-trans),
+h3:has(> .vie-web-trans),
+h4:has(> .vie-web-trans),
+h5:has(> .vie-web-trans),
+h6:has(> .vie-web-trans),
+li:has(> .vie-web-trans),
+p:has(> .vie-web-trans) {
+  flex-wrap: wrap;
 }
 html.vie-web-trans-hidden .vie-web-trans {
   display: none !important;
@@ -1969,11 +2011,20 @@ html.vie-web-trans-hidden .vie-web-trans {
   font-weight: 700;
   cursor: pointer;
 }
-.vie-chat-composer-btn {
+.vie-chat-composer-wrap {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin: 4px 0 0 6px;
+  z-index: 2147483640;
+  vertical-align: middle;
+}
+.vie-chat-composer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid rgba(52, 211, 153, 0.55);
@@ -1982,7 +2033,59 @@ html.vie-web-trans-hidden .vie-web-trans {
   font: 700 11.5px "Segoe UI", sans-serif;
   cursor: pointer;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
-  z-index: 2147483640;
+  white-space: nowrap;
+}
+.vie-chat-composer-btn:hover {
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+.vie-chat-lang-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(15, 23, 42, 0.94);
+  color: #fef08a;
+  font: 700 11px "Segoe UI", sans-serif;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  white-space: nowrap;
+}
+.vie-chat-lang-btn:hover {
+  border-color: #fbbf24;
+  background: rgba(30, 41, 59, 0.96);
+}
+.vie-chat-lang-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  display: none;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: rgba(11, 19, 36, 0.98);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  z-index: 2147483646;
+}
+.vie-chat-lang-chip {
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  background: rgba(30, 47, 80, 0.85);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font: 700 10.5px "Segoe UI", sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.vie-chat-lang-chip:hover,
+.vie-chat-lang-chip.is-active {
+  background: linear-gradient(135deg, #0ea5e9 0%, #10b981 100%);
+  border-color: #34d399;
+  color: #ffffff;
 }
 
 /* ============================================================================

@@ -7,6 +7,7 @@
     "[data-a-target='chat-line-message-body']",
     ".chat-line__message-container .message",
     "[id^='message-content-']",
+    "[class*='messageContent']",
     ".translatable-message",
     "[data-testid='msg-container'] .selectable-text",
     "[data-scope='messages_table'] [dir='auto']",
@@ -16,14 +17,30 @@
     "[class*='chat-bubble']",
     "[class*='message-bubble']",
     "[class*='message-content']",
-    "[class*='Message_content']",
-    "[role='listitem']"
+    "[class*='Message_content']"
   ].join(",");
+
+  const OWN_UI_SELECTOR =
+    ".vie-overlay, .vie-web-pill, .vie-web-trans, .vie-chat-bilingual-card, .vie-chat-pill, #vie-chat-pill, .vie-chat-composer-wrap, .vie-chat-composer-btn, .vie-chat-lang-btn, .vie-chat-lang-menu, .vie-chat-retry-btn, #vie-manga-toolbar, #vie-mobile-dock, .vie-player-panel";
+
+  const REPLY_LANG_OPTIONS = [
+    { code: "en", label: "EN", name: "Tiếng Anh" },
+    { code: "ja", label: "JA", name: "Tiếng Nhật" },
+    { code: "ko", label: "KO", name: "Tiếng Hàn" },
+    { code: "zh-CN", label: "ZH-CN", name: "Tiếng Trung" },
+    { code: "fr", label: "FR", name: "Tiếng Pháp" },
+    { code: "vi", label: "VI", name: "Tiếng Việt" }
+  ];
+
   const MIN_TEXT_LENGTH = 2;
   const MAX_TEXT_LENGTH = 1800;
   const state = {
     active: false,
+    targetLang: "vi",
+    chatReplyLang: "en",
     observer: null,
+    mutationTimer: null,
+    retranslateTimer: null,
     queue: [],
     timer: null,
     inFlight: false,
@@ -34,15 +51,125 @@
     translating: new WeakSet()
   };
 
+  function getReplyLangMeta(code) {
+    const found = REPLY_LANG_OPTIONS.find((o) => o.code.toLowerCase() === String(code || "").toLowerCase());
+    return found || REPLY_LANG_OPTIONS[0];
+  }
+
+  function syncSettingsSnapshot(s) {
+    if (!s || typeof s !== "object") return;
+    if (s.targetLang) state.targetLang = s.targetLang;
+    if (s.chatReplyLang) {
+      state.chatReplyLang = getReplyLangMeta(s.chatReplyLang).code;
+      refreshComposerButtons();
+    }
+  }
+
+  function initSettingsSync() {
+    if (root.VieStorage?.getSettings) {
+      root.VieStorage.getSettings().then(syncSettingsSnapshot).catch(() => {});
+    } else if (typeof chrome !== "undefined" && chrome.storage?.local?.get) {
+      try {
+        chrome.storage.local.get({ targetLang: "vi", chatReplyLang: "en" }, syncSettingsSnapshot);
+      } catch {}
+    }
+
+    const handleChanges = (changes, area) => {
+      if (area && area !== "local") return;
+      if (!changes || typeof changes !== "object") return;
+      if ("chatReplyLang" in changes && changes.chatReplyLang?.newValue) {
+        state.chatReplyLang = getReplyLangMeta(changes.chatReplyLang.newValue).code;
+        refreshComposerButtons();
+      }
+      if ("targetLang" in changes && changes.targetLang?.newValue) {
+        state.targetLang = changes.targetLang.newValue;
+      }
+      if (
+        "targetLang" in changes ||
+        "translationStyle" in changes ||
+        "provider" in changes ||
+        "customGlossary" in changes
+      ) {
+        if (state.active) {
+          scheduleRetranslateAll();
+        }
+      }
+    };
+
+    if (root.VieStorage?.onChanged) {
+      root.VieStorage.onChanged((changes) => handleChanges(changes, "local"));
+    } else if (typeof chrome !== "undefined" && chrome.storage?.onChanged?.addListener) {
+      chrome.storage.onChanged.addListener(handleChanges);
+    }
+  }
+
+  function scheduleRetranslateAll() {
+    if (!state.active || typeof document === "undefined") return;
+    if (state.retranslateTimer) clearTimeout(state.retranslateTimer);
+    state.retranslateTimer = setTimeout(() => {
+      state.retranslateTimer = null;
+      if (!state.active) return;
+      if (state.timer) {
+        clearTimeout(state.timer);
+        state.timer = null;
+      }
+      state.queue = [];
+      state.translatedCount = 0;
+      state.processedText = new WeakMap();
+      state.translating = new WeakSet();
+      document.querySelectorAll?.(".vie-chat-bilingual-card")?.forEach((el) => el.remove());
+      document.querySelectorAll?.("[data-vie-chat-translated='1']")?.forEach((el) => {
+        delete el.dataset.vieChatTranslated;
+      });
+      enqueueNewBubbles(document);
+    }, 80);
+  }
+
+  function isOwnMutationNode(node) {
+    if (!node) return false;
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    if (!el) return false;
+    if (el.id === "vie-chat-pill") return true;
+    const cls = typeof el.className === "string" ? el.className : "";
+    if (/\bvie-chat-(?:pill|bilingual-card|composer-wrap|composer-btn|lang-btn|lang-menu|retry-btn)\b/.test(cls)) {
+      return true;
+    }
+    return Boolean(el.closest?.(OWN_UI_SELECTOR));
+  }
+
+  function hasExternalDomMutation(mutations) {
+    if (!Array.isArray(mutations) || mutations.length === 0) return true;
+    return mutations.some((m) => {
+      if (isOwnMutationNode(m.target)) return false;
+      const added = m.addedNodes ? Array.from(m.addedNodes) : [];
+      const removed = m.removedNodes ? Array.from(m.removedNodes) : [];
+      if (added.length > 0 && added.every(isOwnMutationNode) && removed.length === 0) return false;
+      if (removed.length > 0 && removed.every(isOwnMutationNode) && added.length === 0) return false;
+      return true;
+    });
+  }
+
   function isVisible(el) {
-    if (!el || !el.isConnected || el.closest(".vie-overlay, .vie-web-pill, .vie-web-trans, .vie-chat-bilingual-card, .vie-chat-pill, #vie-manga-toolbar, #vie-mobile-dock, .vie-player-panel, [aria-hidden='true']")) return false;
+    if (
+      !el ||
+      !el.isConnected ||
+      el.closest(
+        `${OWN_UI_SELECTOR}, nav, aside, [role='navigation'], [role='tablist'], [role='tree'], [aria-hidden='true']`
+      )
+    ) {
+      return false;
+    }
     const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
     return !style || (style.display !== "none" && style.visibility !== "hidden");
   }
 
   function textFor(el) {
     const clone = el.cloneNode(true);
-    clone.querySelectorAll?.(".vie-chat-bilingual-card, .vie-chat-composer-btn")?.forEach((n) => n.remove());
+    clone
+      .querySelectorAll?.(
+        ".vie-chat-bilingual-card, .vie-chat-composer-wrap, .vie-chat-composer-btn, .vie-chat-lang-btn, .vie-chat-lang-menu"
+      )
+      ?.forEach((n) => n.remove());
     return String(clone.innerText || clone.textContent || "").replace(/\s+/g, " ").trim();
   }
 
@@ -74,23 +201,19 @@
       pill.querySelector(".vie-chat-pill-close")?.addEventListener("click", (e) => {
         e.stopPropagation();
         disable();
-        try {
-          chrome?.runtime?.sendMessage?.({
-            type: "RELAY_TAB_FRAMES",
-            payload: { type: "SET_CHAT_TRANSLATE", active: false }
-          }, () => void chrome.runtime?.lastError);
-        } catch {}
+        broadcastChatStateToFrames(false);
       });
       doc.body.appendChild(pill);
       state.pillEl = pill;
     }
     const statusEl = state.pillEl.querySelector(".vie-chat-pill-status");
-    if (statusEl) {
-      statusEl.textContent = state.translatedCount > 0
-        ? `💬 Đang dịch chat (${state.translatedCount} tin)`
-        : state.inFlight || state.queue.length > 0
-        ? "💬 Đang dịch tin nhắn..."
-        : "💬 Đang theo dõi khung chat";
+    const nextText = state.translatedCount > 0
+      ? `💬 Đang dịch chat (${state.translatedCount} tin)`
+      : state.inFlight || state.queue.length > 0
+      ? "💬 Đang dịch tin nhắn..."
+      : "💬 Đang theo dõi khung chat";
+    if (statusEl && statusEl.textContent !== nextText) {
+      statusEl.textContent = nextText;
     }
   }
 
@@ -143,7 +266,7 @@
 
     const card = doc.createElement("div");
     card.className = isError ? "vie-chat-bilingual-card is-error" : "vie-chat-bilingual-card vie-chat-translation";
-    card.lang = "vi";
+    card.lang = state.targetLang || "vi";
 
     if (isError) {
       const msgSpan = doc.createElement("span");
@@ -160,7 +283,12 @@
         state.queue.push({ el, text: textFor(el) });
         flushQueue();
       });
-      card.append(msgSpan, retryBtn);
+      if (typeof card.append === "function") {
+        card.append(msgSpan, retryBtn);
+      } else {
+        card.appendChild(msgSpan);
+        card.appendChild(retryBtn);
+      }
     } else {
       card.textContent = translated;
       state.processedText.set(el, text);
@@ -173,6 +301,101 @@
     return true;
   }
 
+  function writeTranslatedToComposer(inp, out, doc = typeof document !== "undefined" ? document : null) {
+    if (!inp || !out) return;
+    const tag = String(inp.tagName || "").toUpperCase();
+    const isValInput = tag === "TEXTAREA" || tag === "INPUT";
+    if (isValInput) {
+      let nativeSetter = null;
+      try {
+        const view = doc?.defaultView || (typeof window !== "undefined" ? window : root);
+        const proto =
+          tag === "TEXTAREA"
+            ? view?.HTMLTextAreaElement?.prototype || (typeof HTMLTextAreaElement !== "undefined" ? HTMLTextAreaElement.prototype : null)
+            : view?.HTMLInputElement?.prototype || (typeof HTMLInputElement !== "undefined" ? HTMLInputElement.prototype : null);
+        if (proto) {
+          nativeSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set || null;
+        }
+        if (!nativeSetter) {
+          const ownProto = Object.getPrototypeOf(inp);
+          nativeSetter = ownProto ? Object.getOwnPropertyDescriptor(ownProto, "value")?.set : null;
+        }
+      } catch {}
+      if (nativeSetter) {
+        nativeSetter.call(inp, out);
+      } else {
+        inp.value = out;
+      }
+      inp.dispatchEvent?.(new Event("input", { bubbles: true }));
+      inp.dispatchEvent?.(new Event("change", { bubbles: true }));
+      return;
+    }
+
+    // Contenteditable editors (Discord Slate.js, Messenger Lexical, YouTube Live Chat)
+    const beforeText = String(inp.innerText || inp.textContent || "");
+    try {
+      inp.focus?.();
+    } catch {}
+
+    try {
+      const win = doc?.defaultView || (typeof window !== "undefined" ? window : null);
+      const sel = win?.getSelection?.();
+      if (sel && typeof doc?.createRange === "function") {
+        const range = doc.createRange();
+        range.selectNodeContents(inp);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    } catch {}
+
+    let execSucceeded = false;
+    try {
+      if (typeof doc?.execCommand === "function") {
+        execSucceeded = Boolean(doc.execCommand("insertText", false, out));
+      }
+    } catch {}
+
+    const afterExecText = String(inp.innerText || inp.textContent || "");
+    if (!execSucceeded && afterExecText === beforeText) {
+      inp.textContent = out;
+      inp.dispatchEvent?.(new Event("input", { bubbles: true }));
+    }
+  }
+
+  function refreshComposerButtons(doc = typeof document !== "undefined" ? document : null) {
+    if (!doc?.querySelectorAll) return;
+    const meta = getReplyLangMeta(state.chatReplyLang);
+    doc.querySelectorAll(".vie-chat-composer-wrap").forEach((wrap) => {
+      const mainBtn = wrap.querySelector?.(".vie-chat-composer-btn");
+      if (mainBtn && mainBtn.dataset.loading !== "1") {
+        const nextMain = `🐸 Dịch gửi: ${meta.label}`;
+        if (mainBtn.textContent !== nextMain) mainBtn.textContent = nextMain;
+        mainBtn.title = `Dịch nội dung đang gõ sang ${meta.name} (${meta.label}) để gửi đi`;
+      }
+      const langBtn = wrap.querySelector?.(".vie-chat-lang-btn");
+      if (langBtn) {
+        const nextLangLabel = `${meta.label} ▾`;
+        if (langBtn.textContent !== nextLangLabel) langBtn.textContent = nextLangLabel;
+      }
+      wrap.querySelectorAll?.("[data-reply-lang]")?.forEach((optBtn) => {
+        optBtn.classList?.toggle?.("is-active", optBtn.dataset.replyLang === meta.code);
+      });
+    });
+  }
+
+  function setChatReplyLang(nextCode, doc = typeof document !== "undefined" ? document : null) {
+    const meta = getReplyLangMeta(nextCode);
+    state.chatReplyLang = meta.code;
+    refreshComposerButtons(doc);
+    if (root.VieStorage?.setSettings) {
+      root.VieStorage.setSettings({ chatReplyLang: meta.code });
+    } else if (typeof chrome !== "undefined" && chrome.storage?.local?.set) {
+      try {
+        chrome.storage.local.set({ chatReplyLang: meta.code });
+      } catch {}
+    }
+  }
+
   function attachComposerHelpers(doc = typeof document !== "undefined" ? document : null) {
     if (!state.active || !doc?.body) return;
     const inputs = doc.querySelectorAll(
@@ -181,36 +404,87 @@
     inputs.forEach((inp) => {
       if (inp.dataset.vieComposerBound || inp.closest(".vie-overlay, #vie-manga-toolbar, .vie-player-panel")) return;
       const parent = inp.parentElement;
-      if (!parent || parent.querySelector(":scope > .vie-chat-composer-btn")) return;
+      if (!parent || parent.querySelector(":scope > .vie-chat-composer-wrap, :scope > .vie-chat-composer-btn")) return;
       inp.dataset.vieComposerBound = "1";
+
+      const meta = getReplyLangMeta(state.chatReplyLang);
+      const wrap = doc.createElement("span");
+      wrap.className = "vie-chat-composer-wrap";
+      wrap.addEventListener?.("mousedown", (e) => {
+        // Keep cursor & selection alive inside Slate.js / Lexical editor
+        e.preventDefault();
+      });
+
       const btn = doc.createElement("button");
       btn.type = "button";
       btn.className = "vie-chat-composer-btn";
-      btn.textContent = "🐸 Dịch ô nhập";
-      btn.title = "Dịch nội dung đang gõ sang tiếng Anh để trả lời nhanh";
-      btn.addEventListener("click", (e) => {
+      btn.textContent = `🐸 Dịch gửi: ${meta.label}`;
+      btn.title = `Dịch nội dung đang gõ sang ${meta.name} (${meta.label}) để gửi đi`;
+
+      const langBtn = doc.createElement("button");
+      langBtn.type = "button";
+      langBtn.className = "vie-chat-lang-btn";
+      langBtn.textContent = `${meta.label} ▾`;
+      langBtn.title = "Chọn ngôn ngữ đích khi dịch ô nhập (EN / JA / KO / ZH-CN / FR / VI)";
+
+      const menu = doc.createElement("span");
+      menu.className = "vie-chat-lang-menu";
+      if (menu.style) menu.style.display = "none";
+
+      REPLY_LANG_OPTIONS.forEach((opt) => {
+        const chip = doc.createElement("button");
+        chip.type = "button";
+        chip.className = `vie-chat-lang-chip${opt.code === meta.code ? " is-active" : ""}`;
+        if (chip.dataset) chip.dataset.replyLang = opt.code;
+        chip.textContent = opt.label;
+        chip.title = `Dịch ô nhập sang ${opt.name}`;
+        chip.addEventListener?.("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (menu.style) menu.style.display = "none";
+          setChatReplyLang(opt.code, doc);
+        });
+        menu.appendChild?.(chip);
+      });
+
+      langBtn.addEventListener?.("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const isValInput = inp.tagName === "TEXTAREA" || inp.tagName === "INPUT";
+        if (e.shiftKey || !menu.style) {
+          const curIdx = REPLY_LANG_OPTIONS.findIndex((o) => o.code === state.chatReplyLang);
+          const nextOpt = REPLY_LANG_OPTIONS[(curIdx + 1) % REPLY_LANG_OPTIONS.length];
+          setChatReplyLang(nextOpt.code, doc);
+          return;
+        }
+        menu.style.display = menu.style.display === "none" ? "inline-flex" : "none";
+      });
+
+      btn.addEventListener?.("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (menu.style) menu.style.display = "none";
+        const tag = String(inp.tagName || "").toUpperCase();
+        const isValInput = tag === "TEXTAREA" || tag === "INPUT";
         const raw = String(isValInput ? inp.value : inp.innerText || inp.textContent || "").trim();
         if (!raw || !chrome?.runtime?.sendMessage) return;
-        const prevLabel = btn.textContent;
+        const targetOverride = getReplyLangMeta(state.chatReplyLang).code;
+        if (btn.dataset) btn.dataset.loading = "1";
         btn.textContent = "⏳...";
-        chrome.runtime.sendMessage({ type: "TRANSLATE", text: raw, targetLangOverride: "en" }, (res) => {
-          btn.textContent = prevLabel;
+        chrome.runtime.sendMessage({ type: "TRANSLATE", text: raw, targetLangOverride: targetOverride }, (res) => {
+          if (btn.dataset) delete btn.dataset.loading;
+          const latestMeta = getReplyLangMeta(state.chatReplyLang);
+          btn.textContent = `🐸 Dịch gửi: ${latestMeta.label}`;
           const out = String(res?.vi || "").trim();
           if (!chrome.runtime.lastError && out) {
-            if (isValInput) {
-              inp.value = out;
-              inp.dispatchEvent(new Event("input", { bubbles: true }));
-            } else {
-              inp.textContent = out;
-              inp.dispatchEvent(new Event("input", { bubbles: true }));
-            }
+            writeTranslatedToComposer(inp, out, doc);
           }
         });
       });
-      parent.appendChild(btn);
+
+      wrap.appendChild?.(btn);
+      wrap.appendChild?.(langBtn);
+      wrap.appendChild?.(menu);
+      parent.appendChild(wrap);
     });
   }
 
@@ -250,7 +524,11 @@
 
   function restoreTranslations(doc = typeof document !== "undefined" ? document : null) {
     if (!doc) return;
-    doc.querySelectorAll(".vie-chat-bilingual-card, .vie-chat-composer-btn, #vie-chat-pill").forEach((el) => el.remove());
+    doc
+      .querySelectorAll(
+        ".vie-chat-bilingual-card, .vie-chat-composer-wrap, .vie-chat-composer-btn, .vie-chat-lang-btn, .vie-chat-lang-menu, #vie-chat-pill"
+      )
+      .forEach((el) => el.remove());
     state.pillEl = null;
     doc.querySelectorAll("[data-vie-chat-translated='1']").forEach((el) => {
       delete el.dataset.vieChatTranslated;
@@ -261,6 +539,29 @@
     });
   }
 
+  function broadcastChatStateToFrames(active) {
+    try {
+      if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+        chrome.runtime.sendMessage(
+          {
+            type: "RELAY_TAB_FRAMES",
+            payload: { type: "SET_CHAT_TRANSLATE", active: Boolean(active) }
+          },
+          () => void chrome.runtime?.lastError
+        );
+      }
+    } catch {}
+    try {
+      if (typeof document !== "undefined" && document.querySelectorAll) {
+        document.querySelectorAll("iframe").forEach((frame) => {
+          try {
+            frame.contentWindow?.postMessage?.({ type: "VIE_CHAT_SYNC_STATE", active: Boolean(active) }, "*");
+          } catch {}
+        });
+      }
+    } catch {}
+  }
+
   function enable() {
     if (state.active || typeof document === "undefined") return { ok: true, active: true };
     state.active = true;
@@ -269,9 +570,16 @@
     attachComposerHelpers();
     updateChatPill();
     if (typeof MutationObserver !== "undefined" && document.body) {
-      state.observer = new MutationObserver(() => {
-        enqueueNewBubbles();
-        attachComposerHelpers();
+      state.observer = new MutationObserver((mutations) => {
+        if (!state.active) return;
+        if (!hasExternalDomMutation(mutations)) return;
+        if (state.mutationTimer) clearTimeout(state.mutationTimer);
+        state.mutationTimer = setTimeout(() => {
+          state.mutationTimer = null;
+          if (!state.active) return;
+          enqueueNewBubbles();
+          attachComposerHelpers();
+        }, 120);
       });
       state.observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     }
@@ -284,6 +592,10 @@
     state.translatedCount = 0;
     if (state.timer) clearTimeout(state.timer);
     state.timer = null;
+    if (state.mutationTimer) clearTimeout(state.mutationTimer);
+    state.mutationTimer = null;
+    if (state.retranslateTimer) clearTimeout(state.retranslateTimer);
+    state.retranslateTimer = null;
     state.observer?.disconnect();
     state.observer = null;
     restoreTranslations();
@@ -291,7 +603,30 @@
   }
 
   function toggle() {
-    return state.active ? disable() : enable();
+    const res = state.active ? disable() : enable();
+    if (typeof window === "undefined" || !window.top || window.top === window.self) {
+      broadcastChatStateToFrames(res.active);
+    }
+    return res;
+  }
+
+  initSettingsSync();
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("message", (e) => {
+      const data = e?.data;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "VIE_CHAT_SYNC_REQ") {
+        if (state.active) {
+          try {
+            e.source?.postMessage?.({ type: "VIE_CHAT_SYNC_STATE", active: true }, "*");
+          } catch {}
+        }
+      } else if (data.type === "VIE_CHAT_SYNC_STATE") {
+        if (data.active) enable();
+        else disable();
+      }
+    });
   }
 
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
@@ -306,6 +641,13 @@
         sendResponse(result);
         return false;
       }
+      if (msg?.type === "SYNC_CHAT_FRAME_REQUEST") {
+        if (state.active && (typeof window === "undefined" || !window.top || window.top === window.self)) {
+          broadcastChatStateToFrames(true);
+        }
+        sendResponse?.({ ok: true, active: state.active });
+        return false;
+      }
       if (msg?.type === "GET_CHAT_TRANSLATE_STATE") {
         sendResponse({ ok: true, active: state.active });
         return false;
@@ -313,5 +655,28 @@
     });
   }
 
-  root.VieChatTranslate = { enable, disable, toggle, isActive: () => state.active, collectBubbles };
+  // Late-loading child iframes (e.g. YouTube Live Chat iframe) ask top frame if Chat Translate is already active
+  if (typeof window !== "undefined" && window.top && window.top !== window.self) {
+    try {
+      window.top.postMessage({ type: "VIE_CHAT_SYNC_REQ" }, "*");
+    } catch {}
+    try {
+      if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+        chrome.runtime.sendMessage(
+          { type: "RELAY_TAB_FRAMES", payload: { type: "SYNC_CHAT_FRAME_REQUEST" } },
+          () => void chrome.runtime?.lastError
+        );
+      }
+    } catch {}
+  }
+
+  root.VieChatTranslate = {
+    enable,
+    disable,
+    toggle,
+    isActive: () => state.active,
+    collectBubbles,
+    writeTranslatedToComposer,
+    setChatReplyLang
+  };
 })(typeof self !== "undefined" ? self : typeof globalThis !== "undefined" ? globalThis : this);

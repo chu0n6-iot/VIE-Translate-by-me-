@@ -16,13 +16,13 @@
 
   function getPosClass(posText) {
     const p = (posText || "").toLowerCase().trim();
-    if (/phrasal|cụm động từ|idiom|thành ngữ|slang|lóng|cụm từ|phrase/.test(p)) return "vie-pos-idiom";
+    if (/proverb|tục ngữ|quán ngữ|phrasal|cụm động từ|idiom|thành ngữ|slang|lóng|cụm từ|phrase/.test(p)) return "vie-pos-idiom";
     if (p.includes("adv") || p.includes("phó từ") || p.includes("trạng từ") || /부사|副詞|副词/.test(p)) return "vie-pos-adv";
     if (p.includes("adj") || p.includes("tính từ") || /형용사|形容詞|形容词/.test(p)) return "vie-pos-adj";
     if (p.includes("pron") || p.includes("đại từ")) return "vie-pos-pron";
     if (p.includes("prep") || p.includes("giới từ") || p.includes("conj") || p.includes("liên từ")) return "vie-pos-prep";
     if (p.includes("particle") || p.includes("trợ từ") || p.includes("lượng từ") || p.includes("classifier")) return "vie-pos-particle";
-    if (p.includes("verb") || p.includes("động từ") || p === "v." || p === "v" || /동사|動詞|动词/.test(p)) return "vie-pos-verb";
+    if (/\bverb\b|^v\.?$|động từ|verbe|동사|動詞|动词/.test(p)) return "vie-pos-verb";
     if (p.includes("noun") || p.includes("danh từ") || p === "n." || p === "n" || /명사|名詞|名词/.test(p)) return "vie-pos-noun";
     return "vie-pos-other";
   }
@@ -88,18 +88,33 @@
     return { formattedOrig: finalOrig, formattedVi: finalVi };
   }
 
+  const TRAD_CHINESE_RE =
+    /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東歡迎謝謝請問對不起學習點樣這裏個們會說台灣]/;
+
+  function cleanTextForSpeech(raw) {
+    return String(raw || "")
+      .replace(/[♪♫♬♩♯]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   function detectLanguageForSpeech(text, langHint = "") {
-    if (langHint && langHint !== "orig" && langHint !== "none" && langHint !== "all") {
+    if (langHint && langHint !== "orig" && langHint !== "none" && langHint !== "all" && langHint !== "auto") {
+      if (/[\u3040-\u30ff]/.test(langHint)) return "ja-JP";
       const bcpMap = root.VieStorage?.LANG_BCP47_MAP || {};
       if (bcpMap[langHint]) return bcpMap[langHint];
-      if (langHint.includes("-")) return langHint;
+      if (/^[a-z]{2,3}-[A-Z]{2,4}$/.test(langHint)) return langHint;
       const norm = root.VieStorage?.normalizeSourceLangCode?.(langHint, "");
       if (norm && bcpMap[norm]) return bcpMap[norm];
+      if (langHint.includes("-")) return langHint;
     }
-    const s = (text || "").trim();
+    const s = cleanTextForSpeech(text);
+    if (typeof root.VieStorage?.detectLanguageForSpeech === "function") {
+      return root.VieStorage.detectLanguageForSpeech(s, langHint);
+    }
     if (/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(s)) {
       if (/[\u3040-\u309f\u30a0-\u30ff]/.test(s)) return "ja-JP";
-      return /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東]/.test(s) ? "zh-TW" : "zh-CN";
+      return TRAD_CHINESE_RE.test(s) ? "zh-TW" : "zh-CN";
     }
     if (/[\uac00-\ud7af\u1100-\u11ff]/.test(s)) return "ko-KR";
     if (/[\u0e00-\u0e7f]/.test(s)) return "th-TH";
@@ -109,12 +124,62 @@
     if (/[\u0980-\u09ff]/.test(s)) return "bn-BD";
     if (/[\u0370-\u03ff]/.test(s)) return "el-GR";
     if (/[\u0590-\u05ff]/.test(s)) return "he-IL";
-    if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]/.test(s)) return "vi-VN";
-    if (/[àâçéèêëîïôûùüÿœæ]|(?:\b(?:l'|d'|j'|qu'|c'est|n'est)\w*)/i.test(s)) return "fr-FR";
-    if (/[äöüß]/i.test(s)) return "de-DE";
-    if (/[áéíóúñ¿¡]/i.test(s)) return "es-ES";
+    // Chỉ nhận tiếng Việt khi có chữ/dấu đặc trưng riêng của tiếng Việt (không nuốt à, â, è, é, ê, ô của tiếng Pháp!)
+    if (
+      /[ăđơưĂĐƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹẠẢẤẦẨẪẬẮẰẲẴẶẸẺẼẾỀỂỄỆỈỊỌỎỐỒỔỖỘỚỜỞỠỢỤỦỨỪỬỮỰỲỴỶỸ]/.test(s) ||
+      /\b(?:không|được|nhưng|của|những|người|trong|chúng|mình|tôi|bạn)\b/i.test(s)
+    ) {
+      return "vi-VN";
+    }
+    if (/[ñ¿¡]/i.test(s)) return "es-ES";
     if (/[ãõ]/i.test(s)) return "pt-PT";
+    if (/[äöß]/i.test(s)) return "de-DE";
+    if (
+      /[àâçèêëîïôûùÿœæ]/i.test(s) ||
+      /(?:^|[\s(])(?:l'|d'|j'|qu'|c'|n'|s'|m'|t')\w+/i.test(s) ||
+      /\b(?:bonjour|merci|aujourd'hui|très|être|avec|pour|dans|mais|vous|nous|une|des|les|du|aux|oui|salut|monsieur|madame|boulangerie|école)\b/i.test(s) ||
+      (/[é]/i.test(s) && !/[áíóú]/i.test(s))
+    ) {
+      return "fr-FR";
+    }
+    if (/[ü]/i.test(s)) return "de-DE";
+    if (/[áéíóú]/i.test(s)) return "es-ES";
     return "en-US";
+  }
+
+  function bcp47ToSourceLang(bcp = "", sampleText = "") {
+    if (!bcp) return "";
+    if (bcp === "zh-TW" || /^zh-(?:tw|hk|mo|hant)/i.test(bcp)) return "zh-TW";
+    if (bcp === "zh-CN" || /^zh/i.test(bcp)) return "zh-CN";
+    if (bcp === "pt-BR" || /^pt-br/i.test(bcp)) return "pt-BR";
+    if (root.VieStorage?.normalizeSourceLangCode) {
+      const norm = root.VieStorage.normalizeSourceLangCode(bcp, sampleText);
+      if (norm) return norm;
+    }
+    return String(bcp).split("-")[0].toLowerCase();
+  }
+
+  function inferSpeechAndSourceLang(word, sentence = "") {
+    const cleanWord = cleanTextForSpeech(word);
+    const cleanSentence = cleanTextForSpeech(sentence);
+    const detectFn = root.VieStorage?.detectLanguageForSpeech || detectLanguageForSpeech;
+    if (cleanSentence) {
+      const sentenceBcp = detectFn(cleanSentence, "") || detectLanguageForSpeech(cleanSentence, "");
+      const isPureAsciiWord = /^[a-zA-Z'-]+$/.test(cleanWord);
+      const isNonLatinSentence = /^(?:ja|zh|ko|th|ru|uk|ar|hi|bn|el|he)\b/i.test(sentenceBcp);
+      if (isPureAsciiWord && isNonLatinSentence) {
+        return { speechHint: "en-US", sourceLang: "en" };
+      }
+      return {
+        speechHint: sentenceBcp,
+        sourceLang: bcp47ToSourceLang(sentenceBcp, cleanSentence)
+      };
+    }
+    const wordBcp = detectFn(cleanWord, "") || detectLanguageForSpeech(cleanWord, "");
+    return {
+      speechHint: wordBcp,
+      sourceLang: bcp47ToSourceLang(wordBcp, cleanWord)
+    };
   }
 
   function getBestVoiceForLang(bcpLang) {
@@ -194,9 +259,11 @@
   function speakWord(word, langHint = "") {
     try {
       if (!("speechSynthesis" in window)) return;
+      const clean = cleanTextForSpeech(word);
+      if (!clean) return;
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(word);
-      const bcp = detectLanguageForSpeech(word, langHint);
+      const utter = new SpeechSynthesisUtterance(clean);
+      const bcp = detectLanguageForSpeech(clean, langHint);
       utter.lang = bcp;
       const best = getBestVoiceForLang(bcp);
       if (best) utter.voice = best;
@@ -207,18 +274,27 @@
 
   async function saveWordToVocab(item, saveBtnEl) {
     try {
-      const stored = await chrome.storage.local.get({ savedVocab: [], learningLang: "all" });
+      const stored = await chrome.storage.local.get({
+        savedVocab: [],
+        learningLang: "all",
+        toadStats: { xp: 0, streakDays: 0, lastStudyDate: "" }
+      });
       const list = Array.isArray(stored.savedVocab) ? stored.savedVocab : [];
       const wordKey = (item.word || "").toLowerCase();
       const allowedLearningLanguages = Array.isArray(root.VieStorage?.SUPPORTED_LANGUAGES)
         ? root.VieStorage.SUPPORTED_LANGUAGES.map((l) => l.code)
         : ["en", "zh-CN", "zh-TW", "ja", "ko", "fr", "de", "es", "ru", "th", "it", "pt", "vi"];
       const detectScriptLang = (txt) => {
+        if (!txt) return "";
         if (/[\u3040-\u30ff]/.test(txt)) return "ja";
         if (/[\uac00-\ud7af\u1100-\u11ff]/.test(txt)) return "ko";
         if (/[\u4e00-\u9fff]/.test(txt)) {
-          return /[體臺灣國學語門開關點書車長馬鳥魚風雲電愛時間現見話說讀寫聽買賣東]/.test(txt) ? "zh-TW" : "zh-CN";
+          if (/[\u3040-\u30ff]/.test(item.sentence || "")) return "ja";
+          return TRAD_CHINESE_RE.test(`${txt} ${item.sentence || ""}`) ? "zh-TW" : "zh-CN";
         }
+        const bcp = detectLanguageForSpeech(txt, "");
+        const mapped = bcp47ToSourceLang(bcp, txt);
+        if (mapped && allowedLearningLanguages.includes(mapped)) return mapped;
         if (root.VieStorage?.normalizeSourceLangCode) {
           return root.VieStorage.normalizeSourceLangCode("", txt);
         }
@@ -227,35 +303,87 @@
       const detectedFromLookup = root.VieStorage?.normalizeSourceLangCode
         ? root.VieStorage.normalizeSourceLangCode(item.sourceLang || item.lang || "", "")
         : (item.sourceLang || item.lang || "");
+      const scriptLang = detectScriptLang(item.word || "") || detectScriptLang(item.sentence || "");
       const lang =
         (detectedFromLookup && allowedLearningLanguages.includes(detectedFromLookup) ? detectedFromLookup : "") ||
-        (allowedLearningLanguages.includes(stored.learningLang) ? stored.learningLang : "") ||
-        detectScriptLang(item.word || item.sentence || "");
+        (scriptLang && allowedLearningLanguages.includes(scriptLang) ? scriptLang : "") ||
+        (allowedLearningLanguages.includes(stored.learningLang) ? stored.learningLang : "");
+
       const existsIdx = list.findIndex(
         (x) => (x.word || "").toLowerCase() === wordKey && (x.lang || "") === lang
       );
+      const prev = existsIdx >= 0 ? list[existsIdx] : null;
+      const srsCarry = {};
+      if (prev) {
+        for (const k of ["srsReps", "srsEase", "srsInterval", "srsNextAt", "srsLastAt", "mastered"]) {
+          if (prev[k] !== undefined) srsCarry[k] = prev[k];
+        }
+      }
+
+      const newMeanings = Array.isArray(item.meanings) && item.meanings.length > 0
+        ? item.meanings
+        : (Array.isArray(prev?.meanings) ? prev.meanings : []);
+      const newPosVariants = Array.isArray(item.posVariants) && item.posVariants.length > 0
+        ? item.posVariants
+        : (Array.isArray(prev?.posVariants) ? prev.posVariants : []);
+      const newExamples = Array.isArray(item.examples) && item.examples.length > 0
+        ? item.examples
+        : (Array.isArray(prev?.examples) ? prev.examples : []);
+      const newCollocations = Array.isArray(item.collocations) && item.collocations.length > 0
+        ? item.collocations
+        : (Array.isArray(prev?.collocations) ? prev.collocations : []);
+
       const entry = {
+        ...srsCarry,
         word: item.word,
-        baseForm: item.baseForm || "",
+        baseForm: item.baseForm || prev?.baseForm || "",
         lang,
-        pron: item.pron || "",
-        pos: item.pos || "Từ vựng",
-        posCategory: item.posCategory || "",
-        meaning: item.meaning || "",
-        meanings: Array.isArray(item.meanings) ? item.meanings : [],
-        usage: item.usage || "",
-        note: item.note || "",
-        sentence: item.sentence || "",
-        cefr: item.cefr || "",
-        posVariants: Array.isArray(item.posVariants) ? item.posVariants : [],
-        examples: item.examples || [],
-        funFact: item.funFact || "",
-        collocations: item.collocations || [],
+        pron: item.pron || prev?.pron || "",
+        pos: (item.pos && item.pos !== "Từ vựng") ? item.pos : (prev?.pos || item.pos || "Từ vựng"),
+        posCategory: item.posCategory || prev?.posCategory || "",
+        meaning: item.meaning || prev?.meaning || "",
+        meanings: newMeanings,
+        usage: item.usage || prev?.usage || "",
+        note: item.note || prev?.note || "",
+        sentence: item.sentence || prev?.sentence || "",
+        cefr: item.cefr || prev?.cefr || "",
+        posVariants: newPosVariants,
+        examples: newExamples,
+        funFact: item.funFact || prev?.funFact || "",
+        collocations: newCollocations,
         savedAt: Date.now()
       };
-      if (existsIdx >= 0) list[existsIdx] = entry;
+
+      const isNewWord = existsIdx < 0;
+      if (!isNewWord) list[existsIdx] = entry;
       else list.unshift(entry);
-      await chrome.storage.local.set({ savedVocab: list.slice(0, 300) });
+
+      const storagePatch = { savedVocab: list.slice(0, 300) };
+      if (isNewWord) {
+        const today = new Date().toISOString().slice(0, 10);
+        const prevStats = (stored.toadStats && typeof stored.toadStats === "object")
+          ? stored.toadStats
+          : { xp: 0, streakDays: 0, lastStudyDate: "" };
+        let streakDays = Number(prevStats.streakDays) || 0;
+        if (prevStats.lastStudyDate !== today) {
+          const prevDate = prevStats.lastStudyDate ? new Date(`${prevStats.lastStudyDate}T00:00:00Z`) : null;
+          const todayDate = new Date(`${today}T00:00:00Z`);
+          const diffDays =
+            prevDate && !Number.isNaN(prevDate.getTime())
+              ? Math.round((todayDate.getTime() - prevDate.getTime()) / 86400000)
+              : 99;
+          streakDays = diffDays === 1 ? streakDays + 1 : 1;
+        } else if (streakDays <= 0) {
+          streakDays = 1;
+        }
+        storagePatch.toadStats = {
+          xp: Math.max(0, (Number(prevStats.xp) || 0) + 5),
+          streakDays,
+          lastStudyDate: today
+        };
+      }
+
+      await chrome.storage.local.set(storagePatch);
       if (saveBtnEl) {
         saveBtnEl.textContent = "✓ Đã lưu!";
         saveBtnEl.classList.add("vie-dict-saved");
@@ -282,7 +410,24 @@
 
   const SPACELESS_SCRIPT_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u0e00-\u0e7f]/;
   const TRIM_PUNCT_RE =
-    /^[.,!?;:"“”'‘’«»¿¡()\[\]{}<>…\-–—。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+|[.,!?;:"“”'‘’«»¿¡()\[\]{}<>…\-–—。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+$/g;
+    /^[.,!?;:"“”'‘’«»¿¡()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+|[.,!?;:"“”'‘’«»¿¡()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+$/g;
+  const TRIM_OUTER_NO_APOS_RE =
+    /^[.,!?;:"“”«»¿¡()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+|[.,!?;:"“”«»¿¡()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+$/g;
+  const LEADING_APHETIC_APOS_RE =
+    /^['‘’](?:cause|til|tis|twas|twere|twill|twould|em|bout|round|neath|gainst|scuse)\b/i;
+
+  function cleanInteractiveTokenWord(tok) {
+    let w = String(tok || "").replace(TRIM_OUTER_NO_APOS_RE, "");
+    if (!w) return "";
+    if (/^['‘’].*['‘’]$/.test(w) && !LEADING_APHETIC_APOS_RE.test(w.replace(/['‘’]+$/, ""))) {
+      w = w.replace(/^['‘’]+|['‘’]+$/g, "");
+    } else if (LEADING_APHETIC_APOS_RE.test(w)) {
+      w = "'" + w.replace(/^['‘’]+/, "").replace(/['‘’]+$/, "");
+    } else {
+      w = w.replace(/^['‘’]+|['‘’]+$/g, "");
+    }
+    return w.replace(TRIM_OUTER_NO_APOS_RE, "");
+  }
 
   function appendInteractiveTokens(parentEl, textLine) {
     const str = String(textLine || "");
@@ -309,13 +454,13 @@
       }
     }
 
-    const tokens = str.split(/(\s+)/).filter(Boolean);
+    const tokens = str.split(/(\s+|—|–|--+|\/)/).filter(Boolean);
     for (const tok of tokens) {
-      if (/^\s+$/.test(tok)) {
+      if (/^(?:\s+|—|–|--+|\/)$/.test(tok)) {
         parentEl.appendChild(document.createTextNode(tok));
         continue;
       }
-      const cleanWord = tok.replace(TRIM_PUNCT_RE, "");
+      const cleanWord = cleanInteractiveTokenWord(tok);
       if (!cleanWord) {
         parentEl.appendChild(document.createTextNode(tok));
         continue;
@@ -360,8 +505,8 @@
 
   function renderStableViText(viEl, text) {
     if (!viEl) return;
-    if (viEl.dataset.rawText === text) return;
-    viEl.dataset.rawText = text;
+    if (viEl.dataset?.rawText === text && (viEl.childNodes?.length > 0 || Boolean(viEl.textContent))) return;
+    if (viEl.dataset) viEl.dataset.rawText = text;
 
     const raw = String(text || "").trim();
     if (!raw) {
@@ -480,10 +625,44 @@
     return false;
   }
 
+  function safeResumeVideo(video) {
+    if (!video) return;
+    try {
+      const p = video.play?.();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {}
+  }
+
+  function ensureRelativePosition(el) {
+    if (!el || el === document.body) return;
+    try {
+      if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        if (window.getComputedStyle(el)?.position === "static" && el.style) {
+          el.style.position = "relative";
+        }
+      }
+    } catch {}
+  }
+
   function getContainer(video) {
     if (!video) return document.body;
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-    if (fsEl && fsEl !== video && fsEl.contains(video)) {
+    if (fsEl && fsEl !== video && (typeof fsEl.contains !== "function" || fsEl.contains(video))) {
+      if (fsEl.matches?.(TRUSTED_CORE_PLAYER_SELECTORS)) {
+        ensureRelativePosition(fsEl);
+        return fsEl;
+      }
+      const closestCore = video.closest?.(TRUSTED_CORE_PLAYER_SELECTORS);
+      if (closestCore && (typeof fsEl.contains !== "function" || fsEl.contains(closestCore))) {
+        ensureRelativePosition(closestCore);
+        return closestCore;
+      }
+      const innerPlayer = fsEl.querySelector?.(".html5-video-player, .video-js, .plyr, .jwplayer, .shaka-video-container, .bpx-player-video-area, .watch-video, .art-video-player, .dplayer");
+      if (innerPlayer && (typeof innerPlayer.contains !== "function" || innerPlayer.contains(video))) {
+        ensureRelativePosition(innerPlayer);
+        return innerPlayer;
+      }
+      ensureRelativePosition(fsEl);
       return fsEl;
     }
 
@@ -512,9 +691,7 @@
         }
       }
       if (!rejectKnownPlayer) {
-        if (window.getComputedStyle(knownPlayer).position === "static") {
-          knownPlayer.style.position = "relative";
-        }
+        ensureRelativePosition(knownPlayer);
         return knownPlayer;
       }
     }
@@ -564,38 +741,49 @@
     }
 
     const finalContainer = candidate || video.parentElement || document.body;
-    if (finalContainer && finalContainer !== document.body && window.getComputedStyle(finalContainer).position === "static") {
-      finalContainer.style.position = "relative";
-    }
+    ensureRelativePosition(finalContainer);
     return finalContainer;
   }
 
   const findBestVideoContainer = getContainer;
 
+  function isVideoSubMuted(video) {
+    if (!video) return false;
+    return Boolean(root.VieCaptions?.getVideoState?.(video)?.subMuted || video._vieOverlay?._subMuted);
+  }
+
   function applySettingsToDOM(settings) {
     const isEnabled = Boolean(settings?.enabled);
 
     document.querySelectorAll(".html5-video-player").forEach((player) => {
-      player.classList.toggle("vie-player-active", isEnabled);
-      player.classList.toggle("vie-yt-active", isEnabled);
+      const pVid = typeof player.querySelector === "function" ? player.querySelector("video") : null;
+      const activeForPlayer = isEnabled && !isVideoSubMuted(pVid);
+      player.classList.toggle("vie-player-active", activeForPlayer);
+      player.classList.toggle("vie-yt-active", activeForPlayer);
     });
 
     document.querySelectorAll("video").forEach((video) => {
+      const activeForVid = isEnabled && !isVideoSubMuted(video);
       if (!isUnlaidOutVideoInRealDom(video) && !isDecorativeOrTinyVideo(video)) {
         const container = getContainer(video);
         if (container) {
-          container.classList.toggle("vie-player-active", isEnabled);
+          container.classList.toggle("vie-player-active", activeForVid);
           if (container.classList?.contains?.("html5-video-player")) {
-            container.classList.toggle("vie-yt-active", isEnabled);
+            container.classList.toggle("vie-yt-active", activeForVid);
           }
+        }
+        const ytPlayer = video.closest?.(".html5-video-player");
+        if (ytPlayer) {
+          ytPlayer.classList.toggle("vie-player-active", activeForVid);
+          ytPlayer.classList.toggle("vie-yt-active", activeForVid);
         }
       }
       if (video.textTracks) {
         for (const track of video.textTracks) {
           if (track.kind !== "subtitles" && track.kind !== "captions") continue;
-          if (!isEnabled && track._vieWasShowing && track.mode === "hidden") {
+          if (!activeForVid && track._vieWasShowing && track.mode === "hidden") {
             track.mode = "showing";
-          } else if (isEnabled && track.mode === "showing") {
+          } else if (activeForVid && track.mode === "showing") {
             track._vieWasShowing = true;
             track.mode = "hidden";
           }
@@ -605,7 +793,7 @@
 
     const showSecondary = Boolean(settings?.dualSub) && settings?.secondaryLang !== "none";
     document.querySelectorAll(".vie-overlay").forEach((overlay) => {
-      if (!isEnabled) {
+      if (!isEnabled || overlay._subMuted) {
         overlay.classList.add("vie-hidden");
       }
       const origEl = overlay.querySelector(".vie-orig");
@@ -618,17 +806,20 @@
 
   function getOrCreateOverlay(video, settings) {
     const container = getContainer(video);
-    if (window.getComputedStyle(container).position === "static") {
-      container.style.position = "relative";
-    }
+    ensureRelativePosition(container);
 
-    if (settings?.enabled) {
+    const activeForVid = Boolean(settings?.enabled) && !isVideoSubMuted(video);
+    if (activeForVid) {
       container.classList.add("vie-player-active");
       if (container.classList?.contains?.("html5-video-player")) {
         container.classList.add("vie-yt-active");
       }
       const ytPlayer = video.closest?.(".html5-video-player");
       if (ytPlayer) ytPlayer.classList.add("vie-player-active", "vie-yt-active");
+    } else {
+      container.classList?.remove?.("vie-player-active", "vie-yt-active");
+      const ytPlayer = video.closest?.(".html5-video-player");
+      if (ytPlayer) ytPlayer.classList?.remove?.("vie-player-active", "vie-yt-active");
     }
 
     let overlay = video._vieOverlay;
@@ -760,6 +951,7 @@
           if (ov && ov._vieSettings) {
             updateOverlayAspectDamping(ov);
             updateOverlayControlSafeZone(ov);
+            applyOverlayVisualStyle(ov, ov._vieSettings);
           }
         });
         ro.observe(container);
@@ -777,6 +969,59 @@
     normal: { y: 8, x: 16 },
     spacious: { y: 11, x: 22 }
   };
+
+  function normalizeOverlayBgStyle(val) {
+    if (val === "solid") return "dark";
+    if (val === "transparent") return "outline";
+    return val || "toad";
+  }
+
+  function clampOverlayLeftPct(rawLeftPct, overlay, container = null) {
+    const num = Number.isFinite(Number(rawLeftPct)) ? Number(rawLeftPct) : 50;
+    let minPct = 12;
+    let maxPct = 88;
+    try {
+      const host = container || overlay?.parentElement;
+      const cRect = typeof host?.getBoundingClientRect === "function" ? host.getBoundingClientRect() : null;
+      const ovRect = typeof overlay?.getBoundingClientRect === "function" ? overlay.getBoundingClientRect() : null;
+      if (cRect && cRect.width > 0 && ovRect && ovRect.width > 0) {
+        // Reserve 14px margin so 11px protruding .vie-move-grip (✥) & .vie-resize-se never clip off player edges
+        const padPx = 14;
+        const halfWidthPct = ((ovRect.width / 2 + padPx) / cRect.width) * 100;
+        if (halfWidthPct >= 50) {
+          return 50;
+        }
+        minPct = Math.max(8, Math.round(halfWidthPct * 10) / 10);
+        maxPct = Math.min(92, Math.round((100 - halfWidthPct) * 10) / 10);
+      }
+    } catch {}
+    if (minPct > maxPct) return 50;
+    return Math.max(minPct, Math.min(maxPct, Math.round(num * 10) / 10));
+  }
+
+  function syncDictCardFlipDirection(overlay, dictCard = null, settingsOverride = null) {
+    const card = dictCard || overlay?.querySelector?.(".vie-dict-card");
+    if (!card) return;
+    const curSettings = settingsOverride || overlay?._vieSettings || null;
+    let bottomPct = Number(curSettings?.subBottomPos);
+    if (!Number.isFinite(bottomPct)) {
+      const cssBottom = parseFloat(overlay?.style?.getPropertyValue?.("--vie-bottom"));
+      bottomPct = Number.isFinite(cssBottom) ? cssBottom : 6;
+    }
+    if (bottomPct >= 55) {
+      card.setAttribute?.("data-flip-down", "1");
+      if (card.style) {
+        card.style.top = "calc(100% + 10px)";
+        card.style.bottom = "auto";
+      }
+    } else {
+      card.removeAttribute?.("data-flip-down");
+      if (card.style) {
+        card.style.top = "";
+        card.style.bottom = "";
+      }
+    }
+  }
 
   function updateOverlayAspectDamping(overlay) {
     if (!overlay) return;
@@ -871,7 +1116,7 @@
     const parsedBottom = settings.subBottomPos != null && settings.subBottomPos !== "" ? Number(settings.subBottomPos) : 6;
     const safeBottom = Math.max(1, Math.min(86, Number.isFinite(parsedBottom) ? parsedBottom : 6));
     const parsedLeft = settings.subLeftPos != null && settings.subLeftPos !== "" ? Number(settings.subLeftPos) : 50;
-    const leftPos = Math.max(12, Math.min(88, Number.isFinite(parsedLeft) ? parsedLeft : 50));
+    const leftPos = clampOverlayLeftPct(Number.isFinite(parsedLeft) ? parsedLeft : 50, overlay, overlay.parentElement);
     const widthPct = Math.max(22, Math.min(98, Number(settings.overlayWidth) || 72));
     const boxFit = settings.subBoxFit === "fixed" ? "fixed" : "auto";
     const padCfg = BOX_PADDING_MAP[settings.subBoxPadding] || BOX_PADDING_MAP.compact;
@@ -902,7 +1147,8 @@
     updateOverlayControlSafeZone(overlay);
     overlay.style.setProperty("--vie-primary-color", settings.subColor || "#fef08a");
     overlay.style.setProperty("--vie-second-color", settings.subSecondColor || "#e2e8f0");
-    overlay.setAttribute?.("data-bg-style", settings.subBgStyle || "toad");
+    overlay.setAttribute?.("data-bg-style", normalizeOverlayBgStyle(settings.subBgStyle));
+    syncDictCardFlipDirection(overlay, null, settings);
   }
 
   function hideOverlay(video) {
@@ -990,7 +1236,7 @@
       overlay.querySelectorAll(".vie-word.vie-word-active").forEach((el) => el.classList.remove("vie-word-active"));
       if (overlay._pausedByHover) {
         overlay._pausedByHover = false;
-        video.play().catch(() => {});
+        safeResumeVideo(video);
       }
     });
 
@@ -1003,9 +1249,10 @@
       const sentence = origEl.dataset.rawText || origEl.textContent.trim();
       const viText = viEl.textContent.trim();
       if (!word) return;
+      const { speechHint, sourceLang } = inferSpeechAndSourceLang(word, sentence);
       playUiSound("word");
-      speakWord(word);
-      openWordLookup(video, overlay, dictCard, word, sentence, viText, wordSpan);
+      speakWord(word, speechHint);
+      openWordLookup(video, overlay, dictCard, word, sentence, viText, wordSpan, sourceLang);
     });
 
     learnBar.querySelector(".vie-learn-scene-btn")?.addEventListener("click", (e) => {
@@ -1065,7 +1312,7 @@
           video._vieLoopA = a;
           video._vieLoopB = b;
           video.currentTime = a;
-          if (video.paused) video.play().catch(() => {});
+          if (video.paused) safeResumeVideo(video);
           loopBtn.classList.add("active");
           loopBtn.textContent = `🔁 ${a.toFixed(0)}-${b.toFixed(0)}s`;
           root.VieCaptions?.showSyncToast?.(video, `🔁 Đang lặp đoạn ${a.toFixed(1)}s – ${b.toFixed(1)}s (Bấm lại để tắt)`);
@@ -1086,6 +1333,7 @@
         video._vieAutoPause = !video._vieAutoPause;
         video._vieLastAutoPauseOrig = (origEl.dataset.rawText || origEl.textContent || "").trim();
         autoPauseBtn.classList.toggle("active", Boolean(video._vieAutoPause));
+        root.ViePlayerToolbar?.syncVideoUI?.(video);
         root.VieCaptions?.showSyncToast?.(
           video,
           video._vieAutoPause
@@ -1199,10 +1447,11 @@
           ? (((ovRect.left + ovRect.width / 2) - cRect.left) / cRect.width) * 100
           : 50;
         lastBottomPct = Math.max(1, Math.min(86, Math.round(origBottomPct * 10) / 10));
-        lastLeftPct = Math.max(12, Math.min(88, Math.round(origLeftPct * 10) / 10));
+        lastLeftPct = clampOverlayLeftPct(origLeftPct, overlay, container);
         overlay.style.setProperty("--vie-bottom", `${lastBottomPct}%`);
         overlay.style.setProperty("--vie-left", `${lastLeftPct}%`);
         overlay.classList.add("vie-is-manipulating");
+        syncDictCardFlipDirection(overlay, dictCard, { ...(overlay._vieSettings || {}), subBottomPos: String(lastBottomPct) });
         try { handleEl.setPointerCapture?.(e.pointerId); } catch {}
         showLayoutHud(`📍 Đáy: ${Math.round(lastBottomPct)}% • Ngang: ${Math.round(lastLeftPct)}%`, true);
       });
@@ -1215,11 +1464,12 @@
         const dyPct = ((startY - e.clientY) / cRect.height) * 100;
         const dxPct = ((e.clientX - startX) / cRect.width) * 100;
         lastBottomPct = Math.max(1, Math.min(86, Math.round((origBottomPct + dyPct) * 10) / 10));
-        lastLeftPct = Math.max(12, Math.min(88, Math.round((origLeftPct + dxPct) * 10) / 10));
+        lastLeftPct = clampOverlayLeftPct(origLeftPct + dxPct, overlay, container);
         overlay.dataset.customDragged = "1";
         overlay.setAttribute("data-custom-pos", "1");
         overlay.style.setProperty("--vie-bottom", `${lastBottomPct}%`);
         overlay.style.setProperty("--vie-left", `${lastLeftPct}%`);
+        syncDictCardFlipDirection(overlay, dictCard, { ...(overlay._vieSettings || {}), subBottomPos: String(lastBottomPct) });
         showLayoutHud(`📍 Đáy: ${Math.round(lastBottomPct)}% • Ngang: ${Math.round(lastLeftPct)}%`, true);
       });
 
@@ -1242,6 +1492,7 @@
           subLeftPos: String(l),
           customSubPos: true
         };
+        syncDictCardFlipDirection(overlay, dictCard, overlay._vieSettings);
         root.VieStorage?.setSettings?.({
           subBottomPos: String(b),
           overlayBottom: b,
@@ -1486,6 +1737,7 @@
         subLeftPos: "50",
         customSubPos: true
       };
+      syncDictCardFlipDirection(overlay, dictCard, overlay._vieSettings);
       root.VieStorage?.setSettings?.({
         subBottomPos: String(nextPreset.b),
         overlayBottom: nextPreset.b,
@@ -1520,6 +1772,7 @@
     const dictCard = overlay.querySelector(".vie-dict-card");
     if (!dictCard) return;
 
+    syncDictCardFlipDirection(overlay, dictCard);
     overlay._isDictPinned = true;
     overlay.classList.remove("vie-hidden");
     overlay.classList.add("vie-dict-open");
@@ -1536,7 +1789,7 @@
     `;
 
     dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => {
-      closeDictAndCoach(video, overlay, dictCard, false);
+      closeDictAndCoach(video, overlay, dictCard, true);
     });
 
     let imageBase64 = "";
@@ -1577,7 +1830,7 @@
         </div>
         <div class="vie-dict-meaning">Vui lòng đảm bảo video đang mở trên tab và thử lại nhé!</div>
       `;
-      dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, false));
+      dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, true));
       return;
     }
 
@@ -1596,7 +1849,7 @@
           </div>
           <div class="vie-dict-meaning">${escapeHtml(errText)}</div>
         `;
-        dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, false));
+        dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, true));
         return;
       }
 
@@ -1610,7 +1863,7 @@
             Không phát hiện thấy chữ, biển hiệu hay văn bản nào đáng kể trên khung hình hiện tại. Hãy thử lại ở cảnh có biển báo, tin nhắn điện thoại hoặc chữ chạy nhé!
           </div>
         `;
-        dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, false));
+        dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, true));
         return;
       }
 
@@ -1640,7 +1893,7 @@
         if (res.orig) speakWord(res.orig);
       });
       dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => {
-        closeDictAndCoach(video, overlay, dictCard, false);
+        closeDictAndCoach(video, overlay, dictCard, true);
       });
     });
   }
@@ -1648,32 +1901,36 @@
   function closeDictAndCoach(video, overlayOrResume, maybeDictCard, maybeResume) {
     let overlay = null;
     let dictCard = null;
-    let resumeVideo = false;
+    let shouldResume = undefined;
 
     if (typeof overlayOrResume === "boolean") {
-      resumeVideo = overlayOrResume;
-    } else if (overlayOrResume && overlayOrResume.nodeType) {
+      shouldResume = overlayOrResume;
+    } else if (overlayOrResume && (overlayOrResume.nodeType || overlayOrResume.classList)) {
       overlay = overlayOrResume;
     }
 
-    if (maybeDictCard && maybeDictCard.nodeType) {
+    if (maybeDictCard && (maybeDictCard.nodeType || maybeDictCard.classList)) {
       dictCard = maybeDictCard;
+    } else if (typeof maybeDictCard === "boolean" && shouldResume === undefined) {
+      shouldResume = maybeDictCard;
     }
     if (typeof maybeResume === "boolean") {
-      resumeVideo = maybeResume;
+      shouldResume = maybeResume;
     }
 
     if (!overlay && video) overlay = video._vieOverlay;
-    if (!dictCard && overlay) dictCard = overlay.querySelector(".vie-dict-card");
+    if (!dictCard && overlay) dictCard = overlay.querySelector?.(".vie-dict-card");
+
+    const wasPausedByHover = Boolean(overlay?._pausedByHover || video?._vieOverlay?._pausedByHover);
 
     if (overlay) {
       overlay._isDictPinned = false;
-      overlay.classList.remove("vie-dict-open");
-      overlay.querySelectorAll(".vie-word.vie-word-active").forEach((el) => el.classList.remove("vie-word-active"));
+      overlay.classList?.remove?.("vie-dict-open");
+      overlay.querySelectorAll?.(".vie-word.vie-word-active")?.forEach((el) => el.classList.remove("vie-word-active"));
     }
     if (dictCard) {
-      dictCard.classList.add("vie-dict-hidden");
-      dictCard.classList.remove("vie-scene-expanded");
+      dictCard.classList?.add?.("vie-dict-hidden");
+      dictCard.classList?.remove?.("vie-scene-expanded");
     }
 
     // Quét dọn toàn bộ card hoặc duplicate còn sót trên DOM
@@ -1682,7 +1939,7 @@
       card.classList.remove("vie-scene-expanded");
     });
     document.querySelectorAll(".vie-overlay").forEach((ov) => {
-      if (ov !== overlay) {
+      if (overlay && ov !== overlay && ov.parentElement === overlay.parentElement) {
         ov.remove();
       } else {
         ov._isDictPinned = false;
@@ -1691,34 +1948,42 @@
       }
     });
 
-    if (resumeVideo && video && video.paused && overlay?._pausedByHover) {
-      overlay._pausedByHover = false;
-      video.play().catch(() => {});
+    if (video && (wasPausedByHover || shouldResume !== false)) {
+      if (overlay) overlay._pausedByHover = false;
+      if (video._vieOverlay) video._vieOverlay._pausedByHover = false;
+      if (wasPausedByHover && video.paused && !video.ended) {
+        safeResumeVideo(video);
+      }
     }
   }
 
   document.addEventListener(
     "pointerdown",
     (e) => {
-      if (e.target && (e.target.closest(".vie-overlay") || e.target.closest(".vie-toad-audio-btn") || e.target.closest(".vie-player-panel") || e.target.closest(".vie-player-ctrl-btn"))) {
+      if (e.target && (e.target.closest?.(".vie-overlay") || e.target.closest?.(".vie-toad-audio-btn") || e.target.closest?.(".vie-player-panel") || e.target.closest?.(".vie-player-ctrl-btn"))) {
         return;
       }
       document.querySelectorAll("video").forEach((vid) => {
-        if (vid._vieOverlay?._isDictPinned) {
-          closeDictAndCoach(vid, false);
+        if (vid._vieOverlay?._isDictPinned || vid._vieOverlay?.classList?.contains?.("vie-dict-open")) {
+          closeDictAndCoach(vid, true);
         }
       });
     },
     { passive: true }
   );
 
-  function openWordLookup(video, overlay, dictCard, word, sentence, viText, wordSpan) {
+  function openWordLookup(video, overlay, dictCard, word, sentence, viText, wordSpan, sourceLangHint = "") {
     if (overlay) {
       overlay._isDictPinned = true;
       overlay.classList.add("vie-dict-open");
       overlay.querySelectorAll(".vie-word.vie-word-active").forEach((el) => el.classList.remove("vie-word-active"));
     }
     if (wordSpan) wordSpan.classList.add("vie-word-active");
+
+    syncDictCardFlipDirection(overlay, dictCard);
+    const inferred = inferSpeechAndSourceLang(word, sentence);
+    const sourceLang = sourceLangHint || inferred.sourceLang || "";
+    dictCard._lastWordLookupState = { word, sentence, viText, wordSpan, sourceLang };
 
     dictCard.classList.remove("vie-dict-hidden", "vie-scene-expanded");
     dictCard.innerHTML = `
@@ -1733,10 +1998,10 @@
 
     dictCard.querySelector(".vie-dict-close")?.addEventListener("click", (e) => {
       e.stopPropagation();
-      closeDictAndCoach(video, overlay, dictCard, false);
+      closeDictAndCoach(video, overlay, dictCard, true);
     });
 
-    chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word, sentence }, (res) => {
+    chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word, sentence, sourceLang }, (res) => {
       if (chrome.runtime.lastError || !res?.ok) {
         dictCard.innerHTML = `
           <div class="vie-dict-header">
@@ -1745,11 +2010,18 @@
           </div>
           <div class="vie-dict-meaning">Không thể tra từ lúc này.</div>
         `;
-        dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, false));
+        dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, true));
         return;
       }
 
-      const srcLang = res.sourceLang || res.lang || "";
+      const srcLang = res.sourceLang || res.lang || sourceLang || "";
+      dictCard._lastWordLookupState = {
+        word: res.word || word,
+        sentence,
+        viText,
+        wordSpan,
+        sourceLang: srcLang
+      };
       const langBadge = srcLang
         ? (root.VieStorage?.LANGUAGE_SHORT_BADGES?.[srcLang] || srcLang.toUpperCase())
         : "";
@@ -1881,7 +2153,11 @@
             : ""
         }
         ${res.note ? `<div class="vie-dict-note">💡 ${escapeHtml(res.note)}</div>` : ""}
-        ${res.funFact ? `<div class="vie-dict-funfact">✨ ${escapeHtml(res.funFact)}</div>` : ""}
+        ${
+          res.funFact
+            ? `<div class="vie-dict-fact-box"><div class="vie-dict-fact-title">✨ Mẹo nhớ &amp; Thú vị:</div><div class="vie-dict-fact-body">${escapeHtml(res.funFact)}</div></div>`
+            : ""
+        }
         <button type="button" class="vie-dict-more-btn">
           🎓 Xem thêm: Tại sao cả câu dịch như vậy &amp; Cách dùng thực tế ➔
         </button>
@@ -1905,13 +2181,13 @@
 
       dictCard.querySelector(".vie-dict-speak")?.addEventListener("click", (e) => {
         e.stopPropagation();
-        speakWord(res.word || word, srcLang);
+        speakWord(res.word || word, srcLang || inferred.speechHint);
       });
 
       const saveBtn = dictCard.querySelector(".vie-dict-save");
       saveBtn?.addEventListener("click", (e) => {
         e.stopPropagation();
-        saveWordToVocab({ ...res, word: res.word || word, sentence }, saveBtn);
+        saveWordToVocab({ ...res, sourceLang: srcLang, word: res.word || word, sentence }, saveBtn);
       });
 
       dictCard.querySelector(".vie-dict-more-btn")?.addEventListener("click", (e) => {
@@ -1921,7 +2197,7 @@
 
       dictCard.querySelector(".vie-dict-close")?.addEventListener("click", (e) => {
         e.stopPropagation();
-        closeDictAndCoach(video, overlay, dictCard, false);
+        closeDictAndCoach(video, overlay, dictCard, true);
       });
     });
   }
@@ -1931,12 +2207,42 @@
       overlay._isDictPinned = true;
       overlay.classList.add("vie-dict-open");
     }
+    syncDictCardFlipDirection(overlay, dictCard);
     dictCard.classList.remove("vie-dict-hidden");
     dictCard.classList.add("vie-scene-expanded");
+
+    const prevLookup = dictCard._lastWordLookupState;
+    const backWord = focusWord || (prevLookup && prevLookup.sentence === sentence ? prevLookup.word : "");
+    const backBtnHtml = backWord
+      ? `<button type="button" class="vie-dict-back-btn" title="Quay lại thẻ từ điển: ${escapeHtml(backWord)}" style="background:rgba(251,191,36,0.16);color:#fef08a;border:1px solid rgba(251,191,36,0.45);border-radius:6px;padding:2px 8px;font-size:11.5px;font-weight:600;cursor:pointer;line-height:1.3;">← Từ điển</button>`
+      : "";
+
+    const bindBackAndClose = () => {
+      dictCard.querySelector(".vie-dict-back-btn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        playUiSound("pop");
+        openWordLookup(
+          video,
+          overlay,
+          dictCard,
+          backWord,
+          sentence,
+          viText,
+          prevLookup?.wordSpan || null,
+          prevLookup?.sourceLang || ""
+        );
+      });
+      dictCard.querySelector(".vie-dict-close")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeDictAndCoach(video, overlay, dictCard, true);
+      });
+    };
 
     dictCard.innerHTML = `
       <div class="vie-dict-header">
         <div class="vie-dict-title">
+          ${backBtnHtml}
           <span class="vie-dict-word">🎓 Phân tích ngữ cảnh thực tế</span>
         </div>
         <button type="button" class="vie-dict-close" title="Đóng">✕</button>
@@ -1947,23 +2253,22 @@
       </div>
       <div class="vie-dict-loading">⏳ Cóc đang phân tích ngữ cảnh, sắc thái & cách dùng thực tế...</div>
     `;
-
-    dictCard.querySelector(".vie-dict-close")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeDictAndCoach(video, overlay, dictCard, false);
-    });
+    bindBackAndClose();
 
     chrome.runtime.sendMessage({ type: "EXPLAIN_SCENE", sentence, vi: viText, focusWord }, (res) => {
       if (chrome.runtime.lastError || !res?.ok) {
         const errMsg = res?.error || chrome.runtime.lastError?.message || "Không thể phân tích ngữ cảnh lúc này.";
         dictCard.innerHTML = `
           <div class="vie-dict-header">
-            <span class="vie-dict-word">🎓 Phân tích ngữ cảnh</span>
+            <div class="vie-dict-title">
+              ${backBtnHtml}
+              <span class="vie-dict-word">🎓 Phân tích ngữ cảnh</span>
+            </div>
             <button type="button" class="vie-dict-close">✕</button>
           </div>
           <div class="vie-dict-meaning">⚠️ ${escapeHtml(errMsg)}</div>
         `;
-        dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, false));
+        bindBackAndClose();
         return;
       }
 
@@ -1971,6 +2276,7 @@
       dictCard.innerHTML = `
         <div class="vie-dict-header">
           <div class="vie-dict-title">
+            ${backBtnHtml}
             <span class="vie-dict-word">🎓 Phân tích ngữ cảnh &amp; Cách dùng</span>
           </div>
           <button type="button" class="vie-dict-close" title="Đóng">✕</button>
@@ -1984,11 +2290,7 @@
         ${res.realLife ? `<div class="vie-scene-block"><div class="vie-scene-label">🗣️ Người bản xứ dùng thực tế thế nào:</div><div class="vie-scene-text">${escapeHtml(res.realLife)}</div></div>` : ""}
         ${keyPoints.length > 0 ? `<div class="vie-scene-block"><div class="vie-scene-label">🔑 Điểm đáng nhớ:</div><ul class="vie-scene-keypoints">${keyPoints.map((kp) => `<li>${escapeHtml(kp)}</li>`).join("")}</ul></div>` : ""}
       `;
-
-      dictCard.querySelector(".vie-dict-close")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        closeDictAndCoach(video, overlay, dictCard, false);
-      });
+      bindBackAndClose();
     });
   }
 
@@ -2127,7 +2429,8 @@
       if (!dictBox) return;
       dictBtn.disabled = true;
       dictBtn.textContent = "⏳ Đang phân tích từ loại & đa nghĩa...";
-      chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word: cleanSel, sentence: cleanSel }, (res) => {
+      const { sourceLang } = inferSpeechAndSourceLang(cleanSel, cleanSel);
+      chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word: cleanSel, sentence: cleanSel, sourceLang }, (res) => {
         if (chrome.runtime.lastError || !res?.ok) {
           dictBtn.textContent = "📖 Thử lại";
           dictBtn.disabled = false;
@@ -2135,7 +2438,7 @@
         }
         dictBtn.style.display = "none";
         dictBox.style.display = "block";
-        const srcLang = res.sourceLang || res.lang || "";
+        const srcLang = res.sourceLang || res.lang || sourceLang || "";
         const langBadge = srcLang
           ? (root.VieStorage?.LANGUAGE_SHORT_BADGES?.[srcLang] || srcLang.toUpperCase())
           : "";
@@ -2184,7 +2487,7 @@
         const saveBtn = dictBox.querySelector(".vie-dict-save");
         saveBtn?.addEventListener("click", (ev) => {
           ev.stopPropagation();
-          saveWordToVocab({ ...res, word: res.word || cleanSel, sentence: cleanSel }, saveBtn);
+          saveWordToVocab({ ...res, sourceLang: srcLang, word: res.word || cleanSel, sentence: cleanSel }, saveBtn);
         });
       });
     });
@@ -2198,13 +2501,18 @@
     formatPronDisplay,
     formatSubtitleDecorations,
     detectLanguageForSpeech,
+    inferSpeechAndSourceLang,
+    cleanInteractiveTokenWord,
     getBestVoiceForLang,
     speakWord,
     saveWordToVocab,
+    saveVocabWord: saveWordToVocab,
     renderInteractiveWords,
     renderStableViText,
     getOrCreateOverlay,
     applyOverlayVisualStyle,
+    clampOverlayLeftPct,
+    syncDictCardFlipDirection,
     updateOverlayControlSafeZone,
     hideOverlay,
     openWordLookup,

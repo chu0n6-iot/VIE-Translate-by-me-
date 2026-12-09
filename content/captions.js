@@ -103,6 +103,9 @@
         subToggleBtnEl: null,
         syncedCues: [],
         syncedCuesKey: "",
+        syncedCuesLang: "",
+        liveHistoryCues: [],
+        currentOrigText: "",
         mediaTranscribeInFlight: false,
         mediaReqToken: 0,
         userWantsAudioCapture: false,
@@ -187,12 +190,22 @@
     ytCueState.navToken = (ytCueState.navToken || 0) + 1;
     if (newVid) ytCueState.vid = newVid;
     const vids = new Set(video ? [video] : []);
-    document.querySelectorAll("video").forEach((v) => vids.add(v));
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      document.querySelectorAll("video").forEach((v) => vids.add(v));
+    }
     vids.forEach((v) => {
+      v._vieLoopA = null;
+      v._vieLoopB = null;
+      const loopBtn = v._vieOverlay?.querySelector?.(".vie-learn-loop-btn");
+      if (loopBtn) {
+        loopBtn.classList?.remove?.("active");
+        loopBtn.textContent = "🔁 Lặp A-B";
+      }
       const st = getVideoState(v);
       if (st.audioCaptureActive && !st.userWantsAudioCapture) stopVideoAudioCapture(v, false);
       st.lastCueText = "";
       st.lastText = "";
+      st.currentOrigText = "";
       st.reqSeq++;
       st.lastRenderedSeq = st.reqSeq;
       st.lastFinalRenderedSeq = st.reqSeq;
@@ -200,6 +213,8 @@
       st.hasReceivedAnySubtitle = false;
       st.syncedCues = [];
       st.syncedCuesKey = "";
+      st.syncedCuesLang = "";
+      st.liveHistoryCues = [];
       st.mediaTranscribeInFlight = false;
       st.mediaReqToken = (st.mediaReqToken || 0) + 1;
       st.mseBufferedEnd = 0;
@@ -211,15 +226,29 @@
       if (st.hideTimer) { clearTimeout(st.hideTimer); st.hideTimer = null; }
       if (st.throttleTimer) { clearTimeout(st.throttleTimer); st.throttleTimer = null; }
       if (st.aiRefineTimer) { clearTimeout(st.aiRefineTimer); st.aiRefineTimer = null; }
+      if (v._vieOverlay) {
+        const vVi = v._vieOverlay.querySelector?.(".vie-vi");
+        const vOrig = v._vieOverlay.querySelector?.(".vie-orig");
+        if (vVi?.dataset) delete vVi.dataset.rawText;
+        if (vOrig?.dataset) delete vOrig.dataset.rawText;
+      }
       try { root.VieDOM?.hideOverlay(v); } catch {}
     });
-    document.querySelectorAll(".vie-overlay").forEach((ov) => {
-      const viEl = ov.querySelector(".vie-vi");
-      const origEl = ov.querySelector(".vie-orig");
-      if (viEl) viEl.textContent = "";
-      if (origEl) origEl.textContent = "";
-      ov.classList.add("vie-hidden");
-    });
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      document.querySelectorAll(".vie-overlay").forEach((ov) => {
+        const viEl = ov.querySelector(".vie-vi");
+        const origEl = ov.querySelector(".vie-orig");
+        if (viEl) {
+          viEl.textContent = "";
+          if (viEl.dataset) delete viEl.dataset.rawText;
+        }
+        if (origEl) {
+          origEl.textContent = "";
+          if (origEl.dataset) delete origEl.dataset.rawText;
+        }
+        ov.classList.add("vie-hidden");
+      });
+    }
   }
 
   function extractYouTubeVideoId(href = "") {
@@ -238,10 +267,60 @@
     return "";
   }
 
+  function getVideoViewportScore(v) {
+    try {
+      const r = typeof v?.getBoundingClientRect === "function" ? v.getBoundingClientRect() : null;
+      if (!r || r.width <= 0 || r.height <= 0) return 0;
+      const vw = typeof window !== "undefined" && window.innerWidth ? window.innerWidth : 1920;
+      const vh = typeof window !== "undefined" && window.innerHeight ? window.innerHeight : 1080;
+      const left = r.left ?? 0;
+      const top = r.top ?? 0;
+      const right = r.right ?? left + r.width;
+      const bottom = r.bottom ?? top + r.height;
+      const visW = Math.max(0, Math.min(right, vw) - Math.max(left, 0));
+      const visH = Math.max(0, Math.min(bottom, vh) - Math.max(top, 0));
+      const visArea = visW * visH;
+      return visArea > 0 ? visArea : r.width * r.height * 0.05;
+    } catch {
+      return 0;
+    }
+  }
+
+  function getBestTargetVideo() {
+    if (typeof document === "undefined") return null;
+    const allVideos = Array.from(document.querySelectorAll?.("video") || []).filter(
+      (v) => v && v.isConnected !== false && !root.VieDOM?.isDecorativeOrTinyVideo?.(v)
+    );
+    if (!allVideos.length) {
+      return document.querySelector?.("video.html5-main-video") || document.querySelector?.("video") || null;
+    }
+
+    const playing = allVideos.filter((v) => !v.paused && !v.ended);
+    if (playing.length === 1) return playing[0];
+    if (playing.length > 1) {
+      return playing.sort((a, b) => getVideoViewportScore(b) - getVideoViewportScore(a))[0];
+    }
+
+    const ytMains = allVideos.filter(
+      (v) => v.classList?.contains?.("html5-main-video") || v.matches?.("video.html5-main-video")
+    );
+    if (ytMains.length === 1) return ytMains[0];
+    if (ytMains.length > 1) {
+      return ytMains.sort((a, b) => getVideoViewportScore(b) - getVideoViewportScore(a))[0];
+    }
+
+    return allVideos.sort((a, b) => getVideoViewportScore(b) - getVideoViewportScore(a))[0];
+  }
+
   function getActiveVideo(fallback) {
+    if (fallback && fallback.isConnected && !fallback.paused && !fallback.ended) {
+      return fallback;
+    }
+    const best = getBestTargetVideo();
+    if (best) return best;
     if (fallback && fallback.isConnected) return fallback;
     if (typeof document === "undefined") return fallback;
-    return document.querySelector("video.html5-main-video") || document.querySelector("video") || fallback;
+    return document.querySelector?.("video.html5-main-video") || document.querySelector?.("video") || fallback;
   }
 
   function getVideoTitle(expectedVid = "") {
@@ -590,20 +669,99 @@
   }
 
   function showSyncToast(video, msg) {
-    const overlay = video._vieOverlay || document.querySelector(".vie-overlay");
-    if (!overlay) return;
-    const tipEl = overlay.querySelector(".vie-learn-tip");
-    if (!tipEl) return;
-    if (!tipEl._defaultTip) tipEl._defaultTip = tipEl.textContent;
-    tipEl.textContent = msg;
-    tipEl.style.color = "#fef08a";
-    tipEl.style.fontWeight = "600";
-    if (tipEl._tipTimer) clearTimeout(tipEl._tipTimer);
-    tipEl._tipTimer = setTimeout(() => {
-      tipEl.textContent = tipEl._defaultTip || "💡 Bấm từ bất kỳ để tra từ điển";
-      tipEl.style.color = "";
-      tipEl.style.fontWeight = "";
-    }, 3000);
+    if (!msg) return;
+    const overlay = video?._vieOverlay || (typeof document !== "undefined" ? document.querySelector?.(".vie-overlay") : null);
+    const tipEl = overlay?.querySelector?.(".vie-learn-tip");
+    if (tipEl) {
+      if (!tipEl._defaultTip) tipEl._defaultTip = tipEl.textContent;
+      tipEl.textContent = msg;
+      if (tipEl.style) {
+        tipEl.style.color = "#fef08a";
+        tipEl.style.fontWeight = "600";
+      }
+      if (tipEl._tipTimer) clearTimeout(tipEl._tipTimer);
+      tipEl._tipTimer = setTimeout(() => {
+        tipEl.textContent = tipEl._defaultTip || "💡 Bấm từ bất kỳ để tra từ điển";
+        if (tipEl.style) {
+          tipEl.style.color = "";
+          tipEl.style.fontWeight = "";
+        }
+      }, 3000);
+    }
+
+    if (typeof document === "undefined" || typeof document.createElement !== "function") return;
+    const host =
+      (video && root.VieDOM?.getContainer?.(video)) ||
+      video?.parentElement ||
+      document.body;
+    if (!host || typeof host.appendChild !== "function") return;
+
+    try {
+      if (host !== document.body && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        if (window.getComputedStyle(host)?.position === "static" && host.style) {
+          host.style.position = "relative";
+        }
+      }
+    } catch {}
+
+    let toastEl =
+      (video && video._vieSyncToastEl && video._vieSyncToastEl.parentElement === host ? video._vieSyncToastEl : null) ||
+      (typeof host.querySelector === "function"
+        ? host.querySelector(":scope > .vie-sync-toast") || host.querySelector(".vie-sync-toast")
+        : null);
+
+    if (!toastEl) {
+      toastEl = document.createElement("div");
+      toastEl.className = "vie-sync-toast";
+      if (typeof toastEl.setAttribute === "function") {
+        toastEl.setAttribute("aria-live", "polite");
+      }
+      if (toastEl.style) {
+        Object.assign(toastEl.style, {
+          position: host === document.body ? "fixed" : "absolute",
+          top: "14px",
+          left: "50%",
+          transform: "translateX(-50%)",
+          zIndex: "2147483647",
+          padding: "6px 14px",
+          borderRadius: "999px",
+          background: "rgba(11, 17, 32, 0.9)",
+          border: "1px solid rgba(251, 191, 36, 0.65)",
+          boxShadow: "0 6px 18px rgba(0, 0, 0, 0.45)",
+          color: "#fef08a",
+          fontFamily: '"Segoe UI", Roboto, Arial, sans-serif',
+          fontSize: "12.5px",
+          fontWeight: "600",
+          lineHeight: "1.35",
+          maxWidth: "88%",
+          textAlign: "center",
+          pointerEvents: "none",
+          backdropFilter: "blur(8px)",
+          transition: "opacity 0.22s ease, transform 0.22s ease",
+          opacity: "0"
+        });
+      }
+      host.appendChild(toastEl);
+      if (video) video._vieSyncToastEl = toastEl;
+    }
+
+    toastEl.textContent = msg;
+    if (toastEl.style) {
+      toastEl.style.opacity = "1";
+      toastEl.style.transform = "translateX(-50%) translateY(0)";
+    }
+    if (toastEl._hideTimer) clearTimeout(toastEl._hideTimer);
+    if (toastEl._removeTimer) clearTimeout(toastEl._removeTimer);
+    toastEl._hideTimer = setTimeout(() => {
+      if (toastEl.style) {
+        toastEl.style.opacity = "0";
+        toastEl.style.transform = "translateX(-50%) translateY(-4px)";
+      }
+      toastEl._removeTimer = setTimeout(() => {
+        try { toastEl.remove?.(); } catch {}
+        if (video && video._vieSyncToastEl === toastEl) video._vieSyncToastEl = null;
+      }, 240);
+    }, 1800);
   }
 
   function adjustSubSyncOffset(video, step, isShift = false) {
@@ -1299,10 +1457,20 @@
     const curSrc = getVideoMediaSrc(video);
     if (!curSrc) return;
     if (state.lastKnownSrc && state.lastKnownSrc !== curSrc) {
+      video._vieLoopA = null;
+      video._vieLoopB = null;
+      const loopBtn = video._vieOverlay?.querySelector?.(".vie-learn-loop-btn");
+      if (loopBtn) {
+        loopBtn.classList?.remove?.("active");
+        loopBtn.textContent = "🔁 Lặp A-B";
+      }
       if (!isYouTube()) {
         if (state.audioCaptureActive) stopVideoAudioCapture(video, false);
         state.syncedCues = [];
         state.syncedCuesKey = "";
+        state.syncedCuesLang = "";
+        state.liveHistoryCues = [];
+        state.currentOrigText = "";
         state.mediaTranscribeInFlight = false;
         state.mediaReqToken = (state.mediaReqToken || 0) + 1;
         state.lastCueText = "";
@@ -1334,10 +1502,17 @@
       } else {
         state.syncedCues = [];
         state.syncedCuesKey = "";
+        state.syncedCuesLang = "";
+        state.liveHistoryCues = [];
         state.mediaTranscribeInFlight = false;
       }
     }
     state.lastKnownSrc = curSrc;
+  }
+
+  function getActiveTargetLang(state = null) {
+    const curSettings = root.VieContent?.getCurrentSettings?.();
+    return curSettings?.targetLang || state?.syncedCuesLang || "";
   }
 
   function renderVideoSyncedCuesByTime(video) {
@@ -1350,6 +1525,20 @@
     if (state.subMuted) {
       root.VieDOM?.hideOverlay?.(video);
       return true;
+    }
+
+    const activeTargetLang = getActiveTargetLang(state);
+    if (activeTargetLang) {
+      if (state.syncedCuesLang && state.syncedCuesLang !== activeTargetLang) {
+        for (const c of cues) {
+          if (c && (!c.viLang || c.viLang !== activeTargetLang)) {
+            c.vi = "";
+            c.sub2 = "";
+            c.viLang = "";
+          }
+        }
+      }
+      state.syncedCuesLang = activeTargetLang;
     }
 
     const t = Math.max(0, (Number(video.currentTime) || 0) - (state.subSyncOffset || 0));
@@ -1376,7 +1565,15 @@
       const nextCue = cues[idx + 1];
       const nextText = nextCue ? nextCue.text : "";
 
-      if (cue.vi) {
+      const isStaleLang = Boolean(cue.viLang && activeTargetLang && cue.viLang !== activeTargetLang);
+      if (isStaleLang) {
+        cue.vi = "";
+        cue.sub2 = "";
+        cue.viLang = "";
+      }
+
+      if (cue.vi && !isStaleLang) {
+        if (!cue.viLang && activeTargetLang) cue.viLang = activeTargetLang;
         root.VieContent?.ingestBatchTranslations?.(
           { [cue.text]: cue.vi },
           cue.sub2 ? { [cue.text]: cue.sub2 } : {}
@@ -1467,6 +1664,7 @@
   function mergeSyncedCues(video, rawCues) {
     if (!video || !Array.isArray(rawCues) || !rawCues.length) return 0;
     const state = getVideoState(video);
+    const activeTargetLang = getActiveTargetLang(state) || "vi";
     const cleaned = [];
     const viMap = {};
     const sub2Map = {};
@@ -1479,7 +1677,8 @@
       const end = Math.max(start + 0.8, Number(c.end) || start + 2.0);
       const vi = String(c.vi || "").trim();
       const sub2 = String(c.sub2 || "").trim();
-      cleaned.push({ start, end, text, vi, sub2 });
+      const viLang = vi ? String(c.viLang || activeTargetLang) : "";
+      cleaned.push({ start, end, text, vi, sub2, viLang });
       if (vi) {
         viMap[text] = vi;
         if (sub2) sub2Map[text] = sub2;
@@ -1488,6 +1687,7 @@
     }
     if (!cleaned.length) return 0;
 
+    state.syncedCuesLang = activeTargetLang;
     if (Object.keys(viMap).length > 0) {
       root.VieContent?.ingestBatchTranslations?.(viMap, sub2Map);
     }
@@ -1504,6 +1704,54 @@
     updateToadButtonUI(video);
     renderVideoSyncedCuesByTime(video);
     return cleaned.length;
+  }
+
+  function recordLiveHistoryCue(video, origText, viText = "", sub2Text = "", startTimeSec = null) {
+    if (!video) return;
+    const state = getVideoState(video);
+    if (!Array.isArray(state.liveHistoryCues)) state.liveHistoryCues = [];
+    const cleanOrig = String(origText || "").trim();
+    const cleanVi = String(viText || "").trim();
+    const textKey = cleanOrig || cleanVi;
+    if (!textKey) return;
+
+    const rawNow =
+      startTimeSec !== null && Number.isFinite(Number(startTimeSec))
+        ? Number(startTimeSec)
+        : Number(video.currentTime);
+    const fallbackPrevEnd =
+      state.liveHistoryCues.length > 0
+        ? state.liveHistoryCues[state.liveHistoryCues.length - 1].end
+        : 0;
+    const start = Math.max(0, Number.isFinite(rawNow) && rawNow >= 0 ? rawNow : fallbackPrevEnd);
+    const prev = state.liveHistoryCues[state.liveHistoryCues.length - 1];
+    const activeTargetLang = getActiveTargetLang(state) || "vi";
+
+    if (prev && (prev.text === textKey || (cleanOrig && prev.text === cleanOrig)) && Math.abs(start - prev.start) < 8) {
+      if (cleanVi) {
+        prev.vi = cleanVi;
+        prev.viLang = activeTargetLang;
+      }
+      if (sub2Text) prev.sub2 = String(sub2Text).trim();
+      prev.end = Math.max(prev.end, start + 2.5, prev.start + 2.0);
+      return;
+    }
+
+    if (prev && prev.end > start && start >= prev.start) {
+      prev.end = Math.max(prev.start + 0.4, start);
+    }
+
+    state.liveHistoryCues.push({
+      start,
+      end: start + 2.8,
+      text: textKey,
+      vi: cleanOrig ? cleanVi : "",
+      viLang: cleanOrig && cleanVi ? activeTargetLang : "",
+      sub2: String(sub2Text || "").trim()
+    });
+    if (state.liveHistoryCues.length > 500) {
+      state.liveHistoryCues.splice(0, state.liveHistoryCues.length - 500);
+    }
   }
 
   function scheduleMseFollowup(video, bufferedEnd) {
@@ -1707,6 +1955,7 @@
                 if (res.orig && ytCueState.cues.length > 0) {
                   correlateLiveAudioWithCues(video, res.orig, Math.max(0, sliceTime - 0.9));
                 }
+                recordLiveHistoryCue(video, res.orig || "", res.vi || "", res.sub2 || "", Math.max(0, sliceTime - 1.5));
                 root.VieContent?.renderSubtitles(video, res.orig || "", res.vi || "", res.sub2 || "", false);
               }
             }
@@ -1897,6 +2146,58 @@
     return startLiveMediaRecorderCapture(video);
   }
 
+  function isSubActiveForVideo(video) {
+    if (!video) return false;
+    const st = getVideoState(video);
+    const curSettings = root.VieContent?.getCurrentSettings?.();
+    const globalOn = curSettings ? curSettings.enabled !== false : true;
+    return Boolean(globalOn && !st.subMuted);
+  }
+
+  function syncVideoNativeCcVisibility(video) {
+    if (!video) return;
+    const active = isSubActiveForVideo(video);
+    const container =
+      (root.VieDOM?.getContainer && root.VieDOM.getContainer(video)) ||
+      video.parentElement ||
+      null;
+    const ytPlayer = video.closest?.(".html5-video-player") || (container?.classList?.contains?.("html5-video-player") ? container : null);
+
+    if (active) {
+      if (!root.VieDOM?.isUnlaidOutVideoInRealDom?.(video) && !root.VieDOM?.isDecorativeOrTinyVideo?.(video)) {
+        container?.classList?.add?.("vie-player-active");
+        if (container?.classList?.contains?.("html5-video-player")) {
+          container.classList.add("vie-yt-active");
+        }
+        if (ytPlayer) {
+          ytPlayer.classList?.add?.("vie-player-active", "vie-yt-active");
+        }
+      }
+      if (video.textTracks) {
+        for (const track of video.textTracks) {
+          if (!track || (track.kind !== "subtitles" && track.kind !== "captions")) continue;
+          if (track.mode === "showing") {
+            track._vieWasShowing = true;
+            track.mode = "hidden";
+          }
+        }
+      }
+    } else {
+      container?.classList?.remove?.("vie-player-active", "vie-yt-active");
+      if (ytPlayer) {
+        ytPlayer.classList?.remove?.("vie-player-active", "vie-yt-active");
+      }
+      if (video.textTracks) {
+        for (const track of video.textTracks) {
+          if (!track || (track.kind !== "subtitles" && track.kind !== "captions")) continue;
+          if (track._vieWasShowing && track.mode === "hidden") {
+            track.mode = "showing";
+          }
+        }
+      }
+    }
+  }
+
   function resyncActiveCaptions(video) {
     if (!video) return false;
     syncVideoSourceState(video);
@@ -1913,7 +2214,10 @@
       for (const track of video.textTracks) {
         if (!track || (track.kind !== "subtitles" && track.kind !== "captions")) continue;
         if (track.mode === "disabled") continue;
-        if (track.mode === "showing") track.mode = "hidden";
+        if (track.mode === "showing" && isSubActiveForVideo(video)) {
+          track._vieWasShowing = true;
+          track.mode = "hidden";
+        }
 
         let cues = track.activeCues ? Array.from(track.activeCues) : [];
         if (!cues.length && track.cues && track.cues.length) {
@@ -2000,6 +2304,8 @@
       container?.querySelector?.(".vie-overlay") ||
       null;
     if (ov) ov._subMuted = st.subMuted;
+
+    syncVideoNativeCcVisibility(video);
 
     const toggleBtn =
       toggleBtnEl ||
@@ -2272,9 +2578,11 @@
         if (hasWatchedCaptionAncestor(captionContainer, player)) return;
         watchedCaptionContainers.add(captionContainer);
 
-        player.classList?.add("vie-player-active");
-        if (player.classList?.contains?.("html5-video-player")) {
-          player.classList.add("vie-yt-active");
+        if (isSubActiveForVideo(video)) {
+          player.classList?.add("vie-player-active");
+          if (player.classList?.contains?.("html5-video-player")) {
+            player.classList.add("vie-yt-active");
+          }
         }
 
         let captionObserver = null;
@@ -2308,7 +2616,10 @@
     watchedTracks.add(track);
 
     const emitActiveCues = () => {
-      if (track.mode === "showing") track.mode = "hidden";
+      if (track.mode === "showing" && isSubActiveForVideo(video)) {
+        track._vieWasShowing = true;
+        track.mode = "hidden";
+      }
       const cues = track.activeCues ? Array.from(track.activeCues) : [];
       const text = cues.map((c) => normalizeSubtitleText(c.text || "")).filter(Boolean).join(" ");
       if (text) {
@@ -2336,7 +2647,10 @@
       onCaption(video, text, true, nextText);
     };
 
-    if (track.mode === "showing") track.mode = "hidden";
+    if (track.mode === "showing" && isSubActiveForVideo(video)) {
+      track._vieWasShowing = true;
+      track.mode = "hidden";
+    }
     track.addEventListener("cuechange", emitActiveCues);
     if (track.activeCues && track.activeCues.length > 0) {
       emitActiveCues();
@@ -2369,7 +2683,7 @@
     watchedVideos.add(video);
 
     const player = (root.VieDOM?.getContainer ? root.VieDOM.getContainer(video) : video.closest?.(".html5-video-player")) || video.parentElement;
-    if (player && !root.VieDOM?.isUnlaidOutVideoInRealDom?.(video) && !root.VieDOM?.isDecorativeOrTinyVideo?.(video)) {
+    if (isSubActiveForVideo(video) && player && !root.VieDOM?.isUnlaidOutVideoInRealDom?.(video) && !root.VieDOM?.isDecorativeOrTinyVideo?.(video)) {
       player.classList?.add("vie-player-active");
       if (player.classList?.contains?.("html5-video-player")) {
         player.classList.add("vie-yt-active");
@@ -2508,6 +2822,7 @@
   }
 
   root.VieCaptions = {
+    getBestTargetVideo,
     getVideoTitle,
     getVideoDescription,
     parseDescriptionSongQuery,
@@ -2518,6 +2833,7 @@
     normalizeSubtitleText,
     parseSubtitleFileToCues,
     renderVideoSyncedCuesByTime,
+    recordLiveHistoryCue,
     isCrossOriginWithoutCors,
     tryTranscribeVideoMedia,
     watchVideo,
@@ -2550,6 +2866,7 @@
     extractCaptionContainerText,
     resyncActiveCaptions,
     toggleQuickSubMute,
+    syncVideoNativeCcVisibility,
     ytCueState
   };
 })(typeof self !== "undefined" ? self : this);

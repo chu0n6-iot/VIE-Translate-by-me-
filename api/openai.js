@@ -220,6 +220,10 @@
     cooldownModels.set(`${cacheKey}:${modelId}`, Date.now() + durationMs);
   }
 
+  function resetCooldowns() {
+    cooldownModels.clear();
+  }
+
   function scoreOpenAIModel(modelId, baseUrl = "") {
     const m = (modelId || "").toLowerCase();
     if (
@@ -356,7 +360,17 @@
       clearTimeout(timer);
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
-        const msg = errJson?.error?.message || `OpenAI-Compatible HTTP ${res.status}`;
+        const rawMsg = errJson?.error?.message || "";
+        let msg = rawMsg;
+        if (!msg) {
+          if (res.status === 429) msg = "Máy chủ AI tạm chạm giới hạn lượt gọi (HTTP 429)";
+          else if (res.status === 402) msg = "Gói AI hiện tại đã chạm hạn mức (HTTP 402)";
+          else if (res.status === 401 || res.status === 403) msg = `API Key không hợp lệ hoặc không có quyền truy cập (HTTP ${res.status})`;
+          else if (res.status >= 500) msg = `Máy chủ AI đang bận hoặc quá tải (HTTP ${res.status})`;
+          else msg = `Lỗi máy chủ AI (HTTP ${res.status})`;
+        } else if (!new RegExp(`\\b${res.status}\\b`).test(msg)) {
+          msg = `${msg} (HTTP ${res.status})`;
+        }
         const err = new Error(msg);
         err.status = res.status;
         err.isQuotaExceeded =
@@ -369,6 +383,20 @@
       return (data?.choices?.[0]?.message?.content || "").trim();
     } catch (err) {
       clearTimeout(timer);
+      if (err && !err.status) {
+        const em = String(err.message || "");
+        if (err.name === "AbortError" || /aborted|abort|timed?\s*out/i.test(em)) {
+          const tErr = new Error("Quá thời gian phản hồi từ máy chủ AI (Timeout)");
+          tErr.name = "AbortError";
+          tErr.isTimeout = true;
+          throw tErr;
+        }
+        if (/failed to fetch|networkerror|load failed|fetch failed|network request failed/i.test(em)) {
+          const nErr = new Error("Không thể kết nối tới máy chủ AI (Failed to fetch)");
+          nErr.isNetworkError = true;
+          throw nErr;
+        }
+      }
       throw err;
     }
   }
@@ -446,6 +474,7 @@
     const MAX_ATTEMPTS = 3;
     let attempts = 0;
     let lastErr = null;
+    const isZeroNoKey = Boolean(resolved.zeroKey && !effectiveKey);
     for (const m of ordered) {
       if (isModelInCooldown(cacheId, m)) continue;
       if (attempts >= MAX_ATTEMPTS) break;
@@ -461,7 +490,7 @@
       try {
         const out = await callChat({ baseUrl: base, model: m, apiKey: effectiveKey, messages, maxTokens, timeoutMs });
         if (!out || root.VieGemini?.looksLikeRefusal?.(out)) {
-          throw new Error("OpenAI-Compatible API returned empty or refused output.");
+          throw new Error("Máy chủ AI trả về kết quả rỗng hoặc từ chối dịch.");
         }
         lastWorkingModelByKey.set(cacheId, m);
         if (isBatch) {
@@ -475,13 +504,23 @@
           break;
         }
         const isQuota =
-          err?.isQuotaExceeded || err?.status === 429 || /rate_limit|free_limit|quota|429|402/i.test(err?.message || "");
-        markModelCooldown(cacheId, m, isQuota ? 600000 : 120000);
+          err?.isQuotaExceeded || err?.status === 429 || err?.status === 402 || /rate_limit|free_limit|quota|429|402/i.test(err?.message || "");
+        const isTransientOrServer =
+          isQuota ||
+          (err?.status >= 500) ||
+          err?.isTimeout ||
+          err?.isNetworkError ||
+          err?.name === "AbortError";
+        if (isZeroNoKey && isTransientOrServer) {
+          markModelCooldown(cacheId, m, 45000);
+          break;
+        }
+        markModelCooldown(cacheId, m, isQuota ? (isZeroNoKey ? 45000 : 600000) : 120000);
       }
     }
 
     if (lastErr) throw lastErr;
-    const cd = new Error("All OpenAI-Compatible models are cooling down.");
+    const cd = new Error("Các model AI hiện tại đang tạm nghỉ hồi nhịp (429 cooldown).");
     cd.isQuotaExceeded = true;
     throw cd;
   }
@@ -497,6 +536,7 @@
     if (effectivePreferred && effectivePreferred !== "auto") ordered.push(effectivePreferred);
     for (const m of candidates) if (!ordered.includes(m)) ordered.push(m);
 
+    const isZeroNoKey = Boolean(resolved.zeroKey && !effectiveKey);
     let lastErr = null;
     for (const m of ordered.slice(0, 3)) {
       if (isModelInCooldown(cacheId, m)) continue;
@@ -526,15 +566,27 @@
       } catch (err) {
         lastErr = err;
         if (err?.status === 401 || err?.status === 403) break;
-        markModelCooldown(cacheId, m, err?.status === 429 || err?.status === 402 ? 600000 : 60000);
+        const isQuota =
+          err?.isQuotaExceeded || err?.status === 429 || err?.status === 402 || /rate_limit|free_limit|quota|429|402/i.test(err?.message || "");
+        const isTransientOrServer =
+          isQuota ||
+          (err?.status >= 500) ||
+          err?.isTimeout ||
+          err?.isNetworkError ||
+          err?.name === "AbortError";
+        if (isZeroNoKey && isTransientOrServer) {
+          markModelCooldown(cacheId, m, 45000);
+          break;
+        }
+        markModelCooldown(cacheId, m, isQuota ? (isZeroNoKey ? 45000 : 600000) : 60000);
       }
     }
-    throw lastErr || new Error("OpenAI-Compatible JSON request failed.");
+    throw lastErr || new Error("Yêu cầu JSON từ máy chủ AI thất bại.");
   }
 
-  async function lookupWordWithOpenAI(word, sentence, baseUrl, apiKey, preferredModel = "auto", targetLang = "vi") {
+  async function lookupWordWithOpenAI(word, sentence, baseUrl, apiKey, preferredModel = "auto", targetLang = "vi", sourceLangHint = "") {
     const prompt = root.VieStorage?.buildLookupPrompt
-      ? root.VieStorage.buildLookupPrompt(word, sentence, targetLang)
+      ? root.VieStorage.buildLookupPrompt(word, sentence, targetLang, sourceLangHint)
       : `Explain word "${word}" in "${sentence}" in ${targetLang}. Return JSON.`;
     return await callOpenAIJson({ prompt, baseUrl, apiKey, preferredModel, maxTokens: 1200 });
   }
@@ -631,6 +683,7 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. S
     resolveKeyAndBase,
     getPresetForUrl,
     isVisionModel,
+    resetCooldowns,
     discoverModels,
     callChat,
     translateWithOpenAIAuto,

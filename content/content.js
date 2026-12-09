@@ -54,21 +54,33 @@
     return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)},${pad3(ms)}`;
   }
 
-  function buildBilingualSrt(cues, lookupFn = null, includeOrig = true) {
+  function buildBilingualSrt(cues, lookupFn = null, includeOrig = true, syncOffsetSec = 0) {
     if (!Array.isArray(cues) || !cues.length) return "";
+    const offset = Number(syncOffsetSec) || 0;
     const blocks = [];
     for (let i = 0; i < cues.length; i++) {
       const c = cues[i];
       if (!c) continue;
       const orig = String(c.text || "").trim();
       if (!orig) continue;
-      const start = formatSrtTimestamp(c.start || 0);
-      const end = formatSrtTimestamp(c.end > c.start ? c.end : (c.start || 0) + 2.5);
+      const rawStart = Number(c.start) || 0;
+      const rawEnd = Number(c.end) > rawStart ? Number(c.end) : rawStart + 2.5;
+      const adjStart = Math.max(0, rawStart + offset);
+      const adjEnd = Math.max(adjStart + 0.5, rawEnd + offset);
+      const start = formatSrtTimestamp(adjStart);
+      const end = formatSrtTimestamp(adjEnd);
       const cachedEntry = typeof lookupFn === "function" ? lookupFn(orig) : null;
-      const trans = cachedEntry ? (typeof cachedEntry === "string" ? cachedEntry : cachedEntry.vi || "") : (c.vi || "");
+      const validCueVi =
+        c.vi && (!c.viLang || !settings?.targetLang || c.viLang === settings.targetLang)
+          ? c.vi
+          : "";
+      const trans = cachedEntry
+        ? (typeof cachedEntry === "string" ? cachedEntry : cachedEntry.vi || "")
+        : validCueVi;
       const lines = [];
       if (includeOrig && orig) lines.push(orig);
-      if (trans) lines.push(trans);
+      if (trans && (!includeOrig || trans !== orig)) lines.push(trans);
+      else if (trans && !includeOrig) lines.push(trans);
       if (!lines.length && orig) lines.push(orig);
       if (!lines.length) continue;
       blocks.push(`${blocks.length + 1}\n${start} --> ${end}\n${lines.join("\n")}`);
@@ -135,16 +147,22 @@
       return hovered.sort((a, b) => getVideoAreaScore(b) - getVideoAreaScore(a))[0];
     }
 
-    const ytMain = allVideos.find((v) => v.classList?.contains?.("html5-main-video") || v.matches?.("video.html5-main-video"));
-    if (ytMain) return ytMain;
+    const ytMains = allVideos.filter((v) => v.classList?.contains?.("html5-main-video") || v.matches?.("video.html5-main-video"));
+    if (ytMains.length === 1) return ytMains[0];
+    if (ytMains.length > 1) {
+      return ytMains.sort((a, b) => getVideoAreaScore(b) - getVideoAreaScore(a))[0];
+    }
 
     return allVideos.sort((a, b) => getVideoAreaScore(b) - getVideoAreaScore(a))[0];
   }
 
   async function exportBilingualSrt(video) {
-    const activeVideo = video || getBestTargetVideo();
+    const activeVideo = video || root.VieCaptions?.getBestTargetVideo?.() || getBestTargetVideo();
     const st = activeVideo ? root.VieCaptions?.getVideoState?.(activeVideo) : null;
-    let cues = (st?.syncedCues?.length ? st.syncedCues : null) || root.VieCaptions?.ytCueState?.cues || [];
+    let cues =
+      (st?.syncedCues?.length ? st.syncedCues : null) ||
+      (root.VieCaptions?.ytCueState?.cues?.length ? root.VieCaptions.ytCueState.cues : null) ||
+      [];
     if ((!cues || !cues.length) && activeVideo?.textTracks) {
       for (const track of activeVideo.textTracks) {
         if ((track.kind === "subtitles" || track.kind === "captions") && track.cues?.length) {
@@ -156,6 +174,9 @@
           break;
         }
       }
+    }
+    if ((!cues || !cues.length) && st?.liveHistoryCues?.length) {
+      cues = st.liveHistoryCues;
     }
     if (!cues || !cues.length) {
       if (activeVideo) root.VieCaptions?.showSyncToast?.(activeVideo, "⚠ Chưa có dữ liệu phụ đề để xuất SRT!");
@@ -176,7 +197,8 @@
       if (!clean || seenMissing.has(clean)) continue;
       const entry = lookup(clean);
       const hasTrans = Boolean(entry && (typeof entry === "string" ? entry : entry.vi));
-      if (!hasTrans && !c.vi) {
+      const hasValidCueVi = Boolean(c.vi && (!c.viLang || c.viLang === settings.targetLang));
+      if (!hasTrans && !hasValidCueVi) {
         seenMissing.add(clean);
         missingTexts.push(clean);
       }
@@ -207,7 +229,9 @@
       }
     }
 
-    const srtContent = buildBilingualSrt(cues, lookup, settings.dualSub !== false);
+    const syncOffset = Number(st?.subSyncOffset || 0) || 0;
+    const includeOrig = settings.dualSub !== false && settings.secondaryLang !== "none";
+    const srtContent = buildBilingualSrt(cues, lookup, includeOrig, syncOffset);
     if (!srtContent) return { ok: false, count: 0, error: "Không tạo được nội dung SRT." };
 
     const title = (root.VieCaptions?.getVideoTitle?.() || "subtitles")
@@ -292,6 +316,11 @@
       return;
     }
 
+    if (!isPreview && !isError && (cleanOrigRaw || cleanViRaw)) {
+      if (st && cleanOrigRaw) st.currentOrigText = cleanOrigRaw;
+      root.VieCaptions?.recordLiveHistoryCue?.(video, cleanOrigRaw, cleanViRaw, sub2Text);
+    }
+
     const isLyrics = Boolean(root.VieCaptions?.ytCueState?.isLyrics);
     const { formattedOrig, formattedVi } = root.VieDOM.formatSubtitleDecorations(cleanOrigRaw, cleanViRaw, isLyrics);
 
@@ -313,6 +342,9 @@
 
     root.VieCaptions?.updateOverlaySyncUI?.(video);
     overlay.classList.remove("vie-hidden");
+    if (settings.customSubPos || overlay.dataset?.customDragged === "1") {
+      root.VieDOM?.applyOverlayVisualStyle?.(overlay, settings);
+    }
 
     if (video?._vieAutoPause && !isPreview && cleanOrigRaw) {
       const prevOrig = video._vieLastAutoPauseOrig || "";
@@ -493,6 +525,7 @@
       state.hideTimer = setTimeout(() => {
         state.hideTimer = null;
         state.lastText = "";
+        state.currentOrigText = "";
         state.reqSeq = (state.reqSeq || 0) + 1;
         state.lastRenderedSeq = state.reqSeq;
         state.lastFinalRenderedSeq = state.reqSeq;
@@ -507,6 +540,7 @@
     }
     if (cleanText === state.lastText) return;
     state.lastText = cleanText;
+    state.currentOrigText = cleanText;
 
     const ck = root.VieStorage.getCacheKey(cleanText, settings);
     if (localCache.has(ck)) {
@@ -753,24 +787,91 @@
     ensureMobileFloatingDock(settings);
     window.addEventListener("resize", () => ensureMobileFloatingDock(settings), { passive: true });
 
+    const RETRANSLATE_KEYS = new Set([
+      "provider",
+      "targetLang",
+      "secondaryLang",
+      "translationStyle",
+      "pronounStyle",
+      "softenProfanity",
+      "customGlossary",
+      "multiSpeakerSplit"
+    ]);
+
     root.VieStorage.onChanged((changes) => {
       let clearCache = false;
+      let shouldRetranslate = false;
       for (const [k, c] of Object.entries(changes)) {
         if (k in settings) {
           settings[k] = c.newValue;
-          if (["provider", "targetLang", "secondaryLang", "translationStyle", "pronounStyle", "softenProfanity", "customGlossary", "multiSpeakerSplit", "enabled"].includes(k)) {
+          if (RETRANSLATE_KEYS.has(k)) {
             clearCache = true;
+            shouldRetranslate = true;
+          } else if (k === "enabled") {
+            clearCache = true;
+            if (c.newValue !== false) shouldRetranslate = true;
           }
         }
       }
-      if (clearCache) localCache.clear();
+      if (clearCache) {
+        localCache.clear();
+        root.VieCaptions?.ytCueState?.sent?.clear?.();
+        if (Array.isArray(root.VieCaptions?.ytCueState?.cues)) {
+          for (const cue of root.VieCaptions.ytCueState.cues) {
+            if (cue) {
+              cue.vi = "";
+              cue.sub2 = "";
+              cue.viLang = "";
+            }
+          }
+        }
+      }
       root.VieDOM?.applySettingsToDOM(settings);
       root.ViePlayerToolbar?.syncAll?.(settings);
       ensureMobileFloatingDock(settings);
       document.querySelectorAll("video").forEach((v) => {
         const overlay = v._vieOverlay || root.VieDOM?.getContainer?.(v)?.querySelector(".vie-overlay") || v.parentElement?.querySelector(".vie-overlay");
         if (overlay) root.VieDOM.applyOverlayVisualStyle(overlay, settings);
+        const st = root.VieCaptions?.getVideoState?.(v);
+        if (clearCache && st) {
+          const prevOrig = st.currentOrigText || st.lastText || "";
+          st.lastText = "";
+          st.lastCueText = "";
+          st.reqSeq = (st.reqSeq || 0) + 1;
+          st.lastRenderedSeq = 0;
+          st.lastFinalRenderedSeq = 0;
+          st.aiRefinePendingSince = 0;
+          if (st.throttleTimer) {
+            clearTimeout(st.throttleTimer);
+            st.throttleTimer = null;
+          }
+          if (st.aiRefineTimer) {
+            clearTimeout(st.aiRefineTimer);
+            st.aiRefineTimer = null;
+          }
+          st.syncedCuesLang = settings.targetLang;
+          if (Array.isArray(st.syncedCues)) {
+            for (const cue of st.syncedCues) {
+              if (cue) {
+                cue.vi = "";
+                cue.sub2 = "";
+                cue.viLang = "";
+              }
+            }
+          }
+          if (shouldRetranslate && settings.enabled !== false && !st.subMuted) {
+            const resynced = root.VieCaptions?.resyncActiveCaptions?.(v);
+            if (!resynced && prevOrig && overlay && !overlay.classList?.contains?.("vie-hidden")) {
+              onCaptionReceived(v, prevOrig, true);
+            }
+          }
+        }
       });
+      if (shouldRetranslate && settings.enabled !== false && Array.isArray(root.VieCaptions?.ytCueState?.cues) && root.VieCaptions.ytCueState.cues.length > 0) {
+        const targetVid = root.VieCaptions?.getBestTargetVideo?.() || getBestTargetVideo();
+        const curIdx = Math.max(0, root.VieCaptions?.findCueIndexAtTime?.(root.VieCaptions.ytCueState.cues, targetVid?.currentTime || 0) || 0);
+        root.VieCaptions?.prefetchUpcomingCues?.(root.VieCaptions.ytCueState.cues, curIdx, 10, true);
+      }
     });
 
     root.VieSelection?.init();
@@ -844,7 +945,7 @@
 
     // DOM Observer có bộ lọc & gom lô 120ms để tránh chạy lại khi chính extension cập nhật phụ đề
     let mutationScanTimer = null;
-    const OWN_UI_SELECTOR = ".vie-overlay, #vie-selection-bubble, .vie-toad-audio-btn, .vie-quick-sub-toggle, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel";
+    const OWN_UI_SELECTOR = ".vie-overlay, #vie-selection-bubble, .vie-toad-audio-btn, .vie-quick-sub-toggle, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel, .vie-sync-toast";
     const isOwnUiNode = (node) => {
       const el = node instanceof Element ? node : node?.parentElement;
       return Boolean(el && el.closest(OWN_UI_SELECTOR));
@@ -869,8 +970,18 @@
     }
 
     // Lắng nghe sự kiện chuyển trang ngầm (SPA) của YouTube để kích hoạt ngay phụ đề và CC
-    let lastHandledVid = "";
-    const getYtVid = (u) => root.VieCaptions?.extractYouTubeVideoId?.(u) || new URL(u).searchParams.get("v") || "";
+    const getYtVid = (u) => {
+      if (!u) return "";
+      try {
+        return root.VieCaptions?.extractYouTubeVideoId?.(u) || new URL(u, "https://www.youtube.com").searchParams.get("v") || "";
+      } catch {
+        return "";
+      }
+    };
+    let lastHandledVid =
+      typeof location !== "undefined" && String(location.hostname || "").includes("youtube.com")
+        ? getYtVid(location.href)
+        : "";
     const onYouTubePageChange = () => {
       if (!isCurrentGen()) return;
       if (!location.hostname.includes("youtube.com")) return;
@@ -879,7 +990,7 @@
         lastHandledVid = curVid;
         reloadHintVid = "";
         noSubPlayedMs = 0;
-        const curVideo = document.querySelector("video.html5-main-video") || document.querySelector("video");
+        const curVideo = root.VieCaptions?.getBestTargetVideo?.() || getBestTargetVideo();
         root.VieCaptions?.resetForNewVideo?.(curVideo, curVid);
         if (curVideo) {
           root.VieCaptions?.autoEnsureYouTubeCC?.(curVideo);
@@ -900,7 +1011,7 @@
       lastHandledVid = curVid;
       reloadHintVid = "";
       noSubPlayedMs = 0;
-      const curVideo = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const curVideo = root.VieCaptions?.getBestTargetVideo?.() || getBestTargetVideo();
       root.VieCaptions?.resetForNewVideo?.(curVideo, curVid);
     };
 
@@ -912,7 +1023,7 @@
     window.addEventListener("popstate", onYouTubePageChange);
 
     // Interval phát hiện URL đổi tức thì ngay cả khi YouTube không bắn event SPA (120ms)
-    let lastCheckedUrl = "";
+    let lastCheckedUrl = (typeof location !== "undefined" && location.href) ? location.href : "";
     const urlWatchTimer = setInterval(() => {
       if (!isCurrentGen()) {
         clearInterval(urlWatchTimer);
@@ -942,59 +1053,108 @@
     }
   }
 
+  function isEditableHotkeyTarget(e) {
+    const rawTarget = (typeof e?.composedPath === "function" && e.composedPath()?.[0]) || e?.target;
+    const el = rawTarget && rawTarget.nodeType === 3 ? rawTarget.parentElement : rawTarget;
+    if (!el) return false;
+    const tag = String(el.tagName || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (el.isContentEditable) return true;
+    const ceAttr = typeof el.getAttribute === "function" ? el.getAttribute("contenteditable") : null;
+    if (ceAttr === "" || ceAttr === "true" || ceAttr === "plaintext-only") return true;
+    const role = typeof el.getAttribute === "function" ? el.getAttribute("role") : "";
+    if (role === "textbox" || role === "searchbox" || role === "combobox") return true;
+    if (
+      typeof el.closest === "function" &&
+      el.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], [role="textbox"]')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   function initHotkeys() {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     window.addEventListener("keydown", (e) => {
       if (!isCurrentGen()) return;
       if (!e.altKey || e.ctrlKey || e.metaKey || settings.hotkeysEnabled === false) return;
-      const tag = (e.target?.tagName || "").toUpperCase();
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+      if (isEditableHotkeyTarget(e)) return;
 
       const k = (e.key || "").toLowerCase();
-      const activeVideo = getBestTargetVideo();
+      const code = e.code || "";
+      const activeVideo = root.VieCaptions?.getBestTargetVideo?.() || getBestTargetVideo();
 
-      if (k === "v") {
+      if (code === "KeyV" || k === "v") {
         e.preventDefault();
-        const st = activeVideo ? root.VieCaptions?.getVideoState?.(activeVideo) : null;
-        const container = activeVideo ? (root.VieDOM?.getContainer?.(activeVideo) || activeVideo.parentElement) : null;
-        const btn = st?.subToggleBtnEl || container?.querySelector?.(":scope > .vie-quick-sub-toggle") || null;
-        if (btn) btn.click();
-        else if (activeVideo && root.VieCaptions?.toggleQuickSubMute) root.VieCaptions.toggleQuickSubMute(activeVideo);
-        else if (root.VieStorage?.setSettings) root.VieStorage.setSettings({ enabled: !settings.enabled });
-      } else if (k === "d") {
+        if (settings.enabled === false) {
+          settings = { ...settings, enabled: true };
+          root.VieStorage?.setSettings?.({ enabled: true });
+          if (activeVideo) {
+            const st = root.VieCaptions?.getVideoState?.(activeVideo);
+            if (st?.subMuted) {
+              root.VieCaptions?.toggleQuickSubMute?.(activeVideo);
+            } else {
+              if (st) st.subMuted = false;
+              if (activeVideo._vieOverlay) activeVideo._vieOverlay._subMuted = false;
+              root.VieDOM?.applySettingsToDOM?.(settings);
+              root.VieCaptions?.syncVideoNativeCcVisibility?.(activeVideo);
+              root.VieCaptions?.resyncActiveCaptions?.(activeVideo);
+              root.VieCaptions?.showSyncToast?.(activeVideo, "👁️ Đã bật lại phụ đề dịch!");
+            }
+          } else {
+            root.VieDOM?.applySettingsToDOM?.(settings);
+          }
+          root.ViePlayerToolbar?.syncAll?.(settings);
+        } else {
+          const st = activeVideo ? root.VieCaptions?.getVideoState?.(activeVideo) : null;
+          const container = activeVideo ? (root.VieDOM?.getContainer?.(activeVideo) || activeVideo.parentElement) : null;
+          const btn = st?.subToggleBtnEl || container?.querySelector?.(":scope > .vie-quick-sub-toggle") || null;
+          if (btn) btn.click();
+          else if (activeVideo && root.VieCaptions?.toggleQuickSubMute) root.VieCaptions.toggleQuickSubMute(activeVideo);
+          else if (root.VieStorage?.setSettings) root.VieStorage.setSettings({ enabled: !settings.enabled });
+        }
+      } else if (code === "KeyD" || k === "d") {
         e.preventDefault();
-        const nextDual = !settings.dualSub;
-        root.VieStorage?.setSettings?.({ dualSub: nextDual });
+        const isDualEffective = settings.dualSub !== false && settings.secondaryLang !== "none";
+        const nextDual = !isDualEffective;
+        const patch = { dualSub: nextDual };
+        if (nextDual && settings.secondaryLang === "none") {
+          patch.secondaryLang = "orig";
+        }
+        settings = { ...settings, ...patch };
+        root.VieStorage?.setSettings?.(patch);
+        root.VieDOM?.applySettingsToDOM?.(settings);
+        root.ViePlayerToolbar?.syncAll?.(settings);
         if (activeVideo) {
           root.VieCaptions?.showSyncToast?.(activeVideo, nextDual ? "🔤 Đã bật Song ngữ 2 dòng" : "🇻🇳 Đã chuyển chế độ 1 dòng");
         }
-      } else if (k === "t") {
+      } else if (code === "KeyT" || k === "t") {
         e.preventDefault();
         root.VieWebpage?.toggle?.();
-      } else if (k === "m") {
+      } else if (code === "KeyM" || k === "m") {
         e.preventDefault();
         root.VieManga?.forceActivate?.();
-      } else if (k === "x") {
+      } else if (code === "KeyX" || k === "x") {
         e.preventDefault();
         root.VieManga?.startSnipSelection?.();
-      } else if (k === "s" && activeVideo) {
+      } else if ((code === "KeyS" || k === "s") && activeVideo) {
         e.preventDefault();
         root.VieDOM?.triggerVisualSceneOCR?.(activeVideo, activeVideo._vieOverlay);
-      } else if (k === "l" && activeVideo) {
+      } else if ((code === "KeyL" || k === "l") && activeVideo) {
         e.preventDefault();
         const st = root.VieCaptions?.getVideoState?.(activeVideo);
         const container = root.VieDOM?.getContainer?.(activeVideo) || activeVideo.parentElement;
         const audioBtn = st?.toadBtnEl || container?.querySelector?.(":scope > .vie-toad-audio-btn") || null;
         if (audioBtn) audioBtn.click();
         else root.VieCaptions?.startVideoAudioCapture?.(activeVideo);
-      } else if (e.key === "," && activeVideo) {
+      } else if ((code === "Comma" || e.key === "," || e.key === "<" || e.key === "≤") && activeVideo) {
         e.preventDefault();
         root.VieCaptions?.adjustSubSyncOffset?.(activeVideo, -0.5, e.shiftKey);
-      } else if (e.key === "." && activeVideo) {
+      } else if ((code === "Period" || e.key === "." || e.key === ">" || e.key === "≥") && activeVideo) {
         e.preventDefault();
         root.VieCaptions?.adjustSubSyncOffset?.(activeVideo, 0.5, e.shiftKey);
       }
-    });
+    }, true);
   }
 
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
@@ -1007,7 +1167,7 @@
         return true;
       }
       if (msg.type === "TRIGGER_SCREEN_OCR") {
-        const video = getBestTargetVideo();
+        const video = root.VieCaptions?.getBestTargetVideo?.() || getBestTargetVideo();
         if (!video) {
           sendResponse({ ok: false, error: "Không tìm thấy video đang phát trên tab này." });
           return false;
@@ -1020,6 +1180,7 @@
   }
 
   root.VieContent = {
+    getCurrentSettings: () => settings,
     getBestTargetVideo,
     onCaptionReceived,
     renderSubtitles,

@@ -396,8 +396,13 @@
           const atomSha = shaMatch[1].trim();
           const atomMsg = (titleMatch?.[1] || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
           const remoteVersion = await fetchRemoteManifestVersion().catch(() => "");
-          const isNewCommit = Boolean(state.knownSyncedRemoteSha ? atomSha !== state.knownSyncedRemoteSha : atomSha !== state.remoteCommitSha);
           const verCmp = remoteVersion ? compareSemver(remoteVersion, localVersion) : 0;
+          const isFreshBaselineMatch =
+            !state.knownSyncedRemoteSha && !state.remoteCommitSha && Boolean(remoteVersion) && verCmp <= 0;
+          const nextKnownSyncedSha = isFreshBaselineMatch ? atomSha : state.knownSyncedRemoteSha;
+          const isNewCommit = isFreshBaselineMatch
+            ? false
+            : Boolean(state.knownSyncedRemoteSha ? atomSha !== state.knownSyncedRemoteSha : atomSha !== state.remoteCommitSha);
           const nextState = {
             ...state,
             lastCheckedAt: Date.now(),
@@ -406,6 +411,7 @@
             remoteVersion: remoteVersion || state.remoteVersion || localVersion,
             commitMessage: atomMsg || state.commitMessage,
             commitUrl: `${REPO_URL}/commit/${atomSha}`,
+            knownSyncedRemoteSha: nextKnownSyncedSha,
             hasUpdate: verCmp > 0 || isNewCommit
           };
           await saveUpdateState(nextState);
@@ -435,7 +441,7 @@
     } catch {}
 
     syncActionBadge(state, autoEnabled);
-    return { ...state, localVersion, updateId: computeUpdateId(state), repoUrl: REPO_URL };
+    return { ...state, localVersion, updateId: computeUpdateId(state), repoUrl: REPO_URL, networkError: true };
   }
 
   async function computeLocalDiskSignature() {

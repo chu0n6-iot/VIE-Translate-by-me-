@@ -3,6 +3,10 @@
 
   const state = {
     active: false,
+    minimized: false,
+    tapModeActive: false,
+    tapCleanup: null,
+    targetLang: "vi",
     showingTranslations: true,
     regions: [],
     scannedImages: new Set(),
@@ -201,7 +205,7 @@
 
   function isSupportedMangaOrTextPage() {
     if (state.forceEnabled) return true;
-    if (isSocialOrArticlePlatform()) return true;
+    if (isSocialOrArticlePlatform()) return false;
     const host = (location.hostname || "").toLowerCase();
     const knownHosts = /mangaplus|mangadex\.org|mangaplaza\.com|webtoons\.com|tapas\.io|bato\.to|xbato\.com|comick\.io|mangareader|mangarw\.com|mangaraw|mangakoma|rawkuma|rawdevart|rawotaku|klmanga|klz9|weloma|senmanga|nicomanga|comic-walker|shonenjumpplus|tonarinoyj|yanmaga|comic-days|mangakakalot|manganato|chapmanganato|mangabat|asuracomic|mangafire|mangapark|nettruyen|truyenqq|pixiv\.net|seiga\.nicovideo|manga\.|comic\.|\.reader\.|reader\./;
     if (knownHosts.test(host)) return true;
@@ -231,6 +235,20 @@
     return false;
   }
 
+  function toggleMinimizeToolbar() {
+    const toolbar = document.getElementById("vie-manga-toolbar");
+    if (!toolbar) return;
+    state.minimized = !state.minimized;
+    toolbar.classList?.toggle?.("is-minimized", state.minimized);
+    const minBtn = toolbar.querySelector('[data-action="minimize"]');
+    if (minBtn) {
+      minBtn.textContent = state.minimized ? "📚 Mở" : "—";
+      minBtn.title = state.minimized
+        ? "Mở rộng thanh công cụ Manga"
+        : "Thu gọn thanh công cụ Manga (giữ nguyên bản dịch trên trang)";
+    }
+  }
+
   function ensureToolbar() {
     if (state.dismissed) return null;
     if (!document.body) return null;
@@ -239,18 +257,19 @@
     if (toolbar) return toolbar;
     toolbar = document.createElement("div");
     toolbar.id = "vie-manga-toolbar";
-    toolbar.className = "vie-manga-toolbar";
+    toolbar.className = state.minimized ? "vie-manga-toolbar is-minimized" : "vie-manga-toolbar";
     toolbar.innerHTML = `
       <button type="button" data-action="scan" class="primary">⏳ Đang quét ngầm</button>
       <button type="button" data-action="capture" title="Chụp & dịch toàn bộ khung hình đang xem (vượt lỗi blob/canvas/DRM)">📸 Chụp quét</button>
       <button type="button" data-action="snip" title="Kéo chuột khoanh vùng bong bóng thoại để dịch nhanh (Alt+X)">✂️ Khoanh vùng</button>
-      <button type="button" data-action="tap" title="Chạm thẳng vào 1 bong bóng thoại để dịch ngay">👆 Chạm dịch</button>
+      <button type="button" data-action="tap" title="Bật/tắt chế độ chạm liên tiếp vào bong bóng thoại để dịch ngay">👆 Chạm dịch</button>
       <button type="button" data-action="toggle" title="Bật/tắt nhanh lớp dịch để so sánh ảnh gốc">👁️ Gốc/Dịch</button>
-      <button type="button" data-action="rescan">🔎 Dò sót</button>
-      <button type="button" data-action="png">PNG</button>
-      <button type="button" data-action="pdf">PDF</button>
-      <button type="button" data-action="xls">Excel</button>
-      <button type="button" data-action="clear">✕</button>`;
+      <button type="button" data-action="rescan" title="Quét lại các trang còn sót">🔎 Dò sót</button>
+      <button type="button" data-action="png" title="Tải trang truyện / vùng chụp đã dịch dưới dạng ảnh PNG">PNG</button>
+      <button type="button" data-action="pdf" title="Xuất bản dịch ra PDF">PDF</button>
+      <button type="button" data-action="xls" title="Xuất lời thoại song ngữ ra bảng Excel">Excel</button>
+      <button type="button" data-action="minimize" title="Thu gọn thanh công cụ Manga (giữ nguyên bản dịch trên trang)">${state.minimized ? "📚 Mở" : "—"}</button>
+      <button type="button" data-action="clear" title="Đóng thanh công cụ & xóa toàn bộ lớp dịch Manga">✕</button>`;
     document.body.appendChild(toolbar);
     toolbar.addEventListener("click", (e) => {
       const action = e.target.closest("button")?.dataset.action;
@@ -263,6 +282,7 @@
       if (action === "png") exportPNG();
       if (action === "pdf") exportPDF();
       if (action === "xls") exportExcel();
+      if (action === "minimize") toggleMinimizeToolbar();
       if (action === "clear") dismissToolbar();
     });
     return toolbar;
@@ -950,8 +970,16 @@
     const rawH = sourceCanvas?.height || fetched.rawHeight || img.naturalHeight || img.height || 0;
     const slices = sourceCanvas ? computeTallStripSlices(rawW, rawH) : [];
 
+    const isMissingVisionErr = (resp) => {
+      if (!resp) return false;
+      if (resp.error === "NO_KEY") return true;
+      const msg = String(resp.message || resp.error || "");
+      return /chưa có Vision model|không hỗ trợ Vision|does not support image/i.test(msg);
+    };
+
     if (sourceCanvas && slices.length > 1) {
       const mergedRegions = [];
+      const tileCanvases = [];
       let detectedLang = "other";
       let detectedOrder = "ltr";
       let modelUsed = "";
@@ -967,6 +995,7 @@
             0, slice.y, sourceCanvas.width, slice.h,
             0, 0, tileCanvas.width, tileCanvas.height
           );
+          tileCanvases.push({ slice, tileCanvas });
           const tileUrl = tileCanvas.toDataURL("image/jpeg", 0.88);
           const tileOcr = await sendMessage({
             type: "SCAN_MANGA_PAGE",
@@ -987,7 +1016,12 @@
             }
           } else if (tileOcr && !tileOcr.ok) {
             lastSliceErr = tileOcr;
-            if (tileOcr.error === "NO_KEY" || tileOcr.error === "BILLING_REQUIRED" || tileOcr.error === "QUOTA_EXCEEDED") {
+            if (
+              tileOcr.error === "NO_KEY" ||
+              tileOcr.error === "BILLING_REQUIRED" ||
+              tileOcr.error === "QUOTA_EXCEEDED" ||
+              isMissingVisionErr(tileOcr)
+            ) {
               break;
             }
           }
@@ -1008,7 +1042,53 @@
           regions: deduplicateAndSortRegions(refined, detectedOrder)
         };
       }
-      throw new Error(lastSliceErr?.message || lastSliceErr?.error || "Không OCR được ảnh dải dọc.");
+      if (isMissingVisionErr(lastSliceErr) && typeof window !== "undefined" && "TextDetector" in window) {
+        try {
+          const detector = new window.TextDetector();
+          const tdRegions = [];
+          for (const sl of slices) {
+            let tCanvas = tileCanvases.find((x) => x.slice === sl)?.tileCanvas;
+            if (!tCanvas) {
+              tCanvas = document.createElement("canvas");
+              const tScale = Math.min(1, 1280 / Math.max(1, sourceCanvas.width));
+              tCanvas.width = Math.max(1, Math.round(sourceCanvas.width * tScale));
+              tCanvas.height = Math.max(1, Math.round(sl.h * tScale));
+              tCanvas.getContext("2d").drawImage(
+                sourceCanvas,
+                0, sl.y, sourceCanvas.width, sl.h,
+                0, 0, tCanvas.width, tCanvas.height
+              );
+            }
+            const detections = await detector.detect(tCanvas);
+            for (const d of detections || []) {
+              if (!d?.rawValue || !d?.boundingBox) continue;
+              tdRegions.push({
+                x: (d.boundingBox.x / Math.max(1, tCanvas.width)) * 100,
+                y: Number((sl.yPct + (d.boundingBox.y / Math.max(1, tCanvas.height)) * sl.hPct).toFixed(2)),
+                w: (d.boundingBox.width / Math.max(1, tCanvas.width)) * 100,
+                h: Number(((d.boundingBox.height / Math.max(1, tCanvas.height)) * sl.hPct).toFixed(2)),
+                text: d.rawValue,
+                confidence: 0.8,
+                kind: "bubble",
+                type: "dialogue"
+              });
+            }
+          }
+          const refinedTd = refineRegionsWithLocalBubbles(tdRegions, localBubbles);
+          return {
+            ok: true,
+            language: "other",
+            modelUsed: "TextDetector",
+            imageBase64: fetched.imageBase64,
+            mimeType: fetched.mimeType,
+            localBubbles,
+            regions: deduplicateAndSortRegions(refinedTd, "ltr")
+          };
+        } catch {}
+      }
+      const sliceErr = new Error(lastSliceErr?.message || lastSliceErr?.error || "Không OCR được ảnh dải dọc.");
+      sliceErr.code = lastSliceErr?.error || "";
+      throw sliceErr;
     }
 
     const ocr = await sendMessage({
@@ -1027,12 +1107,12 @@
       return ocr;
     }
 
-    if (!ocr?.ok && ocr?.error === "NO_KEY" && "TextDetector" in window) {
+    if (!ocr?.ok && isMissingVisionErr(ocr) && typeof window !== "undefined" && "TextDetector" in window) {
       try {
-        const detector = new TextDetector();
+        const detector = new window.TextDetector();
         const detections = await detector.detect(img);
-        const iw = img.naturalWidth || img.width;
-        const ih = img.naturalHeight || img.height;
+        const iw = img.naturalWidth || img.width || 1;
+        const ih = img.naturalHeight || img.height || 1;
         const textRegions = deduplicateAndSortRegions(
           detections.map((d) => ({
             x: (d.boundingBox.x / iw) * 100,
@@ -1048,6 +1128,7 @@
         return {
           ok: true,
           language: "other",
+          modelUsed: "TextDetector",
           imageBase64: fetched.imageBase64,
           mimeType: fetched.mimeType,
           localBubbles,
@@ -1057,12 +1138,15 @@
     }
 
     if (!ocr?.ok && ocr?.error === "NO_KEY" && localBubbles.length) {
-      const err = new Error(`Phát hiện ${localBubbles.length} bong bóng thoại (cần Key Gemini / OpenRouter Vision / Ollama Vision để OCR chữ).`);
+      const err = new Error(`Phát hiện ${localBubbles.length} bong bóng thoại (cần Key Vision miễn phí để đọc chữ trong ảnh).`);
+      err.code = "NO_KEY";
       err.localBubbles = localBubbles;
       throw err;
     }
 
-    throw new Error(ocr?.message || ocr?.error || "Không OCR được trang.");
+    const finalErr = new Error(ocr?.message || ocr?.error || "Không OCR được trang.");
+    finalErr.code = ocr?.error || "";
+    throw finalErr;
   }
 
   function ensureLayer(img) {
@@ -1596,25 +1680,45 @@
     return unique.slice(0, 80);
   }
 
-  async function preflightTextTranslations() {
-    if (!isSocialOrArticlePlatform()) return;
+  async function scanTextBlocks() {
+    if (!state.forceEnabled || !isSocialOrArticlePlatform()) return 0;
     const blocks = findTextBlocks();
-    if (!blocks.length) return;
-    const texts = blocks.map((el) => (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim());
-    const batch = await sendMessage({
-      type: "TRANSLATE_BATCH",
-      texts,
-      videoTitle: document.title,
-      videoContext: "Social post or fanfic/manga raw text context"
-    }, 30000);
-    const translations = batch?.results || batch?.translations || [];
-    blocks.forEach((el, i) => {
-      state.textTranslations.set(el, {
-        orig: texts[i],
-        vi: translations[i]?.vi || translations[i] || ""
+    if (!blocks.length) return 0;
+    const entries = blocks
+      .map((el) => ({ el, src: (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim() }))
+      .filter((item) => item.src.length >= 12);
+    let translatedTotal = 0;
+    for (let offset = 0; offset < entries.length; offset += 12) {
+      const chunk = entries.slice(offset, offset + 12);
+      const texts = chunk.map((item) => item.src);
+      const batch = await sendMessage({
+        type: "TRANSLATE_BATCH",
+        texts,
+        videoTitle: document.title,
+        videoContext: "Social post or fanfic/manga raw text context"
+      }, 30000);
+      const resultsMap = batch?.results && !Array.isArray(batch.results) ? batch.results : null;
+      const resultsArr = Array.isArray(batch?.translations)
+        ? batch.translations
+        : Array.isArray(batch?.results)
+        ? batch.results
+        : null;
+      chunk.forEach(({ el, src }, i) => {
+        const rawVi = resultsMap
+          ? batch?.results?.[src]
+          : resultsArr
+          ? (resultsArr[i]?.vi || resultsArr[i])
+          : "";
+        const vi = String(rawVi || "").trim();
+        if (vi) {
+          state.textTranslations.set(el, { orig: src, vi });
+          translatedTotal++;
+        }
       });
-    });
+    }
+    return translatedTotal;
   }
+  const preflightTextTranslations = scanTextBlocks;
 
   function showTextTranslations() {
     for (const [el, record] of state.textTranslations) {
@@ -1634,7 +1738,13 @@
     state.textShowing = false;
   }
 
-  function showMangaNotice(message, durationMs = 12000) {
+  function isVisionKeyOrModelMissing(errMsg = "", errCode = "") {
+    if (errCode === "NO_KEY" || errCode === "BILLING_REQUIRED") return true;
+    const msg = String(errMsg || "");
+    return /(?:NO_KEY|BILLING_REQUIRED|chưa có Vision model|không hỗ trợ Vision|cần key Gemini|cần Key Vision|cần API Key|requires billing|does not support image|image input)/i.test(msg);
+  }
+
+  function showMangaNotice(message, durationMs = 12000, opts = null) {
     if (!document.body || !message) return;
     let notice = document.getElementById("vie-manga-notice");
     if (!notice) {
@@ -1644,11 +1754,65 @@
       document.body.appendChild(notice);
     }
     notice.textContent = message;
+    if (opts?.showKeySetupBtn && typeof notice.appendChild === "function" && typeof document.createElement === "function") {
+      const btnWrap = document.createElement("div");
+      btnWrap.className = "vie-manga-notice-actions";
+      const setupBtn = document.createElement("button");
+      setupBtn.type = "button";
+      setupBtn.className = "vie-manga-key-setup-btn";
+      setupBtn.textContent = "🔑 Mở Cài đặt lấy Key Vision Free";
+      setupBtn.addEventListener?.("click", (e) => {
+        e.stopPropagation();
+        sendMessage({ type: "OPEN_KEY_SETUP" }, 5000);
+      });
+      btnWrap.appendChild?.(setupBtn);
+      notice.appendChild(btnWrap);
+    }
     notice.style.display = "block";
     if (notice._timer) clearTimeout(notice._timer);
     notice._timer = setTimeout(() => {
       notice.style.display = "none";
     }, durationMs);
+  }
+
+  function showVisionKeyRequiredNotice(errMsg = "", errCode = "") {
+    const raw = String(errMsg || "");
+    let friendly = "";
+    if (errCode === "BILLING_REQUIRED" || /requires billing|aistudio\.google\.com/i.test(raw)) {
+      friendly =
+        "💡 Key hiện tại yêu cầu bật Billing. Hãy lấy Key AIza... miễn phí từ Google AI Studio (aistudio.google.com/apikey) hoặc dùng Groq / OpenRouter Vision Free!";
+    } else if (/chưa có Vision model|không hỗ trợ Vision|does not support image/i.test(raw)) {
+      friendly =
+        "💡 Bộ máy AI đang chọn chỉ hỗ trợ dịch văn bản (chưa có model Vision đọc ảnh truyện). Hãy lấy/chọn Key Vision miễn phí (Google Gemini AIza..., Groq Llama-4 hoặc OpenRouter Gemma-3 :free)!";
+    } else {
+      friendly =
+        "💡 Đọc & dịch chữ trong ảnh truyện tranh cần AI Vision miễn phí (Google Gemini AIza..., Groq Llama-4 Vision, OpenRouter Gemma-3 :free hoặc Ollama Vision trên máy).";
+    }
+    showMangaNotice(friendly, 22000, { showKeySetupBtn: true });
+  }
+
+  function resolveCaptureTtsLang(text = "") {
+    const langCode = state.targetLang || "vi";
+    if (root.VieStorage?.detectLanguageForSpeech) {
+      const detected = root.VieStorage.detectLanguageForSpeech(text, langCode);
+      if (detected) return detected;
+    }
+    const bcpMap = root.VieStorage?.LANG_BCP47_MAP || {
+      vi: "vi-VN",
+      en: "en-US",
+      ja: "ja-JP",
+      ko: "ko-KR",
+      "zh-CN": "zh-CN",
+      "zh-TW": "zh-TW",
+      fr: "fr-FR",
+      de: "de-DE",
+      es: "es-ES",
+      ru: "ru-RU",
+      th: "th-TH",
+      it: "it-IT",
+      pt: "pt-PT"
+    };
+    return bcpMap[langCode] || langCode || "vi-VN";
   }
 
   function isImageReadyForScan(img) {
@@ -1707,8 +1871,10 @@
     if (!toolbar) return;
     const scanBtn = toolbar.querySelector('[data-action="scan"]');
     if (!scanBtn) return;
-    const scannedCount = [...state.cachedOcr.entries()].reduce((sum, [img, ocr]) =>
+    const domScannedCount = [...state.cachedOcr.entries()].reduce((sum, [img, ocr]) =>
       img.isConnected ? sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length : sum, 0);
+    const captureCount = state.regions.filter((r) => r.captureOverlay?.isConnected).length;
+    const scannedCount = domScannedCount + captureCount;
     scanBtn.textContent = scannedCount ? `✅ ${scannedCount} vùng đã dịch` : "⚠️ Chưa dịch được vùng nào";
   }
 
@@ -1747,6 +1913,17 @@
       if (!images.length) await new Promise((resolve) => setTimeout(resolve, 400));
     }
     if (!images.length) {
+      if (state.forceEnabled && isSocialOrArticlePlatform()) {
+        const textCount = await scanTextBlocks();
+        if (textCount > 0) {
+          showTextTranslations();
+          state.preflightDone = true;
+          const toolbar = ensureToolbar();
+          const scanBtn = toolbar?.querySelector('[data-action="scan"]');
+          if (scanBtn) scanBtn.textContent = `✅ ${textCount} đoạn đã dịch`;
+          return;
+        }
+      }
       if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
         showMangaNotice("ℹ️ Không thấy thẻ <img> đọc được — tự động chụp vùng truyện đang xem để dịch...", 4000);
         await captureVisibleScreenAndScan();
@@ -1773,6 +1950,7 @@
     const allPending = images.filter((img) => needsScan(img, true));
     const immediateBatch = allPending.slice(0, 5);
     let lastError = "";
+    let lastErrorCode = "";
     let doneCount = 0;
 
     for (let offset = 0; offset < immediateBatch.length; offset += 2) {
@@ -1784,6 +1962,7 @@
           await scanAndRenderSinglePage(img, true);
         } catch (err) {
           lastError = err?.message || lastError;
+          lastErrorCode = err?.code || lastErrorCode;
           console.warn("[VIE Manga]", err);
         } finally {
           doneCount++;
@@ -1799,6 +1978,10 @@
     const scannedCount = [...state.cachedOcr.entries()].reduce((sum, [img, ocr]) =>
       img.isConnected ? sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length : sum, 0);
     if (!scannedCount) {
+      if (isVisionKeyOrModelMissing(lastError, lastErrorCode)) {
+        showVisionKeyRequiredNotice(lastError, lastErrorCode);
+        return;
+      }
       const isImageAccessBlocked = /(?:tải được ảnh|không có ảnh|cloudflare|anti-hotlink|bảo vệ|bị chặn|http\s*40[13]|http\s*404|decode|canvas|giữ chỗ)/i.test(lastError);
       if (isImageAccessBlocked && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
         showMangaNotice("ℹ️ Ảnh nguồn bị chặn hotlink/CORS — tự động chụp vùng màn hình để dịch...", 4000);
@@ -1806,7 +1989,7 @@
         return;
       }
       if (lastError) {
-        showMangaNotice(`⚠️ ${lastError} — Mẹo: Thử bấm [📸 Chụp quét] hoặc [✂️ Khoanh vùng]!`);
+        showMangaNotice(`⚠️ ${lastError}`);
       } else {
         showMangaNotice("⚠️ Không tách được chữ từ ảnh DOM. Hãy bấm [📸 Chụp quét] hoặc [✂️ Khoanh vùng]!");
       }
@@ -1827,7 +2010,11 @@
     closeBtn.className = "vie-manga-capture-close";
     closeBtn.textContent = "✕";
     closeBtn.title = "Đóng lớp dịch vùng này";
-    closeBtn.addEventListener("click", () => overlay.remove());
+    closeBtn.addEventListener("click", () => {
+      state.regions = state.regions.filter((r) => r.captureOverlay !== overlay);
+      overlay.remove();
+      updateToolbarScanSummary();
+    });
     overlay.appendChild(closeBtn);
 
     const speakBtn = document.createElement("button");
@@ -1866,12 +2053,20 @@
       const ctx = paintCanvas.getContext("2d");
       const displayScale = Math.max(1, paintCanvas.width / Math.max(1, rect.width || paintCanvas.width));
 
-      records.forEach((record) => {
-        const info = analyzeRegionPixels(analysisCtx, paintCanvas.width, paintCanvas.height, record);
-        paintSingleBubbleRecord(ctx, info, record, displayScale);
-      });
+      const repaintCaptureCanvas = () => {
+        ctx.clearRect(0, 0, paintCanvas.width, paintCanvas.height);
+        records.forEach((record) => {
+          const info = analyzeRegionPixels(analysisCtx, paintCanvas.width, paintCanvas.height, record);
+          paintSingleBubbleRecord(ctx, info, record, displayScale);
+        });
+      };
 
+      repaintCaptureCanvas();
+      overlay._cropCanvas = cropCanvas;
+      overlay._paintCanvas = paintCanvas;
+      overlay._records = records;
       overlay.appendChild(paintCanvas);
+
       speakBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         const spoken = records.map((rec) => rec.vi || rec.orig).filter(Boolean).join(". ");
@@ -1880,11 +2075,18 @@
           if (typeof window.speechSynthesis !== "undefined") {
             window.speechSynthesis.cancel();
             const utter = new SpeechSynthesisUtterance(spoken);
-            utter.lang = "vi-VN";
+            utter.lang = resolveCaptureTtsLang(spoken);
             window.speechSynthesis.speak(utter);
           }
         } catch {}
       });
+
+      let repaintTimer = null;
+      const scheduleRepaint = () => {
+        if (repaintTimer) clearTimeout(repaintTimer);
+        repaintTimer = setTimeout(repaintCaptureCanvas, 150);
+      };
+
       records.forEach((rec) => {
         const box = document.createElement("div");
         box.className = "vie-manga-region";
@@ -1892,12 +2094,37 @@
         box.style.top = `${rec.y}%`;
         box.style.width = `${rec.w}%`;
         box.style.height = `${rec.h}%`;
-        box.title = `Gốc: ${rec.orig}\nDịch: ${rec.vi}`;
+        box.title = `Gốc: ${rec.orig}\nDịch: ${rec.vi}\n(Nháy đúp để sửa • Kéo để di chuyển)`;
         const ta = document.createElement("textarea");
         ta.value = rec.vi;
         box.appendChild(ta);
         overlay.appendChild(box);
-        state.regions.push({ ...rec, el: box });
+
+        rec.el = box;
+        rec.captureOverlay = overlay;
+        state.regions.push(rec);
+
+        ta.addEventListener("input", () => {
+          rec.vi = ta.value;
+          box.title = `Gốc: ${rec.orig}\nDịch: ${rec.vi}\n(Nháy đúp để sửa • Kéo để di chuyển)`;
+          scheduleRepaint();
+        });
+        ta.addEventListener("blur", () => {
+          box.classList.remove("editing");
+          repaintCaptureCanvas();
+        });
+        ta.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") {
+            box.classList.remove("editing");
+            ta.blur();
+          }
+        });
+        ta.addEventListener("dblclick", (e) => e.stopPropagation());
+        box.addEventListener("dblclick", () => {
+          box.classList.add("editing");
+          ta.focus();
+        });
+        makeDraggable(box, overlay, rec, repaintCaptureCanvas);
       });
     }
     document.body.appendChild(overlay);
@@ -1915,13 +2142,19 @@
 
     const notice = document.getElementById("vie-manga-notice");
     const prevOverlays = Array.from(document.querySelectorAll(".vie-manga-capture-overlay"));
+    const activeBackdrops = Array.from(document.querySelectorAll(".vie-manga-snip-backdrop"));
     if (!cropRect) {
-      prevOverlays.forEach((el) => el.remove());
+      prevOverlays.forEach((el) => {
+        state.regions = state.regions.filter((r) => r.captureOverlay !== el);
+        el.remove();
+      });
     }
     if (toolbar) toolbar.style.visibility = "hidden";
     if (notice) notice.style.display = "none";
+    activeBackdrops.forEach((b) => { b.style.visibility = "hidden"; });
     const safetyRestoreTimer = setTimeout(() => {
       if (toolbar) toolbar.style.visibility = "";
+      activeBackdrops.forEach((b) => { b.style.visibility = ""; });
     }, 1800);
     await new Promise((r) => setTimeout(r, 70));
 
@@ -1931,6 +2164,7 @@
     } finally {
       clearTimeout(safetyRestoreTimer);
       if (toolbar) toolbar.style.visibility = "";
+      activeBackdrops.forEach((b) => { b.style.visibility = ""; });
     }
 
     if (!shot?.ok || !shot?.dataUrl) {
@@ -2005,9 +2239,35 @@
         }
       }
 
+      if (!ocr?.ok && isVisionKeyOrModelMissing(ocr?.message || ocr?.error, ocr?.error) && typeof window !== "undefined" && "TextDetector" in window) {
+        try {
+          const detector = new window.TextDetector();
+          const detections = await detector.detect(cropCanvas);
+          if (detections && detections.length > 0) {
+            ocr = {
+              ok: true,
+              modelUsed: "TextDetector",
+              regions: detections.map((d) => ({
+                x: (d.boundingBox.x / Math.max(1, cropCanvas.width)) * 100,
+                y: (d.boundingBox.y / Math.max(1, cropCanvas.height)) * 100,
+                w: (d.boundingBox.width / Math.max(1, cropCanvas.width)) * 100,
+                h: (d.boundingBox.height / Math.max(1, cropCanvas.height)) * 100,
+                text: d.rawValue,
+                confidence: 0.8,
+                type: "dialogue"
+              }))
+            };
+          }
+        } catch {}
+      }
+
       if (!ocr?.ok) {
         if (capBtn) capBtn.textContent = "📸 Chụp quét";
-        showMangaNotice(`⚠️ ${ocr?.message || ocr?.error || "Không OCR được ảnh chụp."}`);
+        if (isVisionKeyOrModelMissing(ocr?.message || ocr?.error, ocr?.error)) {
+          showVisionKeyRequiredNotice(ocr?.message || ocr?.error, ocr?.error);
+        } else {
+          showMangaNotice(`⚠️ ${ocr?.message || ocr?.error || "Không OCR được ảnh chụp."}`);
+        }
         return;
       }
 
@@ -2026,7 +2286,7 @@
       ocr.mimeType = "image/jpeg";
       const translations = await translateMangaOcr(ocr);
       await renderCaptureOverlay(cropCanvas, rect, ocr, translations);
-      if (scanBtn) scanBtn.textContent = `✅ ${regions.length} vùng đã dịch`;
+      if (scanBtn) updateToolbarScanSummary();
       if (capBtn) capBtn.textContent = "📸 Chụp quét";
       showMangaNotice(`✅ Đã quét & dịch ${regions.length} vùng thoại (${ocr.modelUsed || "Vision AI"})!`, 3500);
     } catch (err) {
@@ -2036,6 +2296,9 @@
   }
 
   function startSnipSelection() {
+    if (state.tapModeActive && typeof state.tapCleanup === "function") {
+      state.tapCleanup();
+    }
     state.dismissed = false;
     state.forceEnabled = true;
     ensureToolbar();
@@ -2102,20 +2365,40 @@
   }
 
   function startTapBubbleMode() {
+    if (state.tapModeActive && typeof state.tapCleanup === "function") {
+      state.tapCleanup();
+      return;
+    }
     state.dismissed = false;
     state.forceEnabled = true;
-    ensureToolbar();
+    const toolbar = ensureToolbar();
+    const tapBtn = toolbar?.querySelector('[data-action="tap"]');
     document.querySelectorAll(".vie-manga-snip-backdrop").forEach((el) => el.remove());
 
+    state.tapModeActive = true;
+    if (tapBtn) {
+      tapBtn.classList?.add?.("primary");
+      tapBtn.textContent = "👆 Đang chạm (Tắt)";
+    }
+
     const backdrop = document.createElement("div");
-    backdrop.className = "vie-manga-snip-backdrop";
-    backdrop.innerHTML = `<div class="vie-manga-snip-hint"><span>👆 Chạm thẳng vào bong bóng thoại cần dịch</span><button type="button" class="vie-manga-snip-cancel">✕ Hủy</button></div>`;
+    backdrop.className = "vie-manga-snip-backdrop is-tap-mode";
+    backdrop.innerHTML = `<div class="vie-manga-snip-hint"><span>👆 Chạm liên tiếp vào các bong bóng thoại cần dịch (Esc để thoát)</span><button type="button" class="vie-manga-snip-cancel">✕ Xong</button></div>`;
     document.body.appendChild(backdrop);
 
     const cleanup = () => {
+      state.tapModeActive = false;
+      state.tapCleanup = null;
       window.removeEventListener("keydown", onKey);
       backdrop.remove();
+      const curTapBtn = document.getElementById("vie-manga-toolbar")?.querySelector('[data-action="tap"]');
+      if (curTapBtn) {
+        curTapBtn.classList?.remove?.("primary");
+        curTapBtn.textContent = "👆 Chạm dịch";
+      }
     };
+    state.tapCleanup = cleanup;
+
     const onKey = (e) => {
       if (e.key === "Escape") cleanup();
     };
@@ -2125,16 +2408,22 @@
       cleanup();
     });
 
-    backdrop.addEventListener("click", (e) => {
+    let tapBusy = false;
+    backdrop.addEventListener("click", async (e) => {
       if (e.target.closest(".vie-manga-snip-cancel")) return;
-      const vw = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 1280);
-      const vh = Math.max(320, window.innerHeight || document.documentElement.clientHeight || 720);
-      const boxW = Math.round(Math.min(360, vw * 0.72));
-      const boxH = Math.round(Math.min(280, vh * 0.42));
-      const left = Math.max(0, Math.min(vw - boxW, Math.round(e.clientX - boxW / 2)));
-      const top = Math.max(0, Math.min(vh - boxH, Math.round(e.clientY - boxH / 2)));
-      cleanup();
-      captureVisibleScreenAndScan({ left, top, width: boxW, height: boxH });
+      if (tapBusy) return;
+      tapBusy = true;
+      try {
+        const vw = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 1280);
+        const vh = Math.max(320, window.innerHeight || document.documentElement.clientHeight || 720);
+        const boxW = Math.round(Math.min(260, vw * 0.56));
+        const boxH = Math.round(Math.min(200, vh * 0.34));
+        const left = Math.max(0, Math.min(vw - boxW, Math.round(e.clientX - boxW / 2)));
+        const top = Math.max(0, Math.min(vh - boxH, Math.round(e.clientY - boxH / 2)));
+        await captureVisibleScreenAndScan({ left, top, width: boxW, height: boxH });
+      } finally {
+        tapBusy = false;
+      }
     });
   }
 
@@ -2150,12 +2439,14 @@
       : sortImagesByViewportProximity(findPageImages().filter(isImageReadyForScan)).slice(0, 3);
     const pending = images.filter((img) => needsScan(img, false));
     let lastError = "";
+    let lastErrorCode = "";
     for (let offset = 0; offset < pending.length; offset += 2) {
       await Promise.all(pending.slice(offset, offset + 2).map(async (img) => {
         try {
           await scanAndRenderSinglePage(img, false);
         } catch (err) {
           lastError = err?.message || lastError;
+          lastErrorCode = err?.code || lastErrorCode;
           console.warn("[VIE Manga preflight]", err);
         }
       }));
@@ -2171,7 +2462,7 @@
       toolbar.querySelector('[data-action="scan"]').textContent = `Xem bản dịch (${state.textTranslations.size})`;
     } else {
       toolbar.querySelector('[data-action="scan"]').textContent = "⟳ Quét trang";
-      if (lastError && images.length) {
+      if (lastError && images.length && !isVisionKeyOrModelMissing(lastError, lastErrorCode)) {
         showMangaNotice(`⚠️ ${lastError}`);
       }
     }
@@ -2201,9 +2492,13 @@
   }
 
   function dismissToolbar() {
+    if (state.tapModeActive && typeof state.tapCleanup === "function") {
+      state.tapCleanup();
+    }
     state.dismissed = true;
     state.forceEnabled = false;
     state.active = false;
+    state.minimized = false;
     try { state.viewportObserver?.disconnect?.(); } catch {}
     state.viewportObserver = null;
     clearRegions();
@@ -2227,7 +2522,26 @@
   async function exportPNG() {
     const img = findPageImages().find((i) => state.scannedImages.has(i));
     if (!img) {
-      showMangaNotice("⚠️ Hãy quét ít nhất một trang trước khi xuất PNG.");
+      const captureOverlays = Array.from(document.querySelectorAll(".vie-manga-capture-overlay")).filter(
+        (el) => el._cropCanvas
+      );
+      if (captureOverlays.length > 0) {
+        const capOv = captureOverlays[captureOverlays.length - 1];
+        const outCanvas = document.createElement("canvas");
+        outCanvas.width = capOv._cropCanvas.width;
+        outCanvas.height = capOv._cropCanvas.height;
+        const outCtx = outCanvas.getContext("2d");
+        outCtx.drawImage(capOv._cropCanvas, 0, 0);
+        if (capOv._paintCanvas) {
+          outCtx.drawImage(capOv._paintCanvas, 0, 0);
+        }
+        const aCap = document.createElement("a");
+        aCap.download = "translated-manga-capture.png";
+        aCap.href = outCanvas.toDataURL("image/png");
+        aCap.click();
+        return;
+      }
+      showMangaNotice("⚠️ Hãy quét ít nhất một trang hoặc chụp vùng thoại trước khi xuất PNG.");
       return;
     }
     const records = state.regions.filter((r) => r.img === img);
@@ -2308,6 +2622,29 @@
     if (typeof window !== "undefined" && window.top && window.top !== window.self) {
       return;
     }
+    try {
+      if (root.VieStorage?.getSettings) {
+        root.VieStorage.getSettings().then((s) => {
+          if (s?.targetLang) state.targetLang = s.targetLang;
+        }).catch(() => {});
+      } else if (typeof chrome !== "undefined" && chrome.storage?.local?.get) {
+        chrome.storage.local.get({ targetLang: "vi" }, (s) => {
+          if (s?.targetLang) state.targetLang = s.targetLang;
+        });
+      }
+      if (root.VieStorage?.onChanged) {
+        root.VieStorage.onChanged((changes) => {
+          if (changes?.targetLang?.newValue) state.targetLang = changes.targetLang.newValue;
+        });
+      } else if (typeof chrome !== "undefined" && chrome.storage?.onChanged?.addListener) {
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if ((!area || area === "local") && changes?.targetLang?.newValue) {
+            state.targetLang = changes.targetLang.newValue;
+          }
+        });
+      }
+    } catch {}
+
     if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
       chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         if (msg?.type === "TOGGLE_MANGA_TRANSLATE") {
@@ -2343,11 +2680,14 @@
       init,
       forceActivate,
       scanVisiblePages,
+      scanTextBlocks,
       captureVisibleScreenAndScan,
+      renderCaptureOverlay,
       startSnipSelection,
       startTapBubbleMode,
       preflightAllContent,
       toggleTranslationVisibility,
+      toggleMinimizeToolbar,
       clearRegions,
       dismissToolbar,
       exportPNG,
@@ -2378,19 +2718,6 @@
       if (state.dismissed) return;
       preflightAllContent().catch((err) => console.warn("[VIE Manga] Preflight:", err));
     }, 1800);
-
-    let socialMutationTimer = null;
-    if (isSocialOrArticlePlatform()) {
-      const observer = new MutationObserver(() => {
-        if (socialMutationTimer) clearTimeout(socialMutationTimer);
-        socialMutationTimer = setTimeout(() => {
-          preflightTextTranslations().catch(() => {});
-        }, 1800);
-      });
-      if (document.documentElement) {
-        observer.observe(document.documentElement, { childList: true, subtree: true });
-      }
-    }
 
     root.VieManga = exportApi;
   }

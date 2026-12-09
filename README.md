@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>Manifest V3</b> • <b>v2.0.0</b> • <b>58/58 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
+  <b>Manifest V3</b> • <b>v2.0.0</b> • <b>64/64 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
 </p>
 
 Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch phụ đề video song ngữ ngay trên trình phát, dịch trang web &amp; khung chat trực tiếp, dịch truyện tranh (OCR), tra từ điển ngữ cảnh 29 ngôn ngữ và ôn tập Flashcard SRS — hỗ trợ **Free Cloud AI 0-Key (Pollinations + 5 Cổng Google + On-Device AI)**, **6 Local AI Server**, và **15+ Cloud AI miễn phí tự động xoay vòng**.
@@ -30,7 +30,7 @@ Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch ph�
   - Quét ưu tiên vùng đang xem và tự dịch tiếp khi cuộn (`IntersectionObserver`), tự cắt dải Webtoon siêu dài, bám sát khung bong bóng thoại, tránh gọi lặp API khi đã có bản dịch.
   - Đầy đủ chế độ: **Quét toàn chương**, **`👆 Chạm dịch`** 1 điểm, **`✂️ Khoanh vùng`** (`Alt + X`), **`📸 Chụp quét`** (vượt ảnh blob/canvas/DRM), nhấn đúp để sửa chữ trực tiếp, đọc thoại **`🔊`** và xuất PNG / PDF / Excel.
 - **💬 Dịch Khung Chat Trực tiếp &amp; Nút nổi Mobile:**
-  - Hỗ trợ **YouTube Live Chat** (tin thường &amp; Super Chat), Twitch, Discord, Telegram Web, WhatsApp Web, Messenger bằng thẻ song ngữ giữ nguyên avatar/reaction gốc, nút **`💬 Chat`** đồng bộ xuyên iframe và nút **`🐸 Dịch ô nhập`** trả lời nhanh.
+  - Hỗ trợ **YouTube Live Chat** (tin thường &amp; Super Chat), Twitch, Discord, Telegram Web, WhatsApp Web, Messenger bằng thẻ song ngữ giữ nguyên avatar/reaction gốc, nút **`💬 Chat`** đồng bộ xuyên iframe và nút **`🐸 Dịch gửi` đa ngôn ngữ** trả lời nhanh tương thích Slate.js/Lexical.
 - **🤖 Tự động Cập nhật GitHub &amp; Tiêm nóng Không cần F5:**
   - Tự phát hiện commit mới trên `main` (kèm phát hiện thay đổi trên ổ cứng), hỗ trợ cầu nối Auto-Sync (`tools/enable_auto_update.bat` / `tools/auto_updater.py`) tự kéo code, reload extension và **tiêm nóng lại tab đang mở** mà không cần bấm F5.
 
@@ -143,7 +143,7 @@ VIE-Translate-by-me-/
 │   └── storage.js           # Settings, nhận diện Key 15+ hãng, 29 ngôn ngữ đích, Persona & Cache key
 ├── tools/                   # Script cài đặt nhanh, Auto-Update Bridge & Whisper local server
 └── test/
-    ├── run_tests.js         # Bộ kiểm tra tự động toàn diện (58/58 tests)
+    ├── run_tests.js         # Bộ kiểm tra tự động toàn diện (64/64 tests)
     └── test_bench.html      # Trang test tương tác trực quan
 ```
 
@@ -151,7 +151,7 @@ VIE-Translate-by-me-/
 
 ## 🧪 Kiểm tra Hệ thống
 
-Chạy toàn bộ **58 bài test tự động** (kiểm tra logic dịch thuật, xoay tua key đa hãng, Free Cloud AI 0-Key &amp; 5-Mirror Failover, phụ đề YouTube/HTML5/Messenger, Manga OCR, YouTube Live Chat, Visual OCR, Auto-Sync tiêm nóng không cần F5 và cú pháp tất cả file JS + `manifest.json`):
+Chạy toàn bộ **64 bài test tự động** (kiểm tra logic dịch thuật, xoay tua key đa hãng, Free Cloud AI 0-Key &amp; 5-Mirror Failover, phụ đề YouTube/HTML5/Messenger, Manga OCR, YouTube Live Chat, Visual OCR, Auto-Sync tiêm nóng không cần F5 và cú pháp tất cả file JS + `manifest.json`):
 
 ```bash
 node test/run_tests.js

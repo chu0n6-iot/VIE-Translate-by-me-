@@ -106,10 +106,20 @@
 
   const BG_STYLE_OPTIONS = [
     { value: "toad", label: "Toad" },
-    { value: "solid", label: "Tối đặc" },
+    { value: "dark", label: "Tối đặc" },
     { value: "glass", label: "Kính mờ" },
-    { value: "transparent", label: "Không nền" }
+    { value: "outline", label: "Không nền" }
   ];
+
+  function normalizeBgStyle(val) {
+    if (val === "solid") return "dark";
+    if (val === "transparent") return "outline";
+    return val || "toad";
+  }
+
+  function isDualSubEffective(s = currentSettings) {
+    return s?.dualSub !== false && s?.secondaryLang !== "none";
+  }
 
   const POS_PRESETS = [
     { label: "Đáy", value: "6" },
@@ -193,12 +203,34 @@
     return STYLE_OPTIONS.find((s) => s.value === style)?.label || "Tự nhiên";
   }
 
+  function isNativeControlBarUsable(bar) {
+    if (!bar) return false;
+    if (bar.style?.display === "none" || bar.style?.visibility === "hidden") return false;
+    try {
+      if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        const cs = window.getComputedStyle(bar);
+        if (cs && (cs.display === "none" || cs.visibility === "hidden")) return false;
+      }
+    } catch {}
+    try {
+      const pathname = typeof location !== "undefined" ? String(location.pathname || "") : "";
+      const isShortsDom =
+        pathname.startsWith("/shorts/") ||
+        Boolean(bar.closest?.("#shorts-player, ytd-reel-video-renderer, ytd-shorts"));
+      if (isShortsDom && typeof bar.getBoundingClientRect === "function") {
+        const rect = bar.getBoundingClientRect();
+        if (rect && rect.width === 0 && rect.height === 0) return false;
+      }
+    } catch {}
+    return true;
+  }
+
   function findPlayerControlTarget(video, container) {
     const scope = container || video?.parentElement || null;
     if (scope && typeof scope.querySelector === "function") {
       for (const cfg of PLAYER_CONTROL_TARGETS) {
         const bar = scope.querySelector(cfg.barSelector);
-        if (bar) {
+        if (bar && isNativeControlBarUsable(bar)) {
           return { mode: "native", platform: cfg.name, bar, config: cfg };
         }
       }
@@ -207,7 +239,7 @@
     const ytPlayer = video?.closest?.(".html5-video-player");
     if (ytPlayer) {
       const bar = ytPlayer.querySelector(".ytp-right-controls");
-      if (bar) {
+      if (bar && isNativeControlBarUsable(bar)) {
         return {
           mode: "native",
           platform: "youtube",
@@ -270,7 +302,7 @@
       el.addEventListener(ev, stop);
     });
     el.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") e.stopPropagation();
+      if (e.key !== "Escape" && !e.altKey) e.stopPropagation();
     });
   }
 
@@ -362,6 +394,36 @@
     return { text: "Sẵn sàng", cls: "ready" };
   }
 
+  function computePanelStateSig(inst) {
+    const video = inst?.video;
+    const s = currentSettings || {};
+    const st = root.VieCaptions?.getVideoState?.(video);
+    const status = getStatusBadgeInfo(video, s);
+    const subOn = isSubEnabledForVideo(video, s);
+    const dualEff = isDualSubEffective(s);
+    const syncOffset = Number(st?.subSyncOffset ?? st?.syncOffsetSec ?? 0) || 0;
+    const chatOn = Boolean(root.VieChatTranslate?.isActive?.());
+    return [
+      inst?.subView || "main",
+      subOn ? "1" : "0",
+      status.cls,
+      status.text,
+      st?.audioCaptureActive ? "1" : "0",
+      s.targetLang || "vi",
+      s.secondaryLang || "orig",
+      dualEff ? "1" : "0",
+      s.translationStyle || "natural",
+      s.provider || "gemini",
+      String(s.subSize || "100"),
+      s.subBoxFit === "fixed" ? "fixed" : "auto",
+      normalizeBgStyle(s.subBgStyle),
+      String(s.subBottomPos ?? "6"),
+      video?._vieAutoPause ? "1" : "0",
+      syncOffset.toFixed(1),
+      chatOn ? "1" : "0"
+    ].join("|");
+  }
+
   function renderMainView(inst) {
     const { video } = inst;
     const s = currentSettings || {};
@@ -376,7 +438,8 @@
       Math.abs(Number(p.value) - Number(curSize)) < Math.abs(Number(best.value) - Number(curSize)) ? p : best,
       SIZE_PRESETS[2]
     ).value;
-    const displayLabel = !subOn ? "Tắt" : (s.dualSub !== false ? "Song ngữ" : "1 dòng");
+    const isDualEffective = isDualSubEffective(s);
+    const displayLabel = !subOn ? "Tắt" : (isDualEffective ? "Song ngữ" : "1 dòng");
     const boxFitSub = s.subBoxFit === "fixed" ? "Khung cố định" : "Tự ôm chữ";
 
     return `
@@ -452,16 +515,39 @@
     `;
   }
 
+  function getFilteredLanguages(rawQuery = "") {
+    const filterQ = String(rawQuery || "").trim().toLowerCase();
+    return (root.VieStorage?.SUPPORTED_LANGUAGES || [
+      { code: "vi", label: "🇻🇳 Tiếng Việt", name: "Tiếng Việt" },
+      { code: "en", label: "🇬🇧 Tiếng Anh (English)", name: "Tiếng Anh" }
+    ]).filter(
+      (l) =>
+        !filterQ ||
+        String(l.label || "").toLowerCase().includes(filterQ) ||
+        String(l.name || "").toLowerCase().includes(filterQ) ||
+        String(l.code || "").toLowerCase().includes(filterQ)
+    );
+  }
+
+  function renderLangListItemsHtml(langs, curLang) {
+    return langs
+      .map(
+        (l) => `
+            <button type="button" class="vie-pp-lang-item ${curLang === l.code ? "active" : ""}" data-lang="${escapeHtml(l.code)}">
+              <span>${escapeHtml(l.label)}</span>
+              ${curLang === l.code ? '<span class="vie-pp-check">✓</span>' : ""}
+            </button>
+          `
+      )
+      .join("");
+  }
+
   function renderLangSubView(inst) {
     const s = currentSettings || {};
     const curLang = s.targetLang || "vi";
     const curStyle = s.translationStyle || "natural";
     const curProv = s.provider || "gemini";
-    const filterQ = (inst.langSearch || "").trim().toLowerCase();
-    const langs = (root.VieStorage?.SUPPORTED_LANGUAGES || [
-      { code: "vi", label: "🇻🇳 Tiếng Việt", name: "Tiếng Việt" },
-      { code: "en", label: "🇬🇧 Tiếng Anh (English)", name: "Tiếng Anh" }
-    ]).filter((l) => !filterQ || l.label.toLowerCase().includes(filterQ) || l.code.toLowerCase().includes(filterQ));
+    const langs = getFilteredLanguages(inst.langSearch || "");
 
     return `
       <div class="vie-pp-subhead">
@@ -484,15 +570,10 @@
       </div>
 
       <div class="vie-pp-section">
-        <div class="vie-pp-sec-title">Ngôn ngữ đích (${langs.length})</div>
+        <div class="vie-pp-sec-title vie-pp-lang-count-title">Ngôn ngữ đích (${langs.length})</div>
         <input type="text" class="vie-pp-search" placeholder="Tìm ngôn ngữ..." value="${escapeHtml(inst.langSearch || "")}" />
         <div class="vie-pp-lang-list">
-          ${langs.map((l) => `
-            <button type="button" class="vie-pp-lang-item ${curLang === l.code ? "active" : ""}" data-lang="${escapeHtml(l.code)}">
-              <span>${escapeHtml(l.label)}</span>
-              ${curLang === l.code ? '<span class="vie-pp-check">✓</span>' : ""}
-            </button>
-          `).join("")}
+          ${renderLangListItemsHtml(langs, curLang)}
         </div>
       </div>
     `;
@@ -501,13 +582,14 @@
   function renderDisplaySubView(inst) {
     const { video } = inst;
     const s = currentSettings || {};
-    const dualOn = s.dualSub !== false;
+    const dualOn = isDualSubEffective(s);
     const boxFitAuto = s.subBoxFit !== "fixed";
     const autoPauseOn = Boolean(video?._vieAutoPause);
-    const curBg = s.subBgStyle || "toad";
+    const curBg = normalizeBgStyle(s.subBgStyle);
     const curPos = String(s.subBottomPos ?? "6");
-    const syncOffset = Number(root.VieCaptions?.getVideoState?.(video)?.syncOffsetSec || 0);
-    const syncLabel = syncOffset === 0 ? "0s" : `${syncOffset > 0 ? "+" : ""}${syncOffset.toFixed(1)}s`;
+    const st = root.VieCaptions?.getVideoState?.(video);
+    const syncOffset = Number(st?.subSyncOffset ?? st?.syncOffsetSec ?? 0) || 0;
+    const syncLabel = Math.abs(syncOffset) < 0.05 ? "0s" : `${syncOffset > 0 ? "+" : ""}${syncOffset.toFixed(1)}s`;
 
     return `
       <div class="vie-pp-subhead">
@@ -568,18 +650,30 @@
   function renderPanelContent(inst) {
     if (!inst?.panel) return;
     if (inst.subView === "lang") {
+      const prevList = inst.panel.querySelector?.(".vie-pp-lang-list");
+      const prevScrollTop = prevList ? prevList.scrollTop || 0 : 0;
       inst.panel.innerHTML = renderLangSubView(inst);
-      const searchInput = inst.panel.querySelector(".vie-pp-search");
+      const nextList = inst.panel.querySelector?.(".vie-pp-lang-list");
+      if (nextList && prevScrollTop > 0) {
+        nextList.scrollTop = prevScrollTop;
+      }
+      const searchInput = inst.panel.querySelector?.(".vie-pp-search");
       if (searchInput) {
         searchInput.addEventListener("input", (e) => {
-          inst.langSearch = e.target.value || "";
-          const pos = e.target.selectionStart;
-          renderPanelContent(inst);
-          const nextInput = inst.panel.querySelector(".vie-pp-search");
-          if (nextInput) {
-            nextInput.focus();
-            try { nextInput.setSelectionRange(pos, pos); } catch {}
+          inst.langSearch = e.target?.value || "";
+          const langs = getFilteredLanguages(inst.langSearch);
+          const curLang = currentSettings?.targetLang || "vi";
+          const listEl = inst.panel.querySelector?.(".vie-pp-lang-list");
+          if (listEl) {
+            const savedScroll = listEl.scrollTop || 0;
+            listEl.innerHTML = renderLangListItemsHtml(langs, curLang);
+            listEl.scrollTop = inst.langSearch ? 0 : savedScroll;
           }
+          const titleEl = inst.panel.querySelector?.(".vie-pp-lang-count-title");
+          if (titleEl) {
+            titleEl.textContent = `Ngôn ngữ đích (${langs.length})`;
+          }
+          inst.lastRenderedSig = computePanelStateSig(inst);
         });
       }
     } else if (inst.subView === "display") {
@@ -587,6 +681,7 @@
     } else {
       inst.panel.innerHTML = renderMainView(inst);
     }
+    inst.lastRenderedSig = computePanelStateSig(inst);
   }
 
   function handlePanelClick(inst, e) {
@@ -646,7 +741,7 @@
 
     if (target.dataset.bg) {
       root.VieDOM?.playUiSound?.("pop");
-      saveSettingPatch({ subBgStyle: target.dataset.bg });
+      saveSettingPatch({ subBgStyle: normalizeBgStyle(target.dataset.bg) });
       renderPanelContent(inst);
       return;
     }
@@ -672,9 +767,13 @@
       syncVideoUI(video);
       renderPanelContent(inst);
     } else if (action === "toggle-dual") {
-      const nextDual = currentSettings?.dualSub === false;
+      const nextDual = !isDualSubEffective(currentSettings);
       root.VieDOM?.playUiSound?.(nextDual ? "toggle_on" : "toggle_off");
-      saveSettingPatch({ dualSub: nextDual });
+      const patch = { dualSub: nextDual };
+      if (nextDual && currentSettings?.secondaryLang === "none") {
+        patch.secondaryLang = "orig";
+      }
+      saveSettingPatch(patch);
       renderPanelContent(inst);
     } else if (action === "toggle-boxfit") {
       const nextFit = currentSettings?.subBoxFit === "fixed" ? "auto" : "fixed";
@@ -683,6 +782,12 @@
       renderPanelContent(inst);
     } else if (action === "toggle-autopause") {
       video._vieAutoPause = !video._vieAutoPause;
+      const ov = video?._vieOverlay || inst.container?.querySelector?.(".vie-overlay");
+      const origEl = ov?.querySelector?.(".vie-orig");
+      if (origEl) {
+        video._vieLastAutoPauseOrig = (origEl.dataset?.rawText || origEl.textContent || "").trim();
+      }
+      ov?.querySelector?.(".vie-learn-autopause-btn")?.classList?.toggle?.("active", Boolean(video._vieAutoPause));
       root.VieDOM?.playUiSound?.(video._vieAutoPause ? "toggle_on" : "toggle_off");
       root.VieCaptions?.showSyncToast?.(
         video,
@@ -702,7 +807,6 @@
       root.VieCaptions?.startVideoAudioCapture?.(video);
       setTimeout(() => {
         syncVideoUI(video);
-        if (inst.open) renderPanelContent(inst);
       }, 120);
     } else if (action === "download-srt") {
       setPanelOpen(inst, false);
@@ -812,6 +916,26 @@
     return { mode: "floating", platform: "generic", dock };
   }
 
+  function isActiveElementInsidePanelInput(inst) {
+    if (!inst?.panel || typeof document === "undefined") return false;
+    const activeEl = document.activeElement;
+    if (!activeEl) return false;
+    if (activeEl.classList?.contains?.("vie-pp-search")) {
+      if (typeof inst.panel.contains === "function") return inst.panel.contains(activeEl);
+      let cur = activeEl;
+      while (cur) {
+        if (cur === inst.panel) return true;
+        cur = cur.parentElement;
+      }
+      return true;
+    }
+    if (typeof inst.panel.contains === "function" && inst.panel.contains(activeEl)) {
+      const tag = String(activeEl.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || activeEl.isContentEditable) return true;
+    }
+    return false;
+  }
+
   function syncVideoUI(video, settingsOverride = null) {
     if (!isToolbarContextAlive()) return;
     if (settingsOverride) currentSettings = { ...currentSettings, ...settingsOverride };
@@ -832,7 +956,11 @@
       inst.button.setAttribute("aria-label", `VIE-Translate (${stateLabel})`);
     }
     if (inst.open) {
-      renderPanelContent(inst);
+      if (isActiveElementInsidePanelInput(inst)) return;
+      const nextSig = computePanelStateSig(inst);
+      if (nextSig !== inst.lastRenderedSig) {
+        renderPanelContent(inst);
+      }
     }
   }
 
@@ -973,6 +1101,8 @@
   root.ViePlayerToolbar = {
     PLAYER_CONTROL_TARGETS,
     SIZE_PRESETS,
+    BG_STYLE_OPTIONS,
+    normalizeBgStyle,
     findPlayerControlTarget,
     mountForVideo,
     syncVideoUI,

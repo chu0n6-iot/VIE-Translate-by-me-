@@ -6402,7 +6402,90 @@ await (async function test63_noDuplicateYouTubeToolbarButtonsAcrossReattachMulti
   console.log("   ✅ Đã kiểm tra xong chống nhân đôi nút logo Toad trên thanh điều khiển YouTube!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 63 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 64. Test User-QA Swarm Regression Suite (MV3 backupKeys, French/Kanji Lang Detection, 45s Free AI Cooldown, BG Style Sync, 120ms Stable Render & Social/Input Guards) ---
+console.log("6️⃣4️⃣ Kiểm tra hồi quy User-QA Swarm (MV3 backupKeys, TTS/GTX Pháp & Kanji Nhật, 45s Free AI, BG Style, 120ms Render & Manga/Chat/Selection Guards)...");
+await (async () => {
+  // 64A: DEFAULT_SETTINGS preserves backupKeys & chatReplyLang + detectLanguageForSpeech distinguishes French vs Vietnamese & Japanese Kanji context
+  const ctxSt64 = createSandbox({});
+  loadModule(ctxSt64, "utils/storage.js");
+  assert.strictEqual(ctxSt64.VieStorage.DEFAULT_SETTINGS.backupKeys, "", "DEFAULT_SETTINGS phải có backupKeys: '' để không mất kho key khi MV3 cold-boot!");
+  assert.strictEqual(ctxSt64.VieStorage.DEFAULT_SETTINGS.chatReplyLang, "en", "DEFAULT_SETTINGS phải có chatReplyLang mặc định!");
+
+  for (const frWord of ["café", "très", "être", "l'école", "c'était", "Bonjour", "Aujourd'hui"]) {
+    assert.ok(
+      ctxSt64.VieStorage.detectLanguageForSpeech(frWord).startsWith("fr"),
+      `Từ tiếng Pháp "${frWord}" không được nhận nhầm sang tiếng Việt!`
+    );
+  }
+  assert.ok(
+    ctxSt64.VieStorage.detectLanguageForSpeech("Xin chào các bạn, hôm nay trời đẹp quá").startsWith("vi"),
+    "Câu tiếng Việt có dấu đặc trưng phải nhận diện đúng vi-VN!"
+  );
+  assert.ok(
+    ctxSt64.VieStorage.detectLanguageForSpeech("先生", "今日は先生と学校へ行きます。").startsWith("ja"),
+    "Từ Kanji thuần '先生' đi kèm ngữ cảnh câu có Kana tiếng Nhật phải nhận diện đúng ja-JP thay vì zh-CN!"
+  );
+  assert.strictEqual(
+    ctxSt64.VieStorage.detectLanguageForSpeech("歡迎光臨"),
+    "zh-TW",
+    "Chữ Trung Phồn thể mở rộng phải nhận diện đúng zh-TW!"
+  );
+
+  // 64B: renderStableViText re-renders when rawText matches stale dataset after textContent was cleared
+  const ctxDom64 = createSandbox({
+    window: { speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} } },
+    document: { addEventListener: () => {}, querySelectorAll: () => [] }
+  });
+  loadModule(ctxDom64, "utils/storage.js");
+  loadModule(ctxDom64, "content/dom.js");
+
+  const fakeViEl = { dataset: { rawText: "Xin chào!" }, textContent: "", childNodes: [] };
+  ctxDom64.VieDOM.renderStableViText(fakeViEl, "Xin chào!");
+  assert.strictEqual(fakeViEl.textContent, "Xin chào!", "renderStableViText phải ghi lại chữ khi dataset.rawText cũ còn nhưng phần tử đang trống!");
+
+  // 64C: player-toolbar.js BG_STYLE_OPTIONS uses dark & outline matching overlay.css & popup.html
+  const tbSrc64 = fs.readFileSync(path.join(ROOT_DIR, "content/player-toolbar.js"), "utf8");
+  assert.ok(
+    tbSrc64.includes('value: "dark"') && tbSrc64.includes('value: "outline"') && tbSrc64.includes("subSyncOffset"),
+    "player-toolbar.js phải dùng mã nền 'dark' / 'outline' khớp CSS & đọc đúng subSyncOffset!"
+  );
+
+  // 64D: manga.js does not auto-enable on Reddit (/r/manga/) unless forceEnabled
+  const ctxManga64 = createSandbox({
+    window: { innerWidth: 1280, innerHeight: 900 },
+    location: { hostname: "www.reddit.com", pathname: "/r/manga/comments/abc123/chapter_1/", search: "", href: "https://www.reddit.com/r/manga/comments/abc123/chapter_1/" },
+    document: {
+      title: "r/manga discussion",
+      body: { appendChild: () => {} },
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      createElement: () => ({ style: {}, addEventListener: () => {}, querySelector: () => ({}) })
+    },
+    chrome: { runtime: { sendMessage: () => {} } }
+  });
+  loadModule(ctxManga64, "content/manga.js");
+  assert.strictEqual(
+    ctxManga64.VieManga.isSupportedMangaOrTextPage(),
+    false,
+    "Trang mạng xã hội reddit.com/r/manga/... không được tự động bật thanh Manga khi người dùng chưa bấm kích hoạt!"
+  );
+
+  // 64E: selection.js & chat-translate.js safety guards
+  const selSrc64 = fs.readFileSync(path.join(ROOT_DIR, "content/selection.js"), "utf8");
+  const chatSrc64 = fs.readFileSync(path.join(ROOT_DIR, "content/chat-translate.js"), "utf8");
+  assert.ok(
+    selSrc64.includes("contenteditable") && selSrc64.includes("isPointerDown"),
+    "selection.js phải chặn bong bóng dịch trong ô nhập liệu [contenteditable]/input/textarea và khi đang giữ chuột kéo chọn!"
+  );
+  assert.ok(
+    !chatSrc64.includes('[role="listitem"]') && !chatSrc64.includes("[role='listitem']") && chatSrc64.includes("execCommand"),
+    "chat-translate.js phải bỏ [role='listitem'] trần và dùng execCommand('insertText') tương thích Slate.js/Lexical!"
+  );
+
+  console.log("   ✅ Đã kiểm tra xong toàn bộ hồi quy User-QA Swarm chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 64 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
 

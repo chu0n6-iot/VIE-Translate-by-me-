@@ -50,13 +50,17 @@
       <button type="button" id="copyGitPullBtn" class="update-btn" title="Copy lệnh git pull origin main">📋 Copy git pull</button>
       <a id="openGithubUpdateLink" class="update-btn" href="https://github.com/chu0n6-iot/VIE-Translate-by-me-" target="_blank" rel="noopener noreferrer">⬇️ GitHub</a>
     </div>
-    <div id="bridgeSetupGuideBox" style="display:none;margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(11,19,36,0.88);border:1px dashed rgba(56,189,248,0.55);font-size:11.3px;line-height:1.45;color:#e2e8f0;">
-      <div style="font-weight:700;color:#7dd3fc;margin-bottom:4px;">🤖 Bật Tự Động Cập Nhật 100% (Chỉ cần làm 1 lần duy nhất):</div>
-      <div>Trình duyệt chặn ghi đè file trực tiếp lên ổ cứng. Hãy mở file <code>tools\enable_auto_update.bat</code> trong thư mục tiện ích <b>HOẶC</b> bấm nút dưới để copy lệnh chạy trong <b>PowerShell (Win + X ➔ Terminal)</b>:</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-        <button type="button" id="copyAutoUpdateCmdBtn" class="update-btn update-btn-primary" style="font-size:11px;">📋 Copy lệnh bật Auto-Update vĩnh viễn (Windows)</button>
-        <button type="button" id="forceHotReloadBtn" class="update-btn" style="font-size:11px;" title="Nếu bạn vừa tự git pull xong, bấm vào đây để nạp nóng ngay vào các tab!">🔄 Đã pull xong ➔ Nạp nóng ngay</button>
-      </div>
+  </div>
+
+  <div id="bridgeSetupGuideBox" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:9px;background:rgba(11,19,36,0.92);border:1px dashed rgba(56,189,248,0.55);font-size:11.3px;line-height:1.45;color:#e2e8f0;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
+      <span style="font-weight:700;color:#7dd3fc;">🤖 Bật Tự Động Cập Nhật 100% (Chỉ cần làm 1 lần duy nhất):</span>
+      <button type="button" id="closeBridgeGuideBtn" class="update-dismiss-btn" title="Đóng hướng dẫn">✕</button>
+    </div>
+    <div>Trình duyệt chặn ghi đè file trực tiếp lên ổ cứng. Hãy mở file <code>tools\enable_auto_update.bat</code> trong thư mục tiện ích <b>HOẶC</b> bấm nút dưới để copy lệnh chạy trong <b>PowerShell (Win + X ➔ Terminal)</b>:</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+      <button type="button" id="copyAutoUpdateCmdBtn" class="update-btn update-btn-primary" style="font-size:11px;">📋 Copy lệnh bật Auto-Update vĩnh viễn (Windows)</button>
+      <button type="button" id="forceHotReloadBtn" class="update-btn" style="font-size:11px;" title="Nếu bạn vừa tự git pull xong, bấm vào đây để nạp nóng ngay vào các tab!">🔄 Đã pull xong ➔ Nạp nóng ngay</button>
     </div>
   </div>
 
@@ -110,6 +114,13 @@
       </div>
       <button type="button" id="freeAiTestBtn" class="btn-change-key" style="margin-top:7px;">🔄 Kiểm tra kết nối Free AI Đa Tầng</button>
       <div id="freeAiStatus" class="ollama-hint"></div>
+    </div>
+
+    <div id="gtxSection" class="free-ai-card" style="display:none">
+      <div class="free-ai-title">⚡ Google Neural 5-Mirror + On-Device AI (0-Key • Không giới hạn)</div>
+      <div class="ollama-hint" style="margin-top:4px;">
+        Tự xoay vòng <b>5 máy chủ Google Neural</b> + <b>Chromium On-Device Translator</b> ở tốc độ 0ms, không cần tài khoản hay API Key, không lo chạm giới hạn lượt gọi!
+      </div>
     </div>
 
     <div id="openaiSection" style="display:none">
@@ -212,6 +223,9 @@
           <div class="auto-import-hint">
             Bấm một lần, Cóc mở AI Studio và điền key giúp bạn.
           </div>
+          <button type="button" id="useFreeAiInstantBtn" class="btn-use-free-ai" title="Chuyển sang Free Cloud AI Đa Tầng (0-Key) chạy ngay lập tức không cần tài khoản">
+            🌸 Dùng ngay không cần Key (Free Cloud AI)
+          </button>
         </div>
 
         <div class="field">
