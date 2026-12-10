@@ -316,15 +316,30 @@
     return await callOllamaJson({ prompt, baseUrl, preferredModel, maxTokens: 800 });
   }
 
+  function isVisionModel(modelId) {
+    const m = String(modelId || "").toLowerCase();
+    if (!m) return false;
+    if (/gemma[-_.]?3[:\-_](?:270m|1b)\b/i.test(m)) return false;
+    if (/gemma[-_.]?3\b/i.test(m)) {
+      return !/[:\-_](?:270m|1b)\b/i.test(m);
+    }
+    return /(?:qwen\d*(?:\.\d+)?[-_.]?vl\b|[-_.]vl\b|llava|minicpm[-_.]?v\b|pixtral|moondream|internvl|smolvlm|vision|llama[-_.]?3\.2[-_.]?(?:11b|90b)|llama[-_.]?4)/i.test(m);
+  }
+
   async function scanImageWithOllama({ imageBase64, mimeType = "image/jpeg", prompt, baseUrl, preferredModel = "" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh để quét.");
     const base = cleanBase(baseUrl);
-    let model = preferredModel && preferredModel !== "auto" ? preferredModel : "";
+    let model = preferredModel && preferredModel !== "auto" && isVisionModel(preferredModel) ? preferredModel : "";
     if (!model) {
       const list = await discoverOllamaModels(base);
       if (!list.length) throw new Error("Local AI chưa có model nào.");
-      const visionRegex = /qwen2\.5[-_.]?vl|qwen2[-_.]?vl|gemma3|llama3\.2[-_.]?vision|llava|minicpm[-_.]?v|pixtral|vision/i;
-      model = list.find((m) => visionRegex.test(m)) || list[0];
+      const visionModel = list.find((m) => isVisionModel(m));
+      if (!visionModel) {
+        throw new Error(
+          "Local AI chưa có Vision model để đọc ảnh (chỉ phát hiện model văn bản). Hãy cài model Vision như: ollama pull qwen2.5vl:7b (hoặc llava / minicpm-v / gemma3:12b)."
+        );
+      }
+      model = visionModel;
     }
 
     const detectedProto = serverProtocolMap.get(base) || (isOpenAiHint(base) ? "openai" : "ollama");
@@ -378,6 +393,7 @@
     DEFAULT_BASE_URL,
     MAX_LOCAL_CONCURRENT,
     isOpenAiHint,
+    isVisionModel,
     discoverOllamaModels,
     translateWithOllama,
     lookupWordWithOllama,

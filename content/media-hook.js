@@ -6,7 +6,7 @@
 (function () {
   "use strict";
   try {
-    if (/(?:^|\.)youtube\.com$|(?:^|\.)youtu\.be$/i.test(String(location.hostname || ""))) {
+    if (/(?:^|\.)(?:youtube\.com|youtube-nocookie\.com|youtu\.be)$/i.test(String(location.hostname || ""))) {
       return;
     }
   } catch {}
@@ -19,6 +19,7 @@
   const MAX_MUXED_BYTES = 12 * 1024 * 1024;
   const SUBTITLE_URL_RE = /\.(?:vtt|srt)(?:$|[?#])|subtitle|caption|timedtext/i;
   const SUBTITLE_CT_RE = /text\/vtt|subrip|application\/x-subrip/i;
+  const BINARY_MEDIA_EXT_RE = /\.(?:mp4|m4s|m4a|m4v|ts|webm|mkv|avi|mov|flv|mp3|aac|ogg|wav|jpg|jpeg|png|webp|gif|woff2?|m3u8|mpd)(?:$|[?#])/i;
 
   // =========================================================================
   // A. Passive WebVTT / SRT Caption Sniffer
@@ -38,19 +39,25 @@
     if (!urlStr || !urlStr.includes("/api/timedtext")) return false;
     try {
       const host = new URL(urlStr, location.href).hostname;
-      return /(?:^|\.)youtube\.com$/i.test(host) || /(?:^|\.)youtu\.be$/i.test(host);
+      return /(?:^|\.)(?:youtube\.com|youtube-nocookie\.com|youtu\.be)$/i.test(host);
     } catch {
-      return /youtube\.com/i.test(urlStr) || /(?:^|\.)youtube\.com$/i.test(location.hostname || "");
+      return /youtube(?:-nocookie)?\.com/i.test(urlStr) || /(?:^|\.)(?:youtube\.com|youtube-nocookie\.com)$/i.test(location.hostname || "");
     }
   }
 
   function isSubtitleCandidate(urlStr, contentType) {
     if (isYoutubeTimedtext(urlStr)) return false;
-    if (contentType && /^(?:video|audio|image|font)\/|octet-stream|mp4|webm|ogg|mpegurl|dash\+xml/i.test(contentType)) {
+    const url = String(urlStr || "");
+    const ct = String(contentType || "");
+    if (url && BINARY_MEDIA_EXT_RE.test(url)) return false;
+    if (ct && /^(?:video|audio|image|font)\/|mp4|webm|ogg|mpegurl|dash\+xml/i.test(ct)) {
       return false;
     }
-    if (urlStr && SUBTITLE_URL_RE.test(urlStr)) return true;
-    if (contentType && SUBTITLE_CT_RE.test(contentType)) return true;
+    if (ct && /octet-stream/i.test(ct)) {
+      return Boolean(url && SUBTITLE_URL_RE.test(url));
+    }
+    if (url && SUBTITLE_URL_RE.test(url)) return true;
+    if (ct && SUBTITLE_CT_RE.test(ct)) return true;
     return false;
   }
 
@@ -123,13 +130,32 @@
             this.addEventListener("load", function () {
               try {
                 if (this.status < 200 || this.status >= 300) return;
-                const rt = this.responseType;
-                if (rt && rt !== "text") return;
+                const rt = this.responseType || "";
+                if (rt !== "" && rt !== "text" && rt !== "arraybuffer" && rt !== "blob") return;
                 const finalUrl = resolveUrl(this.responseURL || this._vieMediaUrl || "");
                 const ct = this.getResponseHeader?.("content-type") || "";
                 if (!isSubtitleCandidate(finalUrl, ct)) return;
-                if (typeof this.responseText === "string") {
-                  emitSubtitleIfValid(finalUrl, this.responseText);
+                if (rt === "" || rt === "text") {
+                  if (typeof this.responseText === "string") {
+                    emitSubtitleIfValid(finalUrl, this.responseText);
+                  }
+                } else if (rt === "arraybuffer") {
+                  if (
+                    this.response instanceof ArrayBuffer &&
+                    this.response.byteLength <= MAX_SUBTITLE_CHARS * 4 &&
+                    typeof TextDecoder === "function"
+                  ) {
+                    const decoded = new TextDecoder("utf-8").decode(this.response);
+                    emitSubtitleIfValid(finalUrl, decoded);
+                  }
+                } else if (rt === "blob") {
+                  if (
+                    this.response &&
+                    typeof this.response.text === "function" &&
+                    (!Number.isFinite(this.response.size) || this.response.size <= MAX_SUBTITLE_CHARS * 4)
+                  ) {
+                    this.response.text().then((txt) => emitSubtitleIfValid(finalUrl, txt)).catch(() => {});
+                  }
                 }
               } catch {}
             });
@@ -350,7 +376,13 @@
       return;
     }
 
-    const chunk = { bytes, startSec: null, endSec: null };
+    const chunk = {
+      bytes,
+      startSec: null,
+      endSec: null,
+      overwritten: false,
+      initSegment: sbRecord.initSegment || null
+    };
     sbRecord.chunks.push(chunk);
     sbRecord.totalBytes += bytes.byteLength;
     sbRecord.pending.push({ chunk, prevRanges });
@@ -426,12 +458,15 @@
 
           sb.addEventListener("updateend", () => {
             try {
+              const currRanges = snapshotRanges(sb);
               while (sbRecord.pending.length > 0) {
                 const item = sbRecord.pending.shift();
                 const range = diffNewlyBufferedRange(item.prevRanges, sb);
                 if (range) {
                   item.chunk.startSec = range[0];
                   item.chunk.endSec = range[1];
+                } else if (item.prevRanges.length > 0 && currRanges.length > 0) {
+                  item.chunk.overwritten = true;
                 }
               }
             } catch {}
@@ -474,6 +509,41 @@
           }
         } catch {}
         return ret;
+      };
+    }
+
+    if (
+      typeof SourceBuffer !== "undefined" &&
+      SourceBuffer.prototype &&
+      typeof SourceBuffer.prototype.remove === "function"
+    ) {
+      const origRemove = SourceBuffer.prototype.remove;
+      SourceBuffer.prototype.remove = function (start, end) {
+        try {
+          const sbRecord = recordBySb.get(this) || null;
+          const s = Number(start);
+          const e = Number(end);
+          if (sbRecord && Number.isFinite(s) && Number.isFinite(e) && e > s) {
+            const kept = [];
+            let newBytes = sbRecord.initSegment ? sbRecord.initSegment.byteLength : 0;
+            for (let i = 0; i < sbRecord.chunks.length; i++) {
+              const c = sbRecord.chunks[i];
+              if (
+                typeof c.startSec === "number" &&
+                typeof c.endSec === "number" &&
+                c.startSec >= s - 0.01 &&
+                c.endSec <= e + 0.01
+              ) {
+                continue;
+              }
+              kept.push(c);
+              newBytes += c.bytes.byteLength;
+            }
+            sbRecord.chunks = kept;
+            sbRecord.totalBytes = newBytes;
+          }
+        } catch {}
+        return origRemove.apply(this, arguments);
       };
     }
   } catch {}
@@ -525,15 +595,26 @@
       const durWin = Number.isFinite(Number(maxDurationSec)) && Number(maxDurationSec) > 0 ? Number(maxDurationSec) : 120;
       const endWin = startWin + durWin;
 
-      const hasTimestamps = sbRecord.chunks.some((c) => typeof c.startSec === "number" && typeof c.endSec === "number");
+      const ranges = snapshotRanges(sbRecord.sb);
+      if (ranges.length > 0 && ranges[ranges.length - 1][1] < startWin) {
+        replyMseError(reqId, blobUrl);
+        return;
+      }
+
+      const activeChunks = sbRecord.chunks.filter((c) => !c.overwritten);
+      const hasTimestamps = activeChunks.some(
+        (c) => typeof c.startSec === "number" && typeof c.endSec === "number" && c.endSec >= c.startSec
+      );
       const relevantChunks = hasTimestamps
-        ? sbRecord.chunks.filter(
+        ? activeChunks.filter(
             (c) =>
-              typeof c.startSec !== "number" ||
-              typeof c.endSec !== "number" ||
-              (c.endSec >= startWin && c.startSec <= endWin)
+              typeof c.startSec === "number" &&
+              typeof c.endSec === "number" &&
+              c.endSec >= c.startSec &&
+              c.endSec >= startWin &&
+              c.startSec <= endWin
           )
-        : sbRecord.chunks;
+        : (startWin > 0 && ranges.length === 0 ? [] : activeChunks);
 
       if (sbRecord.chunks.length > 0 && relevantChunks.length === 0) {
         replyMseError(reqId, blobUrl);
@@ -541,8 +622,9 @@
       }
 
       const parts = [];
-      if (sbRecord.initSegment) {
-        parts.push(sbRecord.initSegment);
+      const initSeg = relevantChunks[0]?.initSegment || sbRecord.initSegment;
+      if (initSeg) {
+        parts.push(initSeg);
       }
       for (let i = 0; i < relevantChunks.length; i++) {
         parts.push(relevantChunks[i].bytes);
@@ -568,7 +650,6 @@
         }
       }
       if (bufferedStart === null || bufferedEnd === null) {
-        const ranges = snapshotRanges(sbRecord.sb);
         if (ranges.length > 0) {
           bufferedStart = ranges[0][0];
           bufferedEnd = ranges[ranges.length - 1][1];

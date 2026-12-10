@@ -624,7 +624,7 @@
     /* LIVE SUBTITLE PREVIEW */
     .preview-stage {
       position: relative;
-      height: 96px;
+      height: 132px;
       border-radius: 11px;
       background: linear-gradient(160deg, #223557 0%, #111b30 58%, #21244f 100%);
       border: 1.5px solid var(--border-subtle);
@@ -651,6 +651,27 @@
       color: #cbd5e1;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .preview-safe-zone {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 4px;
+      height: 16px;
+      border-radius: 5px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px dashed rgba(148, 163, 184, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 8.5px;
+      letter-spacing: 1px;
+      color: rgba(148, 163, 184, 0.55);
+      pointer-events: none;
+      z-index: 0;
     }
 
     .preview-sub-box {
@@ -658,6 +679,8 @@
       padding: 5px 12px;
       border-radius: 9px;
       text-align: center;
+      touch-action: none;
+      z-index: 2;
       transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
 
@@ -1823,3 +1846,213 @@
   border-color: #fbbf24;
   color: #fef08a;
 }
+
+/* Mobile-Tab Target Picker */
+.mobile-tab-target-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+.mobile-tab-target-row label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+.mobile-tab-target-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+
+/* Engine Health Pool Matrix */
+.pool-health-toggle {
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pool-health-toggle:hover {
+  background: rgba(56, 189, 248, 0.28);
+  color: #ffffff;
+}
+.pool-health-panel {
+  margin-top: -4px;
+  margin-bottom: 8px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: rgba(11, 19, 36, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  font-size: 10.8px;
+}
+.pool-health-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.pool-health-title {
+  font-weight: 700;
+  color: #e2e8f0;
+}
+.pool-test-all-btn {
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pool-test-all-btn:hover {
+  background: rgba(16, 185, 129, 0.35);
+  color: #ffffff;
+}
+.pool-test-all-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.pool-health-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.pool-health-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(30, 47, 80, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+.pool-health-key {
+  font-family: monospace;
+  font-size: 10.5px;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pool-health-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.pool-health-badge.is-ok {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+.pool-health-badge.is-cool {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.pool-health-badge.is-err {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
+/* Flashcard Toolbar & Vocab Quick Study */
+.flashcard-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.fc-lang-select {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 10.8px;
+  border-radius: 6px;
+}
+.fc-due-toggle {
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(30, 47, 80, 0.75);
+  color: #cbd5e1;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fc-due-toggle.active {
+  background: linear-gradient(135deg, #0ea5e9 0%, #10b981 100%);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.vocab-study-btn {
+  padding: 2px 6px;
+  font-size: 10.5px;
+  color: #7dd3fc;
+}
+
+/* Ollama CORS & Vision Helpers */
+.ollama-cors-box {
+  margin-top: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: rgba(11, 19, 36, 0.85);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  font-size: 10.8px;
+  color: #e2e8f0;
+}
+.ollama-cors-cmd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(30, 47, 80, 0.7);
+}
+.ollama-cors-cmd-row code {
+  font-size: 10px;
+  word-break: break-all;
+}
+.ollama-cors-copy-btn {
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ollama-vision-warn {
+  margin-top: 5px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+  font-size: 10.8px;
+  line-height: 1.35;
+}
+

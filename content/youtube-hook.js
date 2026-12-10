@@ -93,9 +93,27 @@
   const MAX_CACHED_VIDS = 8;
   const cachedTimedtextByVid = new Map();
 
-  function cacheTimedtextEntry(vid, isAsr, events) {
+  function mergeTimedtextEvents(prevEvents, nextEvents) {
+    const map = new Map();
+    for (const ev of prevEvents || []) {
+      if (!ev || !ev.text) continue;
+      const key = `${Math.round((Number(ev.start) || 0) * 10)}|${ev.text}`;
+      map.set(key, ev);
+    }
+    for (const ev of nextEvents || []) {
+      if (!ev || !ev.text) continue;
+      const key = `${Math.round((Number(ev.start) || 0) * 10)}|${ev.text}`;
+      map.set(key, ev);
+    }
+    const out = Array.from(map.values()).sort((a, b) => a.start - b.start);
+    return out.length > 4000 ? out.slice(out.length - 4000) : out;
+  }
+
+  function cacheTimedtextEntry(vid, isAsr, events, isSegmented = false) {
     if (!vid || !Array.isArray(events) || !events.length) return;
-    if (cachedTimedtextByVid.has(vid)) {
+    const prev = cachedTimedtextByVid.get(vid);
+    const mergedEvents = isSegmented && prev ? mergeTimedtextEvents(prev.events, events) : events;
+    if (prev) {
       cachedTimedtextByVid.delete(vid);
     }
     while (cachedTimedtextByVid.size >= MAX_CACHED_VIDS) {
@@ -103,7 +121,7 @@
       if (!oldest) break;
       cachedTimedtextByVid.delete(oldest);
     }
-    cachedTimedtextByVid.set(vid, { vid, isAsr: Boolean(isAsr), events, at: Date.now() });
+    cachedTimedtextByVid.set(vid, { vid, isAsr: Boolean(isAsr), isSegmented: Boolean(isSegmented || prev?.isSegmented), events: mergedEvents, at: Date.now() });
   }
 
   function handleTimedtextResponse(urlStr, rawText) {
@@ -112,12 +130,14 @@
       if (!events.length) return;
       const vid = extractVideoIdFromUrl(urlStr);
       const isAsr = /[?&]kind=asr\b/i.test(urlStr);
-      cacheTimedtextEntry(vid, isAsr, events);
+      const isSegmented = /[?&]sq=\d+/i.test(urlStr);
+      cacheTimedtextEntry(vid, isAsr, events, isSegmented);
       window.postMessage(
         {
           type: "VIE_YT_TIMEDTEXT",
           vid,
           isAsr,
+          isSegmented,
           events
         },
         "*"
@@ -207,6 +227,7 @@
               type: "VIE_YT_TIMEDTEXT",
               vid: rec.vid,
               isAsr: rec.isAsr,
+              isSegmented: Boolean(rec.isSegmented),
               events: rec.events
             },
             "*"
@@ -217,18 +238,40 @@
     }
     if (e.data.type !== "VIE_YT_REQUEST_META") return;
     try {
+      const expectedVid = String(e.data.vid || extractVideoIdFromUrl(location.href) || "");
       const mp = document.getElementById("movie_player");
-      const pr = (mp && typeof mp.getPlayerResponse === "function" ? mp.getPlayerResponse() : null) || window.ytInitialPlayerResponse || null;
+      const mpPr = mp && typeof mp.getPlayerResponse === "function" ? mp.getPlayerResponse() : null;
+      const initPr = window.ytInitialPlayerResponse || null;
+      const flexyPr = document.querySelector?.("ytd-watch-flexy")?.playerData?.playerResponse || null;
+      const candidates = [mpPr, initPr, flexyPr].filter(Boolean);
+      const pr =
+        (expectedVid && candidates.find((c) => c?.videoDetails?.videoId === expectedVid)) ||
+        candidates.find((c) => !expectedVid || !c?.videoDetails?.videoId) ||
+        candidates[0] ||
+        null;
       const vd = pr?.videoDetails || {};
-      const tracks = pr?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+      const rawTracks = pr?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+      const captionTracks = Array.isArray(rawTracks)
+        ? rawTracks
+            .filter((t) => t && t.baseUrl)
+            .map((t) => ({
+              baseUrl: String(t.baseUrl || ""),
+              languageCode: String(t.languageCode || ""),
+              vssId: String(t.vssId || ""),
+              kind: String(t.kind || ""),
+              name: t.name ? { simpleText: String(t.name.simpleText || "") } : undefined
+            }))
+        : [];
       window.postMessage(
         {
           type: "VIE_YT_META_RESPONSE",
+          reqId: e.data.reqId || "",
           vid: vd.videoId || extractVideoIdFromUrl(location.href),
           title: vd.title || "",
+          shortDescription: vd.shortDescription || "",
           duration: Number(vd.lengthSeconds) || 0,
           author: vd.author || "",
-          captionTracks: Array.isArray(tracks) ? tracks : []
+          captionTracks
         },
         "*"
       );

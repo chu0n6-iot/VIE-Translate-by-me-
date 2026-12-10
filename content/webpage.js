@@ -6,8 +6,22 @@
 (function (root) {
   "use strict";
 
-  const BLOCK_SELECTOR =
-    "p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, td, th, dd, #content-text, [data-testid='tweetText'], div[slot='comment'] p, div[slot='comment'], [id$='-post-rtjson-content'] p, [id$='-post-rtjson-content']";
+  const BLOCK_SELECTOR = [
+    "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "figcaption", "td", "th", "dd",
+    "#content-text",
+    "[data-testid='tweetText']",
+    "div[slot='comment'] p", "div[slot='comment']",
+    "[id$='-post-rtjson-content'] p", "[id$='-post-rtjson-content']",
+    ".notion-text-block [data-content-editable-leaf='true']",
+    ".notion-header-block [data-content-editable-leaf='true']",
+    ".notion-sub_header-block [data-content-editable-leaf='true']",
+    ".notion-sub_sub_header-block [data-content-editable-leaf='true']",
+    "div.a3s > div:not(:has(div, p, blockquote, table))"
+  ].join(", ");
+
+  const NOTION_LEAF_SELECTOR =
+    ".notion-text-block [data-content-editable-leaf='true'], .notion-header-block [data-content-editable-leaf='true'], .notion-sub_header-block [data-content-editable-leaf='true'], .notion-sub_sub_header-block [data-content-editable-leaf='true']";
+
   const SKIP_ANCESTOR_SELECTOR = [
     ".vie-overlay",
     ".vie-web-trans",
@@ -28,7 +42,8 @@
     "pre",
     "kbd",
     "nav",
-    "header",
+    "body > header",
+    "[role='banner']",
     "footer",
     "button",
     "input",
@@ -39,22 +54,29 @@
   ].join(", ");
 
   const VIETNAMESE_DIACRITICS_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/g;
+  const RTL_LANG_RE = /^(ar|he|fa|ur)(?:-|$)/i;
 
   const state = {
     active: false,
     hidden: false,
+    collapsed: false,
+    sessionGen: 0,
     targetLang: "vi",
+    lastUrl: typeof location !== "undefined" ? location.href : "",
     totalBlocks: 0,
     translatedCount: 0,
     attemptedCount: 0,
     failedCount: 0,
     failedItems: [],
     observer: null,
+    mutObserver: null,
+    mutTimer: null,
     retranslateTimer: null,
     queue: [],
     flushTimer: null,
     inFlight: false,
     processedBlocks: new WeakSet(),
+    itemByEl: new WeakMap(),
     pillEl: null
   };
 
@@ -62,9 +84,68 @@
     const s = String(text || "").trim();
     if (!s) return false;
     const matches = s.match(VIETNAMESE_DIACRITICS_RE);
-    if (!matches || matches.length < 3) return false;
+    if (!matches || matches.length < 2) return false;
     const ratio = matches.length / Math.max(1, s.replace(/\s+/g, "").length);
     return ratio >= 0.08;
+  }
+
+  function isElementVisible(el) {
+    if (!el || typeof window === "undefined") return true;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs && (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0")) {
+        return false;
+      }
+      if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) {
+        return false;
+      }
+      if (typeof el.getBoundingClientRect === "function") {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return false;
+      }
+    } catch {}
+    return true;
+  }
+
+  function extractBlockWithTokens(el) {
+    if (!el) return { text: "", tokens: [] };
+    if (typeof el.cloneNode !== "function") {
+      return {
+        text: String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim(),
+        tokens: []
+      };
+    }
+
+    const tokens = [];
+    try {
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll?.(".vie-web-trans, .mw-editsection, .katex-mathml, button, svg, script, style, noscript")?.forEach((n) => n.remove());
+
+      // Remove <pre> blocks from prose extraction (code blocks shouldn't be translated)
+      clone.querySelectorAll?.("pre")?.forEach((n) => n.remove());
+
+      // Mask inline code, kbd, and .katex formulas BEFORE stripping [aria-hidden="true"]
+      const ntNodes = Array.from(clone.querySelectorAll?.("code, kbd, .katex") || []);
+      for (const n of ntNodes) {
+        if (!n.isConnected && !clone.contains(n)) continue;
+        // Skip nested inline elements already inside another masked node
+        if (n.parentElement && n.parentElement.closest("code, kbd, .katex")) continue;
+        const idx = tokens.length;
+        tokens.push(n.outerHTML);
+        const placeholder = (el.ownerDocument || document).createTextNode(` [[NT_${idx}]] `);
+        n.replaceWith(placeholder);
+      }
+
+      clone.querySelectorAll?.("[aria-hidden='true']")?.forEach((n) => n.remove());
+
+      const raw = String(clone.textContent || "").replace(/\s+/g, " ").trim();
+      return { text: raw, tokens };
+    } catch {
+      return {
+        text: String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim(),
+        tokens: []
+      };
+    }
   }
 
   function extractDirectListItemText(liEl) {
@@ -81,6 +162,8 @@
         const tag = String(child.tagName || "").toUpperCase();
         if (NESTED_BLOCK_TAGS.has(tag)) continue;
         if (child.classList?.contains?.("vie-web-trans")) continue;
+        if (child.classList?.contains?.("mw-editsection")) continue;
+        if (tag === "BUTTON" || tag === "SVG" || child.getAttribute?.("aria-hidden") === "true") continue;
         if (child.querySelector?.("ul, ol, li, p, blockquote")) continue;
         parts.push(child.innerText || child.textContent || "");
       }
@@ -89,64 +172,145 @@
   }
 
   function extractCleanBlockText(el) {
-    if (el.querySelector?.(":scope > .vie-web-trans") && typeof el.cloneNode === "function") {
-      try {
-        const clone = el.cloneNode(true);
-        clone.querySelectorAll?.(".vie-web-trans")?.forEach((n) => n.remove());
-        return String(clone.innerText || clone.textContent || "").replace(/\s+/g, " ").trim();
-      } catch {}
-    }
-    return String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+    return extractBlockWithTokens(el).text;
   }
 
-  function collectTranslatableBlocks(doc = typeof document !== "undefined" ? document : null, targetLang = "vi") {
-    if (!doc || !doc.body) return [];
-    const nodes = Array.from(doc.querySelectorAll(BLOCK_SELECTOR));
-    const eligible = [];
-    const seenEls = new Set();
+  function isCodeOnlyElement(el, extractedText) {
+    const tag = String(el?.tagName || "").toUpperCase();
+    if (tag !== "TD" && tag !== "TH" && tag !== "LI") return false;
+    const stripped = String(extractedText || "").replace(/\[\[NT_\d+\]\]/g, "").replace(/[\s.,:;!?()\-_/\\|]+/g, "");
+    if (!stripped) return true;
+    return false;
+  }
+
+  function ensureShadowDomStyle(shadowRoot) {
+    if (!shadowRoot || shadowRoot.querySelector?.("[data-vie-web-style='1']")) return;
+    try {
+      const style = document.createElement("style");
+      style.setAttribute("data-vie-web-style", "1");
+      style.textContent = `.vie-web-trans{display:block;margin:6px 0 10px;padding:6px 10px;border-inline-start:3px solid #22c55e;background:rgba(34,197,94,0.08);border-radius:4px;font-size:0.95em;line-height:1.5;white-space:normal;text-transform:none;word-break:break-word;}.vie-web-orig-hovered{outline:2px solid rgba(34,197,94,0.45);outline-offset:2px;border-radius:4px;}`;
+      shadowRoot.appendChild(style);
+    } catch {}
+  }
+
+  function collectShadowRoots(rootNode, out = []) {
+    if (!rootNode || typeof rootNode.querySelectorAll !== "function") return out;
+    const all = rootNode.querySelectorAll("*");
+    for (const el of all) {
+      if (el.shadowRoot) {
+        out.push(el.shadowRoot);
+        collectShadowRoots(el.shadowRoot, out);
+      }
+    }
+    return out;
+  }
+
+  function collectTranslatableBlocksFromRoot(rootNode, targetLang, eligible, seenEls) {
+    if (!rootNode || typeof rootNode.querySelectorAll !== "function") return;
+    const nodes = Array.from(rootNode.querySelectorAll(BLOCK_SELECTOR));
 
     for (const el of nodes) {
       if (!el || seenEls.has(el) || state.processedBlocks.has(el)) continue;
       seenEls.add(el);
-      if (el.closest && el.closest(SKIP_ANCESTOR_SELECTOR)) continue;
 
-      let text = "";
+      const isNotionLeaf = Boolean(el.matches?.(NOTION_LEAF_SELECTOR));
+      if (!isNotionLeaf && el.closest && el.closest(SKIP_ANCESTOR_SELECTOR)) continue;
+      if (isNotionLeaf && el.closest && el.closest(".vie-overlay, .vie-web-trans, .vie-web-pill, nav, body > header, [role='banner'], footer")) continue;
+
+      if (!isElementVisible(el)) continue;
+
       const hasNestedBlockNoLi = Boolean(el.querySelector && el.querySelector("p, h1, h2, h3, h4, h5, h6, blockquote"));
       if (hasNestedBlockNoLi) continue;
 
+      let text = "";
+      let tokens = [];
       const hasNestedLi = Boolean(el.querySelector && el.querySelector("li"));
       if (hasNestedLi) {
-        // Only keep a parent <li> if it actually has direct text outside its nested sub-lists
         const isLi = String(el.tagName || "").toUpperCase() === "LI";
         if (!isLi) continue;
         text = extractDirectListItemText(el);
       } else {
-        text = extractCleanBlockText(el);
+        const extracted = extractBlockWithTokens(el);
+        text = extracted.text;
+        tokens = extracted.tokens;
       }
 
-      if (text.length < 6) continue;
-      if (/^[\d\s.,!?;:()\-+/*=@#$%^&[\]{}<>~`_|\\]+$/.test(text)) continue;
-      if (targetLang === "vi" && isLikelyVietnamese(text)) continue;
+      if (isCodeOnlyElement(el, text)) continue;
+      const proseWithoutTokens = text.replace(/\[\[NT_\d+\]\]/g, "").trim();
+      if (proseWithoutTokens.length < 6 && text.length < 6) continue;
+      if (!proseWithoutTokens) continue;
+      if (/^[\d\s.,!?;:()\-+/*=@#$%^&[\]{}<>~`_|\\]+$/.test(proseWithoutTokens)) continue;
+      if (targetLang === "vi" && isLikelyVietnamese(proseWithoutTokens)) continue;
 
-      eligible.push({ el, text });
+      eligible.push({ el, text, tokens });
     }
+  }
+
+  function collectTranslatableBlocks(doc = typeof document !== "undefined" ? document : null, targetLang = "vi") {
+    if (!doc || !doc.body) return [];
+    const eligible = [];
+    const seenEls = new Set();
+
+    collectTranslatableBlocksFromRoot(doc, targetLang, eligible, seenEls);
+
+    const shadowRoots = collectShadowRoots(doc);
+    for (const sr of shadowRoots) {
+      ensureShadowDomStyle(sr);
+      collectTranslatableBlocksFromRoot(sr, targetLang, eligible, seenEls);
+    }
+
     return eligible;
   }
 
-  function injectTranslation(blockEl, translatedText, doc = typeof document !== "undefined" ? document : null, lang = "") {
+  function renderTextWithTokens(span, translatedText, tokens, doc) {
+    if (!tokens || !tokens.length || !/\[\[\s*NT_\d+\s*\]\]/i.test(translatedText)) {
+      span.textContent = translatedText;
+      return;
+    }
+    span.textContent = "";
+    const parts = translatedText.split(/(\[\[\s*NT_\d+\s*\]\])/gi);
+    for (const part of parts) {
+      const m = part.match(/^\[\[\s*NT_(\d+)\s*\]\]$/i);
+      if (m) {
+        const idx = Number(m[1]);
+        const html = tokens[idx];
+        if (html) {
+          const tpl = doc.createElement("template");
+          tpl.innerHTML = html;
+          const node = tpl.content.firstElementChild;
+          if (node) {
+            node.classList?.add("vie-web-nt");
+            span.appendChild(node);
+            continue;
+          }
+        }
+      }
+      if (part) {
+        span.appendChild(doc.createTextNode(part));
+      }
+    }
+  }
+
+  function injectTranslation(blockEl, translatedText, doc = typeof document !== "undefined" ? document : null, lang = "", tokens = []) {
     if (!blockEl || !translatedText || !doc) return null;
     const resolvedLang = lang || state.targetLang || "vi";
+    const resolvedDir = RTL_LANG_RE.test(resolvedLang) ? "rtl" : "ltr";
     const existing = blockEl.querySelector?.(":scope > .vie-web-trans");
     if (existing) {
       existing.lang = resolvedLang;
-      existing.textContent = translatedText;
+      existing.dir = resolvedDir;
+      renderTextWithTokens(existing, translatedText, tokens, doc);
       return existing;
     }
     const span = doc.createElement("span");
     span.className = "vie-web-trans";
     span.lang = resolvedLang;
+    span.dir = resolvedDir;
     span.setAttribute("data-vie-web", "1");
-    span.textContent = translatedText;
+    renderTextWithTokens(span, translatedText, tokens, doc);
+
+    span.addEventListener?.("mouseenter", () => blockEl.classList?.add("vie-web-orig-hovered"));
+    span.addEventListener?.("mouseleave", () => blockEl.classList?.remove("vie-web-orig-hovered"));
 
     const nestedList =
       String(blockEl.tagName || "").toUpperCase() === "LI"
@@ -160,13 +324,32 @@
     return span;
   }
 
+  function hasBottomSiblingWidget() {
+    if (typeof document === "undefined") return false;
+    const mangaTb = document.getElementById("vie-manga-toolbar");
+    if (mangaTb && mangaTb.style.display !== "none") return true;
+    const chatPill = document.getElementById("vie-chat-pill");
+    if (chatPill && chatPill.style.display !== "none") return true;
+    const mobileDock = document.getElementById("vie-mobile-dock");
+    if (mobileDock && mobileDock.style.display !== "none") return true;
+    return false;
+  }
+
   function updatePill() {
     if (!state.pillEl || typeof document === "undefined") return;
+    state.pillEl.classList?.toggle?.("is-collapsed", state.collapsed);
+    state.pillEl.classList?.toggle?.("has-bottom-sibling", hasBottomSiblingWidget());
+
     const statusSpan = state.pillEl.querySelector(".vie-web-pill-status");
     const toggleBtn = state.pillEl.querySelector("[data-action='toggle-hide']");
     const retryBtn = state.pillEl.querySelector("[data-action='retry']");
+    const collapseBtn = state.pillEl.querySelector("[data-action='collapse']");
     if (retryBtn) {
       retryBtn.style.display = !state.inFlight && state.queue.length === 0 && state.failedItems.length > 0 ? "inline-flex" : "none";
+    }
+    if (collapseBtn) {
+      collapseBtn.textContent = state.collapsed ? `🐸 ${state.translatedCount}` : "▾";
+      collapseBtn.title = state.collapsed ? "Mở rộng" : "Thu gọn";
     }
     if (statusSpan) {
       let nextStatus = "";
@@ -176,8 +359,12 @@
         nextStatus = state.translatedCount > 0
           ? `⚠️ Đã dịch ${state.translatedCount}/${state.totalBlocks} (${state.failedCount} lỗi)`
           : `⚠️ Lỗi dịch trang (${state.failedCount} đoạn)`;
-      } else if (state.translatedCount < state.totalBlocks && (state.inFlight || state.queue.length > 0 || state.attemptedCount < state.totalBlocks)) {
-        nextStatus = `🐸 Đang dịch ${state.translatedCount}/${state.totalBlocks}...`;
+      } else if (state.translatedCount < state.totalBlocks) {
+        if (state.inFlight || state.queue.length > 0) {
+          nextStatus = `🐸 Đang dịch ${state.translatedCount}/${state.totalBlocks}...`;
+        } else {
+          nextStatus = `🐸 Đã dịch ${state.translatedCount}/${state.totalBlocks} (cuộn để tiếp tục)`;
+        }
       } else {
         nextStatus = `🐸 Đã dịch ${state.translatedCount} đoạn`;
       }
@@ -204,6 +391,7 @@
       <span class="vie-web-pill-status">🐸 Đang chuẩn bị...</span>
       <button type="button" class="vie-web-pill-btn" data-action="retry" style="display:none;">↻ Thử lại</button>
       <button type="button" class="vie-web-pill-btn" data-action="toggle-hide">🙈 Ẩn dịch</button>
+      <button type="button" class="vie-web-pill-btn" data-action="collapse" title="Thu gọn">▾</button>
       <button type="button" class="vie-web-pill-btn vie-web-pill-close" data-action="close" title="Tắt dịch trang">✕</button>
     `;
     pill.addEventListener("click", (e) => {
@@ -221,6 +409,9 @@
         state.hidden = !state.hidden;
         document.documentElement.classList.toggle("vie-web-trans-hidden", state.hidden);
         updatePill();
+      } else if (action === "collapse") {
+        state.collapsed = !state.collapsed;
+        updatePill();
       } else if (action === "close") {
         disable();
       }
@@ -234,6 +425,7 @@
   async function flushQueue() {
     if (!state.active || state.inFlight || !state.queue.length) return;
     state.inFlight = true;
+    const gen = state.sessionGen;
     const batch = state.queue.splice(0, 10);
     const texts = batch.map((b) => b.text);
     const batchLang = state.targetLang || "vi";
@@ -253,13 +445,13 @@
           resolve({ results: {} });
         }
       });
-      if (!state.active || batchLang !== (state.targetLang || "vi")) return;
+      if (!state.active || gen !== state.sessionGen || batchLang !== (state.targetLang || "vi")) return;
       const results = res?.results || {};
       for (const item of batch) {
         state.attemptedCount++;
         const trans = (results[item.text] || "").trim();
         if (trans) {
-          injectTranslation(item.el, trans, document, batchLang);
+          injectTranslation(item.el, trans, document, batchLang, item.tokens);
           state.translatedCount++;
         } else {
           state.failedCount++;
@@ -267,14 +459,17 @@
         }
       }
     } catch {
+      if (gen !== state.sessionGen) return;
       state.attemptedCount += batch.length;
       state.failedCount += batch.length;
       state.failedItems.push(...batch);
     } finally {
-      state.inFlight = false;
-      updatePill();
-      if (state.active && state.queue.length > 0) {
-        state.flushTimer = setTimeout(flushQueue, 80);
+      if (gen === state.sessionGen) {
+        state.inFlight = false;
+        updatePill();
+        if (state.active && state.queue.length > 0) {
+          state.flushTimer = setTimeout(flushQueue, 80);
+        }
       }
     }
   }
@@ -308,10 +503,40 @@
     return targetLang;
   }
 
+  function observeNewItems(items) {
+    if (!items.length || !state.active) return;
+    items.forEach((it) => state.itemByEl.set(it.el, it));
+    if (state.observer) {
+      items.forEach((it) => state.observer.observe(it.el));
+    } else {
+      items.slice(0, 40).forEach(scheduleEnqueue);
+    }
+  }
+
+  function handleDynamicDomOrRouteChange() {
+    if (!state.active || typeof document === "undefined") return;
+    if (typeof location !== "undefined" && location.href !== state.lastUrl) {
+      state.lastUrl = location.href;
+      retranslateActiveWebpage().catch(() => {});
+      return;
+    }
+    const newItems = collectTranslatableBlocks(document, state.targetLang || "vi");
+    if (newItems.length > 0) {
+      state.totalBlocks += newItems.length;
+      observeNewItems(newItems);
+      updatePill();
+    }
+  }
+
   async function enable() {
     if (state.active || typeof document === "undefined") return;
+    const gen = ++state.sessionGen;
     const targetLang = await resolveCurrentTargetLang();
+    if (gen !== state.sessionGen) return { ok: false };
 
+    state.lastUrl = typeof location !== "undefined" ? location.href : "";
+    state.processedBlocks = new WeakSet();
+    state.itemByEl = new WeakMap();
     const items = collectTranslatableBlocks(document, targetLang);
     state.active = true;
     state.hidden = false;
@@ -321,17 +546,8 @@
     state.failedCount = 0;
     state.failedItems = [];
     state.queue = [];
-    state.processedBlocks = new WeakSet();
     document.documentElement.classList.remove("vie-web-trans-hidden");
     ensurePill();
-
-    if (!items.length) {
-      updatePill();
-      return { ok: true, count: 0 };
-    }
-
-    const itemByEl = new WeakMap();
-    items.forEach((it) => itemByEl.set(it.el, it));
 
     if (typeof IntersectionObserver !== "undefined") {
       state.observer = new IntersectionObserver(
@@ -339,7 +555,7 @@
           if (!state.active) return;
           for (const entry of entries) {
             if (entry.isIntersecting) {
-              const it = itemByEl.get(entry.target);
+              const it = state.itemByEl.get(entry.target);
               state.observer?.unobserve(entry.target);
               if (it) scheduleEnqueue(it);
             }
@@ -347,26 +563,70 @@
         },
         { rootMargin: "350px 0px" }
       );
-      items.forEach((it) => state.observer.observe(it.el));
-    } else {
-      items.slice(0, 40).forEach(scheduleEnqueue);
     }
 
+    if (typeof MutationObserver !== "undefined" && document.body) {
+      state.mutObserver = new MutationObserver((mutations) => {
+        if (!state.active) return;
+        let relevant = false;
+        for (const m of mutations) {
+          if (m.type !== "childList" || !m.addedNodes?.length) continue;
+          for (const n of m.addedNodes) {
+            if (n.nodeType !== 1) continue;
+            if (n.id === "vie-web-pill" || n.classList?.contains("vie-web-trans")) continue;
+            if (n.closest?.("#vie-web-pill, #vie-selection-bubble, #vie-manga-toolbar")) continue;
+            relevant = true;
+            break;
+          }
+          if (relevant) break;
+        }
+        if (!relevant && typeof location !== "undefined" && location.href !== state.lastUrl) {
+          relevant = true;
+        }
+        if (!relevant) return;
+        if (state.mutTimer) clearTimeout(state.mutTimer);
+        state.mutTimer = setTimeout(() => {
+          state.mutTimer = null;
+          handleDynamicDomOrRouteChange();
+        }, 180);
+      });
+      state.mutObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (!items.length) {
+      updatePill();
+      return { ok: true, count: 0 };
+    }
+
+    observeNewItems(items);
+    updatePill();
     return { ok: true, count: items.length };
   }
 
   async function retranslateActiveWebpage() {
     if (!state.active || typeof document === "undefined") return;
     const wasHidden = state.hidden;
+    state.sessionGen++;
     if (state.flushTimer) {
       clearTimeout(state.flushTimer);
       state.flushTimer = null;
+    }
+    if (state.mutTimer) {
+      clearTimeout(state.mutTimer);
+      state.mutTimer = null;
     }
     if (state.observer) {
       try { state.observer.disconnect(); } catch {}
       state.observer = null;
     }
+    if (state.mutObserver) {
+      try { state.mutObserver.disconnect(); } catch {}
+      state.mutObserver = null;
+    }
     document.querySelectorAll?.(".vie-web-trans")?.forEach((el) => el.remove());
+    collectShadowRoots(document).forEach((sr) => {
+      sr.querySelectorAll?.(".vie-web-trans")?.forEach((el) => el.remove());
+    });
     state.active = false;
     state.inFlight = false;
     state.queue = [];
@@ -380,8 +640,11 @@
   }
 
   function disable() {
+    state.sessionGen++;
     state.active = false;
     state.hidden = false;
+    state.collapsed = false;
+    state.inFlight = false;
     state.totalBlocks = 0;
     state.translatedCount = 0;
     state.attemptedCount = 0;
@@ -389,9 +652,14 @@
     state.failedItems = [];
     state.queue = [];
     state.processedBlocks = new WeakSet();
+    state.itemByEl = new WeakMap();
     if (state.flushTimer) {
       clearTimeout(state.flushTimer);
       state.flushTimer = null;
+    }
+    if (state.mutTimer) {
+      clearTimeout(state.mutTimer);
+      state.mutTimer = null;
     }
     if (state.retranslateTimer) {
       clearTimeout(state.retranslateTimer);
@@ -401,9 +669,17 @@
       try { state.observer.disconnect(); } catch {}
       state.observer = null;
     }
+    if (state.mutObserver) {
+      try { state.mutObserver.disconnect(); } catch {}
+      state.mutObserver = null;
+    }
     if (typeof document !== "undefined") {
       document.documentElement.classList.remove("vie-web-trans-hidden");
       document.querySelectorAll(".vie-web-trans").forEach((el) => el.remove());
+      collectShadowRoots(document).forEach((sr) => {
+        sr.querySelectorAll?.(".vie-web-trans")?.forEach((el) => el.remove());
+      });
+      document.querySelectorAll(".vie-web-orig-hovered").forEach((el) => el.classList.remove("vie-web-orig-hovered"));
       document.getElementById("vie-web-pill")?.remove();
     }
     state.pillEl = null;
@@ -418,6 +694,18 @@
 
   function isActive() {
     return state.active;
+  }
+
+  const onRouteEvent = () => {
+    if (!state.active) return;
+    if (typeof location !== "undefined" && location.href !== state.lastUrl) {
+      state.lastUrl = location.href;
+      retranslateActiveWebpage().catch(() => {});
+    }
+  };
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("popstate", onRouteEvent);
+    window.addEventListener("hashchange", onRouteEvent);
   }
 
   const onSettingsChanged = (changes, area) => {
@@ -469,6 +757,7 @@
     retranslateActiveWebpage,
     isActive,
     collectTranslatableBlocks,
+    extractCleanBlockText,
     injectTranslation,
     isLikelyVietnamese
   };

@@ -7,6 +7,7 @@
   "use strict";
 
   let lastSelectedText = "";
+  let dismissedText = "";
   let lastCoords = { x: 0, y: 0 };
   let isEnabled = true;
   let selectionReqId = 0;
@@ -15,6 +16,7 @@
     if (!s) return;
     isEnabled = s.enabled !== false && s.selectionTranslate !== false;
     if (!isEnabled) {
+      selectionReqId++;
       root.VieDOM?.hideSelectionBubble();
     }
   }
@@ -79,6 +81,8 @@
     };
 
     let isPointerDown = false;
+    let touchStartPos = null;
+    let touchMovedDist = 0;
     let selTimer = null;
     let scTimer = null;
 
@@ -93,6 +97,12 @@
       }
     };
 
+    const hideBubbleAndCancel = () => {
+      selectionReqId++;
+      clearPendingTimers();
+      root.VieDOM?.hideSelectionBubble();
+    };
+
     const scheduleSelectionEvaluate = (targetNode, delayMs = 30) => {
       if (!isEnabled || isPointerDown) return;
       const targetEl = toElement(targetNode);
@@ -105,19 +115,18 @@
         isActiveElementEditable() ||
         targetEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR)
       ) {
-        clearPendingTimers();
-        root.VieDOM?.hideSelectionBubble();
+        hideBubbleAndCancel();
         return;
       }
       if (selTimer) clearTimeout(selTimer);
       selTimer = setTimeout(() => {
         selTimer = null;
         if (!isEnabled || isPointerDown) {
-          if (!isEnabled) root.VieDOM?.hideSelectionBubble();
+          if (!isEnabled) hideBubbleAndCancel();
           return;
         }
         if (isActiveElementEditable()) {
-          root.VieDOM?.hideSelectionBubble();
+          hideBubbleAndCancel();
           return;
         }
         const sel = window.getSelection();
@@ -125,6 +134,9 @@
         const focusNode = sel?.focusNode;
         const anchorEl = toElement(anchorNode);
         const focusEl = toElement(focusNode);
+        if (anchorEl?.closest?.("#vie-selection-bubble") || focusEl?.closest?.("#vie-selection-bubble")) {
+          return;
+        }
         if (
           anchorEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR) ||
           focusEl?.closest?.(PLAYER_CHROME_IGNORE_SELECTOR) ||
@@ -133,19 +145,25 @@
           isEditableElement(anchorEl) ||
           isEditableElement(focusEl)
         ) {
-          root.VieDOM?.hideSelectionBubble();
+          hideBubbleAndCancel();
           return;
         }
         const text = sel ? sel.toString().trim() : "";
 
         if (!text || text.length < 2 || text.length > 2500) {
-          root.VieDOM?.hideSelectionBubble();
+          if (!text) dismissedText = "";
+          hideBubbleAndCancel();
           return;
         }
 
+        if (dismissedText && text === dismissedText) {
+          return;
+        }
+        dismissedText = "";
+
         // Avoid triggering on purely digits, timestamps, or symbols
         if (/^[\d\s.,!?;:()\-+/*=•·|–—]+$/.test(text)) {
-          root.VieDOM?.hideSelectionBubble();
+          hideBubbleAndCancel();
           return;
         }
 
@@ -170,13 +188,40 @@
       scheduleSelectionEvaluate(getDeepTarget(e), 30);
     });
 
+    document.addEventListener("mousemove", (e) => {
+      if (isPointerDown && e.buttons === 0) {
+        isPointerDown = false;
+      }
+    }, { passive: true });
+
+    window.addEventListener?.("blur", () => {
+      isPointerDown = false;
+      touchStartPos = null;
+      touchMovedDist = 0;
+    });
+
+    document.addEventListener("touchmove", (e) => {
+      if (!touchStartPos || !e.touches || e.touches.length === 0) return;
+      const t = e.touches[0];
+      const dx = t.clientX - touchStartPos.x;
+      const dy = t.clientY - touchStartPos.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > touchMovedDist) touchMovedDist = dist;
+    }, { passive: true });
+
     document.addEventListener("touchend", (e) => {
       isPointerDown = false;
+      const moved = touchMovedDist;
+      touchStartPos = null;
+      touchMovedDist = 0;
+      if (moved >= 10) return;
       scheduleSelectionEvaluate(getDeepTarget(e), 160);
     }, { passive: true });
 
     document.addEventListener("touchcancel", () => {
       isPointerDown = false;
+      touchStartPos = null;
+      touchMovedDist = 0;
     }, { passive: true });
 
     document.addEventListener("dragend", () => {
@@ -190,30 +235,51 @@
         scTimer = null;
         if (!isEnabled || isPointerDown) return;
         if (isActiveElementEditable()) {
-          root.VieDOM?.hideSelectionBubble();
+          hideBubbleAndCancel();
           return;
         }
         const sel = window.getSelection();
         const anchorEl = toElement(sel?.anchorNode);
         const focusEl = toElement(sel?.focusNode);
-        if (isEditableElement(anchorEl) || isEditableElement(focusEl) || isOwnUiElement(anchorEl) || isOwnUiElement(focusEl)) {
-          root.VieDOM?.hideSelectionBubble();
+        if (anchorEl?.closest?.("#vie-selection-bubble") || focusEl?.closest?.("#vie-selection-bubble")) {
           return;
         }
-        if (sel && sel.toString().trim().length >= 2) {
+        if (isEditableElement(anchorEl) || isEditableElement(focusEl) || isOwnUiElement(anchorEl) || isOwnUiElement(focusEl)) {
+          hideBubbleAndCancel();
+          return;
+        }
+        const rawText = sel ? sel.toString().trim() : "";
+        if (!rawText) {
+          dismissedText = "";
+          return;
+        }
+        if (dismissedText && rawText === dismissedText) {
+          return;
+        }
+        if (rawText.length >= 2) {
           scheduleSelectionEvaluate(anchorEl, 20);
         }
       }, 220);
     });
+
+    document.addEventListener("click", (e) => {
+      const deepTarget = toElement(getDeepTarget(e));
+      if (deepTarget?.closest?.("#vie-selection-bubble .vie-quick-close")) {
+        selectionReqId++;
+        if (lastSelectedText) dismissedText = lastSelectedText;
+      }
+    }, true);
 
     const onPressStart = (e) => {
       const deepTarget = toElement(getDeepTarget(e));
       if (!deepTarget?.closest?.("#vie-selection-bubble")) {
         if (e.type === "mousedown" && (e.button === undefined || e.button === 0)) {
           isPointerDown = true;
+        } else if (e.type === "touchstart" && e.touches && e.touches.length > 0) {
+          touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          touchMovedDist = 0;
         }
-        clearPendingTimers();
-        root.VieDOM?.hideSelectionBubble();
+        hideBubbleAndCancel();
       }
     };
     document.addEventListener("mousedown", onPressStart);
@@ -222,7 +288,8 @@
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         isPointerDown = false;
-        root.VieDOM?.hideSelectionBubble();
+        if (lastSelectedText) dismissedText = lastSelectedText;
+        hideBubbleAndCancel();
       }
     });
 
@@ -244,25 +311,45 @@
     let gotFinal = false;
     const isSingleWord = text.trim().split(/\s+/).length <= 3;
 
+    const isBubbleVisible = () => {
+      const bubble = document.getElementById("vie-selection-bubble");
+      return Boolean(bubble && bubble.style.display !== "none");
+    };
+
+    const hasOpenDictBox = () => {
+      const dictBox = document.querySelector("#vie-selection-bubble .vie-quick-dict-box");
+      return Boolean(dictBox && dictBox.style.display !== "none" && dictBox.innerHTML.trim() !== "");
+    };
+
     root.VieDOM?.showQuickTranslatePopup(text, coords, { vi: "⏳ Đang dịch...", isSingleWord });
 
     chrome.runtime.sendMessage({ type: "TRANSLATE", text, fastPreviewOnly: true }, (previewRes) => {
-      if (reqId !== selectionReqId) return;
+      if (reqId !== selectionReqId || !isBubbleVisible()) return;
       if (!chrome.runtime.lastError && previewRes?.vi && !gotFinal) {
         if (previewRes.isFinalAi) gotFinal = true;
+        if (hasOpenDictBox()) {
+          const transEl = document.querySelector("#vie-selection-bubble .vie-quick-trans");
+          if (transEl) transEl.textContent = previewRes.vi;
+          return;
+        }
         root.VieDOM?.showQuickTranslatePopup(text, coords, { ...previewRes, isSingleWord });
       }
     });
 
     chrome.runtime.sendMessage({ type: "TRANSLATE", text, fastPreviewOnly: false }, (res) => {
-      if (reqId !== selectionReqId) return;
+      if (reqId !== selectionReqId || !isBubbleVisible()) return;
       if (chrome.runtime.lastError || !res) {
-        if (!gotFinal) {
+        if (!gotFinal && !hasOpenDictBox()) {
           root.VieDOM?.showQuickTranslatePopup(text, coords, { vi: "Lỗi kết nối dịch thuật.", isSingleWord });
         }
         return;
       }
       gotFinal = true;
+      if (hasOpenDictBox()) {
+        const transEl = document.querySelector("#vie-selection-bubble .vie-quick-trans");
+        if (transEl && res.vi) transEl.textContent = res.vi;
+        return;
+      }
       root.VieDOM?.showQuickTranslatePopup(text, coords, { ...res, isSingleWord });
     });
   }

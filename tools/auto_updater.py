@@ -16,6 +16,8 @@ import json
 import os
 import re
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -39,6 +41,10 @@ ATOM_FEED_URL = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/commits/{GITHU
 ZIP_ARCHIVE_URL = f"https://codeload.github.com/{GITHUB_OWNER}/{GITHUB_REPO}/zip/refs/heads/{GITHUB_BRANCH}"
 
 
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
 class AutoSyncManager:
     def __init__(self, repo_dir: Path) -> None:
         self.repo_dir = repo_dir.resolve()
@@ -48,10 +54,21 @@ class AutoSyncManager:
         self.last_remote_msg: str = ""
         self.last_checked_at: float = 0.0
         self.last_synced_at: float = 0.0
+        self.failed_conflict_sha: str = ""
         self.sha_marker = self.repo_dir / ".vie_synced_sha"
 
     def is_git_repo(self) -> bool:
         return (self.repo_dir / ".git").exists() and shutil.which("git") is not None
+
+    def _abort_rebase_if_active(self) -> None:
+        git_dir = self.repo_dir / ".git"
+        if (git_dir / "rebase-merge").exists() or (git_dir / "rebase-apply").exists():
+            subprocess.run(
+                ["git", "-C", str(self.repo_dir), "rebase", "--abort"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=8,
+            )
 
     def get_local_sha(self) -> str:
         if self.is_git_repo():
@@ -130,6 +147,7 @@ class AutoSyncManager:
 
             if self.is_git_repo():
                 try:
+                    self._abort_rebase_if_active()
                     subprocess.run(
                         ["git", "-C", str(self.repo_dir), "fetch", "origin", GITHUB_BRANCH],
                         check=True,
@@ -146,6 +164,7 @@ class AutoSyncManager:
                         .strip()
                     )
                     if old_sha and target_sha and old_sha == target_sha:
+                        self.failed_conflict_sha = ""
                         return {
                             "ok": True,
                             "updated": False,
@@ -162,7 +181,7 @@ class AutoSyncManager:
                         timeout=15,
                     )
                     if ff.returncode != 0:
-                        subprocess.run(
+                        rb = subprocess.run(
                             [
                                 "git",
                                 "-C",
@@ -173,12 +192,25 @@ class AutoSyncManager:
                                 "origin",
                                 GITHUB_BRANCH,
                             ],
-                            check=True,
                             stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE,
                             timeout=20,
                         )
+                        if rb.returncode != 0:
+                            self._abort_rebase_if_active()
+                            err_txt = rb.stderr.decode("utf-8", errors="ignore").strip() or "git pull --rebase failed"
+                            self.failed_conflict_sha = target_sha or remote_sha
+                            return {
+                                "ok": False,
+                                "updated": False,
+                                "mode": "git",
+                                "conflict": True,
+                                "oldSha": old_sha,
+                                "newSha": old_sha,
+                                "error": f"Git rebase aborted due to conflict: {err_txt}",
+                            }
 
+                    self.failed_conflict_sha = ""
                     new_sha = self.get_local_sha() or target_sha
                     self.last_synced_at = time.time()
                     try:
@@ -194,12 +226,15 @@ class AutoSyncManager:
                         "commitMessage": remote_msg,
                     }
                 except Exception as git_err:
-                    # Fall back to ZIP download if git pull encounters an unexpected state
-                    last_err = str(git_err)
-                else:
-                    last_err = ""
-            else:
-                last_err = ""
+                    self._abort_rebase_if_active()
+                    return {
+                        "ok": False,
+                        "updated": False,
+                        "mode": "git",
+                        "oldSha": old_sha,
+                        "newSha": old_sha,
+                        "error": str(git_err),
+                    }
 
             # ZIP download & atomic file sync (works without Git installed)
             try:
@@ -217,7 +252,7 @@ class AutoSyncManager:
 
                     manifests = list(tmp_path.rglob("manifest.json"))
                     if not manifests:
-                        return {"ok": False, "error": f"manifest.json not found in archive ({last_err})"}
+                        return {"ok": False, "error": "manifest.json not found in archive"}
                     src_root = manifests[0].parent
 
                     for item in src_root.iterdir():
@@ -244,14 +279,14 @@ class AutoSyncManager:
                     "commitMessage": remote_msg,
                 }
             except Exception as exc:
-                return {"ok": False, "error": str(exc) or last_err}
+                return {"ok": False, "error": str(exc)}
 
     def background_loop(self) -> None:
         while True:
             try:
                 remote_sha, _ = self.fetch_remote_head(force=False)
                 local_sha = self.get_local_sha()
-                if remote_sha and remote_sha != local_sha:
+                if remote_sha and remote_sha != local_sha and remote_sha != self.failed_conflict_sha:
                     self.pull_now()
             except Exception:
                 pass
@@ -263,11 +298,26 @@ def make_handler(manager: AutoSyncManager):
         def log_message(self, _fmt: str, *_args) -> None:
             return
 
+        def _is_allowed_host(self) -> bool:
+            host = (self.headers.get("Host") or "").strip().lower()
+            if not host:
+                return False
+            port = self.server.server_port
+            return host in {"127.0.0.1", f"127.0.0.1:{port}", "localhost", f"localhost:{port}"}
+
         def _is_allowed_origin(self) -> bool:
             origin = (self.headers.get("Origin") or "").strip()
             if not origin:
                 return True
             return origin.startswith("chrome-extension://") or origin.startswith("moz-extension://")
+
+        def _is_trusted_caller(self) -> bool:
+            origin = (self.headers.get("Origin") or "").strip()
+            return (
+                self.headers.get("X-VIE-Updater") == "1"
+                or origin.startswith("chrome-extension://")
+                or origin.startswith("moz-extension://")
+            )
 
         def _send_json(self, status: int, payload: dict) -> None:
             origin = (self.headers.get("Origin") or "").strip()
@@ -285,16 +335,25 @@ def make_handler(manager: AutoSyncManager):
             self.wfile.write(body)
 
         def do_OPTIONS(self) -> None:
+            if not self._is_allowed_host():
+                self._send_json(403, {"ok": False, "error": "Forbidden host"})
+                return
             if not self._is_allowed_origin():
                 self._send_json(403, {"ok": False, "error": "Forbidden origin"})
                 return
             self._send_json(200, {"ok": True})
 
         def do_GET(self) -> None:
+            if not self._is_allowed_host():
+                self._send_json(403, {"ok": False, "error": "Forbidden host"})
+                return
             if not self._is_allowed_origin():
                 self._send_json(403, {"ok": False, "error": "Forbidden origin"})
                 return
             if self.path.startswith("/health"):
+                if not self._is_trusted_caller():
+                    self._send_json(403, {"ok": False, "error": "Missing X-VIE-Updater header or extension Origin"})
+                    return
                 self._send_json(
                     200,
                     {
@@ -312,6 +371,15 @@ def make_handler(manager: AutoSyncManager):
             self._send_json(404, {"ok": False, "error": "Not found"})
 
         def do_POST(self) -> None:
+            try:
+                content_len = min(int(self.headers.get("Content-Length") or 0), 65536)
+                if content_len > 0:
+                    self.rfile.read(content_len)
+            except Exception:
+                pass
+            if not self._is_allowed_host():
+                self._send_json(403, {"ok": False, "error": "Forbidden host"})
+                return
             if not self._is_allowed_origin():
                 self._send_json(403, {"ok": False, "error": "Forbidden origin"})
                 return
@@ -327,12 +395,99 @@ def make_handler(manager: AutoSyncManager):
     return BridgeHandler
 
 
+def _find_pids_listening_on_port(port: int) -> list[int]:
+    pids: set[int] = set()
+    my_pid = os.getpid()
+
+    # 1. Linux /proc/net/tcp pure-stdlib lookup (works without lsof/ss)
+    proc_tcp = Path("/proc/net/tcp")
+    if proc_tcp.exists():
+        try:
+            port_hex = f"{port:04X}"
+            inodes: set[str] = set()
+            for line in proc_tcp.read_text(encoding="utf-8", errors="ignore").splitlines()[1:]:
+                cols = line.split()
+                if len(cols) >= 10 and cols[3] == "0A":  # TCP_LISTEN
+                    local_addr = cols[1]
+                    if local_addr.endswith(f":{port_hex}"):
+                        inodes.add(cols[9])
+            if inodes:
+                for proc_entry in Path("/proc").iterdir():
+                    if not proc_entry.name.isdigit():
+                        continue
+                    pid = int(proc_entry.name)
+                    if pid == my_pid:
+                        continue
+                    fd_dir = proc_entry / "fd"
+                    try:
+                        for fd_link in fd_dir.iterdir():
+                            try:
+                                target = os.readlink(fd_link)
+                                if target.startswith("socket:[") and target[8:-1] in inodes:
+                                    pids.add(pid)
+                            except OSError:
+                                pass
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+
+    # 2. lsof fallback (macOS / Linux)
+    if not pids and shutil.which("lsof"):
+        try:
+            out = subprocess.check_output(
+                ["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"],
+                stderr=subprocess.DEVNULL,
+                timeout=4,
+            )
+            for tok in out.decode("utf-8", errors="ignore").split():
+                if tok.isdigit() and int(tok) != my_pid:
+                    pids.add(int(tok))
+        except Exception:
+            pass
+
+    # 3. Windows netstat fallback
+    if not pids and os.name == "nt":
+        try:
+            out = subprocess.check_output(["netstat", "-ano", "-p", "TCP"], stderr=subprocess.DEVNULL, timeout=5)
+            for line in out.decode("utf-8", errors="ignore").splitlines():
+                cols = line.split()
+                if len(cols) >= 5 and cols[1].endswith(f":{port}") and cols[3].upper() == "LISTENING":
+                    if cols[4].isdigit() and int(cols[4]) != my_pid:
+                        pids.add(int(cols[4]))
+        except Exception:
+            pass
+
+    return sorted(pids)
+
+
+def terminate_existing_listener(port: int) -> None:
+    pids = _find_pids_listening_on_port(port)
+    for pid in pids:
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except Exception:
+            pass
+
+    deadline = time.time() + 2.5
+    while time.time() < deadline:
+        try:
+            with socket.create_connection((HOST, port), timeout=0.15):
+                time.sleep(0.1)
+        except OSError:
+            break
+
+
 def main() -> int:
     default_repo = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description="VIE-Translate Local GitHub Auto-Sync Bridge")
     parser.add_argument("--dir", default=str(default_repo), help="Path to unpacked extension folder")
     parser.add_argument("--port", type=int, default=PORT, help="Localhost port (default: 18765)")
     parser.add_argument("--once", action="store_true", help="Pull latest update once and exit")
+    parser.add_argument("--replace", action="store_true", help="Replace any existing listener on the target port")
     args = parser.parse_args()
 
     repo_dir = Path(args.dir).resolve()
@@ -346,11 +501,14 @@ def main() -> int:
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res.get("ok") else 1
 
+    if args.replace:
+        terminate_existing_listener(args.port)
+
     watcher = threading.Thread(target=manager.background_loop, daemon=True)
     watcher.start()
 
     try:
-        server = ThreadingHTTPServer((HOST, args.port), make_handler(manager))
+        server = ReusableThreadingHTTPServer((HOST, args.port), make_handler(manager))
     except OSError:
         # Another instance is already listening on 127.0.0.1:18765
         return 0

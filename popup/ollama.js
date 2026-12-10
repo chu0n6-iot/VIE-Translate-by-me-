@@ -33,6 +33,62 @@
     });
   }
 
+  const VISION_MODEL_RE = /vision|llava|vl\b|minicpm-v|moondream|bakllava|granite.*vision|llama3\.2-vision|gemma3:(?:4b|12b|27b)|gemma-3-(?:4b|12b|27b)/i;
+
+  function ensureVisionWarnEl() {
+    let el = document.getElementById("ollamaVisionWarn");
+    if (!el && statusEl && statusEl.parentNode) {
+      el = document.createElement("div");
+      el.id = "ollamaVisionWarn";
+      el.className = "ollama-vision-warn";
+      el.style.display = "none";
+      statusEl.insertAdjacentElement("afterend", el);
+    }
+    return el;
+  }
+
+  function updateVisionWarning(modelsList = null) {
+    const warnEl = ensureVisionWarnEl();
+    if (!warnEl) return;
+    const selected = (modelSel.value || "").trim();
+    if (selected) {
+      if (VISION_MODEL_RE.test(selected)) {
+        warnEl.style.display = "none";
+      } else {
+        warnEl.innerHTML = `⚠ Model <code>${escapeHtml(selected)}</code> chỉ hỗ trợ văn bản — để quét OCR Manga/khung hình, hãy cài thêm model Vision (VD: <code>qwen2.5vl</code>, <code>llava</code>, <code>gemma3:4b</code>).`;
+        warnEl.style.display = "block";
+      }
+      return;
+    }
+    if (Array.isArray(modelsList) && modelsList.length > 0 && !modelsList.some((m) => VISION_MODEL_RE.test(m))) {
+      warnEl.innerHTML = `⚠ Chưa thấy model Vision trong danh sách — để quét OCR Manga/khung hình, hãy cài thêm model Vision (VD: <code>ollama pull qwen2.5vl</code>).`;
+      warnEl.style.display = "block";
+    } else {
+      warnEl.style.display = "none";
+    }
+  }
+
+  function renderCorsHelperHtml() {
+    const cmds = [
+      { label: "Win (PowerShell)", cmd: '$env:OLLAMA_ORIGINS="*"; ollama serve' },
+      { label: "macOS", cmd: 'launchctl setenv OLLAMA_ORIGINS "*"' },
+      { label: "Linux (systemd)", cmd: 'Environment="OLLAMA_ORIGINS=*"' }
+    ];
+    return `
+      <div class="ollama-cors-box">
+        <div>🔒 <b>Bị chặn CORS (403):</b> Hãy cấp quyền <code>OLLAMA_ORIGINS</code> rồi khởi động lại Ollama:</div>
+        ${cmds
+          .map(
+            (c, idx) => `
+          <div class="ollama-cors-cmd-row">
+            <span><b>${escapeHtml(c.label)}:</b> <code>${escapeHtml(c.cmd)}</code></span>
+            <button type="button" class="ollama-cors-copy-btn" data-cors-idx="${idx}">📋 Copy</button>
+          </div>`
+          )
+          .join("")}
+      </div>`;
+  }
+
   function fillModels(models, selected) {
     modelSel.innerHTML = "";
     modelSel.add(new Option("(tự chọn model tốt nhất)", ""));
@@ -49,6 +105,7 @@
       modelSel.add(new Option(label, m));
     });
     modelSel.value = models.includes(selected) ? selected : "";
+    updateVisionWarning(models);
   }
 
   function save() {
@@ -67,7 +124,25 @@
       (res) => {
         if (chrome.runtime.lastError || !res?.ok) {
           const errText = res?.error || chrome.runtime.lastError?.message || "Lỗi kết nối Local AI";
-          statusEl.innerHTML = `<span style="color:#f87171">✗ ${escapeHtml(errText)}</span>`;
+          const isCorsOr403 = /403|cors|origin|forbidden/i.test(errText);
+          statusEl.innerHTML = `<span style="color:#f87171">✗ ${escapeHtml(errText)}</span>${isCorsOr403 ? renderCorsHelperHtml() : ""}`;
+          if (isCorsOr403) {
+            const cmds = [
+              '$env:OLLAMA_ORIGINS="*"; ollama serve',
+              'launchctl setenv OLLAMA_ORIGINS "*"',
+              'Environment="OLLAMA_ORIGINS=*"'
+            ];
+            statusEl.querySelectorAll(".ollama-cors-copy-btn").forEach((btn) => {
+              btn.addEventListener("click", async () => {
+                const idx = Number(btn.getAttribute("data-cors-idx")) || 0;
+                try {
+                  await navigator.clipboard.writeText(cmds[idx] || "");
+                  btn.textContent = "✓ Đã copy";
+                  setTimeout(() => { btn.textContent = "📋 Copy"; }, 1200);
+                } catch {}
+              });
+            });
+          }
           return;
         }
         fillModels(res.availableModels || [], modelSel.value || res.modelUsed);
@@ -100,7 +175,10 @@
     updatePresetButtons(urlInput.value);
     save();
   });
-  modelSel.addEventListener("change", save);
+  modelSel.addEventListener("change", () => {
+    save();
+    updateVisionWarning();
+  });
 
   chrome.storage.local.get({ ollamaBaseUrl: "http://localhost:11434", ollamaModel: "" }, (s) => {
     urlInput.value = s.ollamaBaseUrl || "http://localhost:11434";

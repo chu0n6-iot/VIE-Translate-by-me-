@@ -8,6 +8,7 @@
     tapCleanup: null,
     targetLang: "vi",
     showingTranslations: true,
+    altPeeking: false,
     regions: [],
     scannedImages: new Set(),
     inFlightImages: new WeakSet(),
@@ -19,7 +20,9 @@
     dismissed: false,
     forceEnabled: false,
     resizeObserver: null,
-    viewportObserver: null
+    viewportObserver: null,
+    domObserver: null,
+    seriesProfile: { pronouns: "", glossary: [] }
   };
 
   function sendMessage(payload, timeoutMs = 45000) {
@@ -199,22 +202,34 @@
   }
 
   function isSocialOrArticlePlatform() {
-    const host = location.hostname;
-    return /facebook\.com|tiktok\.com|instagram\.com|twitter\.com|x\.com|archiveofourown\.org|tumblr\.com|reddit\.com/.test(host);
+    const host = (location.hostname || "").toLowerCase();
+    return /(?:^|\.)(?:facebook\.com|tiktok\.com|instagram\.com|twitter\.com|x\.com|archiveofourown\.org|tumblr\.com|reddit\.com)$/.test(host);
   }
 
   function isSupportedMangaOrTextPage() {
     if (state.forceEnabled) return true;
     if (isSocialOrArticlePlatform()) return false;
     const host = (location.hostname || "").toLowerCase();
-    const knownHosts = /mangaplus|mangadex\.org|mangaplaza\.com|webtoons\.com|tapas\.io|bato\.to|xbato\.com|comick\.io|mangareader|mangarw\.com|mangaraw|mangakoma|rawkuma|rawdevart|rawotaku|klmanga|klz9|weloma|senmanga|nicomanga|comic-walker|shonenjumpplus|tonarinoyj|yanmaga|comic-days|mangakakalot|manganato|chapmanganato|mangabat|asuracomic|mangafire|mangapark|nettruyen|truyenqq|pixiv\.net|seiga\.nicovideo|manga\.|comic\.|\.reader\.|reader\./;
-    if (knownHosts.test(host)) return true;
-    const path = `${host}${location.pathname}`.toLowerCase();
-    if (/(?:^|[/_-])(?:manga|mangareader|comic|comics|webtoon|manhwa|manhua|speedreader|raw)(?:[/_-]|$)/.test(path)) {
-      return true;
+    const pathname = (location.pathname || "").toLowerCase();
+    // Gate Pixiv & NicoSeiga strictly to comic/manga reader views (never single /artworks/ or homepage)
+    if (/(?:^|\.)pixiv\.net$/.test(host)) {
+      return /\/(?:manga|comic)(?:\/|$)/.test(pathname);
     }
-    if (/\/read(?:[/?]|$)/.test(location.pathname.toLowerCase()) && /(manga|raw|comic|chap|id=)/i.test(`${host}${location.search}${document.title}`)) {
-      return true;
+    if (/(?:^|\.)seiga\.nicovideo\.jp$/.test(host)) {
+      return /\/(?:comic|watch\/mg)/.test(pathname);
+    }
+    const knownHosts = /mangaplus|mangadex\.org|mangaplaza\.com|webtoons\.com|tapas\.io|bato\.to|xbato\.com|comick\.io|mangareader|mangarw\.com|mangaraw|mangakoma|rawkuma|rawdevart|rawotaku|klmanga|klz9|weloma|senmanga|nicomanga|comic-walker|shonenjumpplus|tonarinoyj|yanmaga|comic-days|mangakakalot|manganato|chapmanganato|mangabat|asuracomic|mangafire|mangapark|nettruyen|truyenqq|manga\.|comic\.|\.reader\.|reader\./;
+    if (knownHosts.test(host)) return true;
+    // Exclude non-reader art/code/wiki hosts from generic path-keyword auto-enable
+    const nonReaderHosts = /(?:^|\.)(?:deviantart\.com|artstation\.com|behance\.net|github\.com|gitlab\.com|bitbucket\.org|wikipedia\.org|wikimedia\.org|pinterest\.[^.]+)$/;
+    if (!nonReaderHosts.test(host)) {
+      const path = `${host}${pathname}`;
+      if (/(?:^|[/_-])(?:manga|mangareader|comic|comics|webtoon|manhwa|manhua|speedreader)(?:[/_-]|$)/.test(path)) {
+        return true;
+      }
+      if (/\/read(?:[/?]|$)/.test(pathname) && /(manga|raw|comic|chap|id=)/i.test(`${host}${location.search}${document.title}`)) {
+        return true;
+      }
     }
     try {
       const imgs = document.querySelectorAll("img");
@@ -228,11 +243,119 @@
           if (tallComicImgs >= 3) break;
         }
       }
-      if (tallComicImgs >= 3 && /(manga|manhwa|manhua|webtoon|comic|chapter|chap|raw|read)/i.test(`${document.title} ${location.href}`)) {
+      if (tallComicImgs >= 3 && /(manga|manhwa|manhua|webtoon|comic|chapter|chap|read)/i.test(`${document.title} ${location.href}`) && !nonReaderHosts.test(host)) {
         return true;
       }
     } catch {}
     return false;
+  }
+
+  function getMangaSeriesSlug() {
+    const host = (location.hostname || "local").toLowerCase();
+    const parts = (location.pathname || "/").split("/").filter(Boolean);
+    const cleaned = [];
+    for (const seg of parts) {
+      if (/^(?:chapter|chap|ch|episode|ep|c)[-_]?\d+/i.test(seg) || /^\d+(?:\.\d+)?$/.test(seg)) break;
+      cleaned.push(seg);
+      if (cleaned.length >= 2) break;
+    }
+    return `${host}/${cleaned.join("/") || "default"}`;
+  }
+
+  function loadSeriesProfile() {
+    const slug = getMangaSeriesSlug();
+    return new Promise((resolve) => {
+      if (typeof chrome === "undefined" || !chrome.storage?.local?.get) {
+        resolve(state.seriesProfile);
+        return;
+      }
+      try {
+        chrome.storage.local.get({ mangaSeriesProfiles: {} }, (res) => {
+          const all = res?.mangaSeriesProfiles || {};
+          const prof = all[slug];
+          if (prof && typeof prof === "object") {
+            state.seriesProfile = {
+              pronouns: String(prof.pronouns || ""),
+              glossary: Array.isArray(prof.glossary) ? prof.glossary : []
+            };
+          }
+          resolve(state.seriesProfile);
+        });
+      } catch {
+        resolve(state.seriesProfile);
+      }
+    });
+  }
+
+  function saveSeriesProfile(pronouns, glossary) {
+    const slug = getMangaSeriesSlug();
+    state.seriesProfile = {
+      pronouns: String(pronouns || "").trim(),
+      glossary: Array.isArray(glossary) ? glossary : []
+    };
+    return new Promise((resolve) => {
+      if (typeof chrome === "undefined" || !chrome.storage?.local?.get) {
+        resolve(state.seriesProfile);
+        return;
+      }
+      try {
+        chrome.storage.local.get({ mangaSeriesProfiles: {} }, (res) => {
+          const all = { ...(res?.mangaSeriesProfiles || {}) };
+          all[slug] = state.seriesProfile;
+          chrome.storage.local.set({ mangaSeriesProfiles: all }, () => resolve(state.seriesProfile));
+        });
+      } catch {
+        resolve(state.seriesProfile);
+      }
+    });
+  }
+
+  function toggleSeriesPopover() {
+    const existing = document.querySelector(".vie-manga-series-popover");
+    if (existing) {
+      existing.remove();
+      return;
+    }
+    const pop = document.createElement("div");
+    pop.className = "vie-manga-series-popover";
+    pop.style.cssText =
+      "position:fixed;bottom:64px;right:16px;z-index:2147483647;width:300px;max-width:calc(100vw - 24px);background:#0f172a;color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:12px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,0.45);font-family:system-ui,sans-serif;font-size:12px;";
+    const glossaryLines = (state.seriesProfile.glossary || [])
+      .filter((g) => g && g.src)
+      .map((g) => `${g.src} => ${g.target || ""}`)
+      .join("\n");
+    pop.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:700;">
+        <span>🎭 Xưng hô & Từ điển bộ truyện</span>
+        <button type="button" data-series-close style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:14px;">✕</button>
+      </div>
+      <label style="display:block;margin-bottom:4px;color:#cbd5e1;">Kiểu xưng hô (VD: tao-mày, huynh-đệ, tôi-em):</label>
+      <input type="text" data-series-pronouns value="${String(state.seriesProfile.pronouns || "").replace(/"/g, "&quot;")}" placeholder="VD: tao-mày / huynh-đệ" style="width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#f8fafc;margin-bottom:8px;font-size:12px;">
+      <label style="display:block;margin-bottom:4px;color:#cbd5e1;">Tên riêng / Từ điển (mỗi dòng: Gốc => Dịch):</label>
+      <textarea data-series-glossary rows="4" placeholder="田中 => Tanaka&#10;先輩 => Tiền bối" style="width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#f8fafc;margin-bottom:8px;font-size:12px;resize:vertical;">${glossaryLines.replace(/</g, "&lt;")}</textarea>
+      <div style="display:flex;justify-content:flex-end;gap:6px;">
+        <button type="button" data-series-save style="background:#22c55e;color:#052e16;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;">Lưu cho bộ này</button>
+      </div>
+    `;
+    pop.querySelector("[data-series-close]")?.addEventListener("click", () => pop.remove());
+    pop.querySelector("[data-series-save]")?.addEventListener("click", async () => {
+      const pronouns = pop.querySelector("[data-series-pronouns]")?.value || "";
+      const rawGloss = pop.querySelector("[data-series-glossary]")?.value || "";
+      const glossary = rawGloss
+        .split(/\n+/)
+        .map((line) => {
+          const parts = line.split(/=>|->|=/);
+          if (parts.length < 2) return null;
+          const src = parts[0].trim();
+          const target = parts.slice(1).join("=").trim();
+          return src && target ? { src, target, enabled: true } : null;
+        })
+        .filter(Boolean);
+      await saveSeriesProfile(pronouns, glossary);
+      pop.remove();
+      showMangaNotice("✅ Đã lưu xưng hô & từ điển cho bộ truyện này!", 2500);
+    });
+    document.body.appendChild(pop);
   }
 
   function toggleMinimizeToolbar() {
@@ -263,7 +386,8 @@
       <button type="button" data-action="capture" title="Chụp & dịch toàn bộ khung hình đang xem (vượt lỗi blob/canvas/DRM)">📸 Chụp quét</button>
       <button type="button" data-action="snip" title="Kéo chuột khoanh vùng bong bóng thoại để dịch nhanh (Alt+X)">✂️ Khoanh vùng</button>
       <button type="button" data-action="tap" title="Bật/tắt chế độ chạm liên tiếp vào bong bóng thoại để dịch ngay">👆 Chạm dịch</button>
-      <button type="button" data-action="toggle" title="Bật/tắt nhanh lớp dịch để so sánh ảnh gốc">👁️ Gốc/Dịch</button>
+      <button type="button" data-action="toggle" title="Bật/tắt nhanh lớp dịch để so sánh ảnh gốc (hoặc giữ Alt)">👁️ Gốc/Dịch</button>
+      <button type="button" data-action="series" title="Cài đặt xưng hô & từ điển riêng cho bộ truyện này">🎭 Xưng hô</button>
       <button type="button" data-action="rescan" title="Quét lại các trang còn sót">🔎 Dò sót</button>
       <button type="button" data-action="png" title="Tải trang truyện / vùng chụp đã dịch dưới dạng ảnh PNG">PNG</button>
       <button type="button" data-action="pdf" title="Xuất bản dịch ra PDF">PDF</button>
@@ -278,6 +402,7 @@
       if (action === "snip") startSnipSelection();
       if (action === "tap") startTapBubbleMode();
       if (action === "toggle") toggleTranslationVisibility();
+      if (action === "series") toggleSeriesPopover();
       if (action === "rescan") rescanMissing();
       if (action === "png") exportPNG();
       if (action === "pdf") exportPDF();
@@ -288,20 +413,25 @@
     return toolbar;
   }
 
-  function toggleTranslationVisibility() {
-    state.showingTranslations = !state.showingTranslations;
+  function syncTranslationVisibilityUI() {
+    const show = state.showingTranslations && !state.altPeeking;
     const layers = document.querySelectorAll(".vie-manga-layer, .vie-manga-capture-overlay");
     layers.forEach((layer) => {
-      layer.style.display = state.showingTranslations ? "" : "none";
+      layer.style.display = show ? "" : "none";
     });
     document.querySelectorAll(".vie-manga-text-card").forEach((card) => {
-      card.style.display = state.showingTranslations ? "" : "none";
+      card.style.display = show ? "" : "none";
     });
     const toolbar = document.getElementById("vie-manga-toolbar");
     const toggleBtn = toolbar?.querySelector('[data-action="toggle"]');
     if (toggleBtn) {
       toggleBtn.textContent = state.showingTranslations ? "👁️ Đang: Dịch" : "👁️ Đang: Gốc";
     }
+  }
+
+  function toggleTranslationVisibility() {
+    state.showingTranslations = !state.showingTranslations;
+    syncTranslationVisibilityUI();
   }
 
   function computeTallStripSlices(width, height, maxSliceHeight = 1500, overlapPx = 150) {
@@ -515,15 +645,21 @@
     return inter / (areaA + areaB - inter);
   }
 
-  function deduplicateAndSortRegions(regions, readingOrder = "ltr") {
+  function deduplicateAndSortRegions(regions, readingOrder = "ltr", opts = {}) {
     if (!Array.isArray(regions)) return [];
+    const wPx = Number(opts?.width) || 0;
+    const hPx = Number(opts?.height) || 0;
+    const aspect = wPx > 0 && hPx > 0 ? hPx / wPx : 1.4;
+    const minH = aspect > 2.2 ? Math.max(0.4, Math.min(1.5, (1.5 * 1.4) / aspect)) : 1.5;
+    const bandPct = aspect > 2.2 ? Math.max(1.5, Math.min(14, (14 * 1.4) / aspect)) : 14;
+
     const cleaned = regions
       .map((r) => {
         if (!r || typeof r !== "object") return null;
         const x = Math.max(0, Math.min(99, Number(r.x) || 0));
         const y = Math.max(0, Math.min(99, Number(r.y) || 0));
         const w = Math.max(1.5, Math.min(100 - x, Number(r.w) || 8));
-        const h = Math.max(1.5, Math.min(100 - y, Number(r.h) || 5));
+        const h = Math.max(minH, Math.min(100 - y, Number(r.h) || 5));
         return { ...r, x, y, w, h, confidence: Number(r.confidence) || 0.85 };
       })
       .filter(Boolean);
@@ -541,10 +677,10 @@
       }
     }
 
-    // Sort in comic reading order: band rows ~14% height
+    // Sort in comic reading order using aspect-ratio-aware band height
     return kept.sort((a, b) => {
-      const bandA = Math.floor((a.y + a.h * 0.35) / 14);
-      const bandB = Math.floor((b.y + b.h * 0.35) / 14);
+      const bandA = Math.floor((a.y + a.h * 0.35) / bandPct);
+      const bandB = Math.floor((b.y + b.h * 0.35) / bandPct);
       if (bandA !== bandB) return bandA - bandB;
       if (readingOrder === "rtl") {
         return (b.x + b.w * 0.5) - (a.x + a.w * 0.5);
@@ -555,6 +691,39 @@
 
   function detectSpeechBubblesLocal(sourceCanvas, opts = {}) {
     if (!sourceCanvas || !sourceCanvas.width || !sourceCanvas.height) return [];
+
+    // Run tiled local contour detection on ultra-tall webtoon strips so small bubbles aren't rejected
+    if (!opts._isTile && sourceCanvas.height > Math.max(2200, sourceCanvas.width * 2.4)) {
+      const slices = computeTallStripSlices(sourceCanvas.width, sourceCanvas.height);
+      if (slices.length > 1) {
+        const merged = [];
+        for (const sl of slices) {
+          try {
+            const tileCanvas = document.createElement("canvas");
+            tileCanvas.width = sourceCanvas.width;
+            tileCanvas.height = sl.h;
+            tileCanvas.getContext("2d").drawImage(
+              sourceCanvas,
+              0, sl.y, sourceCanvas.width, sl.h,
+              0, 0, tileCanvas.width, tileCanvas.height
+            );
+            const tileBubbles = detectSpeechBubblesLocal(tileCanvas, { ...opts, _isTile: true });
+            for (const b of tileBubbles) {
+              merged.push({
+                ...b,
+                y: Number((sl.yPct + b.y * (sl.hPct / 100)).toFixed(2)),
+                h: Number((b.h * (sl.hPct / 100)).toFixed(2))
+              });
+            }
+          } catch {}
+        }
+        return deduplicateAndSortRegions(merged, opts.readingOrder || "ltr", {
+          width: sourceCanvas.width,
+          height: sourceCanvas.height
+        }).slice(0, 60);
+      }
+    }
+
     const targetW = Math.min(420, sourceCanvas.width);
     const scale = targetW / sourceCanvas.width;
     const targetH = Math.max(40, Math.round(sourceCanvas.height * scale));
@@ -698,7 +867,10 @@
 
     scanPolarity(false);
     if (opts.includeDark !== false) scanPolarity(true);
-    return deduplicateAndSortRegions(bubbles, opts.readingOrder || "ltr").slice(0, 40);
+    return deduplicateAndSortRegions(bubbles, opts.readingOrder || "ltr", {
+      width: sourceCanvas.width,
+      height: sourceCanvas.height
+    }).slice(0, 40);
   }
 
   function analyzeRegionPixels(ctx, cw, ch, record) {
@@ -721,9 +893,10 @@
       };
     }
 
-    // Collect luminance distribution inside box (excluding border 1px)
+    // Quantize dominant non-ink background color across 0..255 (supports colored Webtoon bubbles)
     const brightPixels = [];
     const darkPixels = [];
+    const buckets = new Map();
     const step = Math.max(1, Math.floor((w * h) / 900));
     for (let i = 0; i < w * h; i += step) {
       const p = i * 4;
@@ -731,26 +904,56 @@
       const l = 0.299 * r + 0.587 * g + 0.114 * b;
       if (l >= 200) brightPixels.push([r, g, b, l]);
       else if (l <= 55) darkPixels.push([r, g, b, l]);
+
+      const key = `${r >> 4},${g >> 4},${b >> 4}`;
+      let bkt = buckets.get(key);
+      if (!bkt) {
+        bkt = { count: 0, sumR: 0, sumG: 0, sumB: 0, sumL: 0 };
+        buckets.set(key, bkt);
+      }
+      bkt.count++;
+      bkt.sumR += r;
+      bkt.sumG += g;
+      bkt.sumB += b;
+      bkt.sumL += l;
     }
 
     const totalSampled = Math.max(1, Math.floor((w * h) / step));
     const brightFrac = brightPixels.length / totalSampled;
     const darkFrac = darkPixels.length / totalSampled;
-
     const isExplicitSfx = record.type === "sfx" || record.bgTone === "transparent";
-    const isDark = record.bgTone === "dark" || (!record.bgTone && darkFrac > 0.55 && brightFrac < 0.35);
 
-    const pickMedianRgb = (arr, fallback) => {
-      if (!arr.length) return fallback;
-      return [0, 1, 2].map((chIdx) => {
-        const sorted = arr.map((p) => p[chIdx]).sort((a, b) => a - b);
-        return sorted[Math.floor(sorted.length / 2)];
-      });
-    };
+    // Pick largest quantized color bucket across 0..255
+    let bestBucket = null;
+    for (const bkt of buckets.values()) {
+      if (!bestBucket || bkt.count > bestBucket.count) {
+        bestBucket = bkt;
+      }
+    }
 
-    const bgColor = isDark
-      ? pickMedianRgb(darkPixels, [22, 22, 26])
-      : pickMedianRgb(brightPixels, [255, 255, 255]);
+    let bgColor;
+    if (bestBucket && bestBucket.count >= Math.max(3, totalSampled * 0.12)) {
+      bgColor = [
+        Math.round(bestBucket.sumR / bestBucket.count),
+        Math.round(bestBucket.sumG / bestBucket.count),
+        Math.round(bestBucket.sumB / bestBucket.count)
+      ];
+    } else {
+      const pickMedianRgb = (arr, fallback) => {
+        if (!arr.length) return fallback;
+        return [0, 1, 2].map((chIdx) => {
+          const sorted = arr.map((p) => p[chIdx]).sort((a, b) => a - b);
+          return sorted[Math.floor(sorted.length / 2)];
+        });
+      };
+      const fallbackDark = record.bgTone === "dark" || (!record.bgTone && darkFrac > 0.55 && brightFrac < 0.35);
+      bgColor = fallbackDark
+        ? pickMedianRgb(darkPixels, [22, 22, 26])
+        : pickMedianRgb(brightPixels, [255, 255, 255]);
+    }
+
+    const bgLum = 0.299 * bgColor[0] + 0.587 * bgColor[1] + 0.114 * bgColor[2];
+    const isDark = record.bgTone === "dark" || bgLum < 120;
 
     // Trim excess dark outer border pixels if box slightly overlaps a black panel line
     let trimLeft = 0, trimRight = 0, trimTop = 0, trimBottom = 0;
@@ -790,7 +993,7 @@
       bgColor,
       isDark,
       textColor: isDark ? "#f8fafc" : "#111111",
-      isTransparentSfx: isExplicitSfx && brightFrac < 0.45
+      isTransparentSfx: isExplicitSfx && brightFrac < 0.45 && bgLum < 80
     };
   }
 
@@ -1001,7 +1204,9 @@
             type: "SCAN_MANGA_PAGE",
             imageBase64: tileUrl.replace(/^data:[^;]+;base64,/, ""),
             mimeType: "image/jpeg",
-            previousLines: state.previousLines.slice(-5)
+            previousLines: state.previousLines.slice(-5),
+            seriesPronouns: state.seriesProfile?.pronouns || "",
+            seriesGlossary: state.seriesProfile?.glossary || []
           }, 45000);
           if (tileOcr?.ok && Array.isArray(tileOcr.regions)) {
             if (tileOcr.language && detectedLang === "other") detectedLang = tileOcr.language;
@@ -1039,7 +1244,7 @@
           imageBase64: fetched.imageBase64,
           mimeType: fetched.mimeType,
           localBubbles,
-          regions: deduplicateAndSortRegions(refined, detectedOrder)
+          regions: deduplicateAndSortRegions(refined, detectedOrder, { width: rawW, height: rawH })
         };
       }
       if (isMissingVisionErr(lastSliceErr) && typeof window !== "undefined" && "TextDetector" in window) {
@@ -1082,7 +1287,7 @@
             imageBase64: fetched.imageBase64,
             mimeType: fetched.mimeType,
             localBubbles,
-            regions: deduplicateAndSortRegions(refinedTd, "ltr")
+            regions: deduplicateAndSortRegions(refinedTd, "ltr", { width: rawW, height: rawH })
           };
         } catch {}
       }
@@ -1095,7 +1300,9 @@
       type: "SCAN_MANGA_PAGE",
       imageBase64: fetched.imageBase64,
       mimeType: fetched.mimeType,
-      previousLines: state.previousLines.slice(-5)
+      previousLines: state.previousLines.slice(-5),
+      seriesPronouns: state.seriesProfile?.pronouns || "",
+      seriesGlossary: state.seriesProfile?.glossary || []
     }, 45000);
 
     if (ocr?.ok && Array.isArray(ocr.regions)) {
@@ -1103,7 +1310,7 @@
       ocr.mimeType = fetched.mimeType;
       ocr.localBubbles = localBubbles;
       const refined = refineRegionsWithLocalBubbles(ocr.regions, localBubbles);
-      ocr.regions = deduplicateAndSortRegions(refined, ocr.readingOrder || "ltr");
+      ocr.regions = deduplicateAndSortRegions(refined, ocr.readingOrder || "ltr", { width: rawW, height: rawH });
       return ocr;
     }
 
@@ -1156,11 +1363,12 @@
     const syncWrapperSize = () => {
       if (!wrapper || !img.isConnected) return;
       const rect = img.getBoundingClientRect();
-      const w = rect.width || img.width || img.naturalWidth;
-      const h = rect.height || img.height || img.naturalHeight;
-      if (w > 20 && h > 20) {
-        wrapper.style.width = `${w}px`;
-        wrapper.style.height = `${h}px`;
+      const natW = img.naturalWidth || img.width || rect.width;
+      const natH = img.naturalHeight || img.height || rect.height;
+      if (natW > 20) {
+        wrapper.style.width = "100%";
+        wrapper.style.maxWidth = `${Math.round(natW)}px`;
+        wrapper.style.height = img.tagName === "IMG" ? "auto" : `${Math.round(rect.height || natH)}px`;
       }
     };
     if (!wrapper) {
@@ -1168,8 +1376,11 @@
       wrapper.className = "vie-manga-wrapper";
       const imgStyle = typeof getComputedStyle === "function" ? getComputedStyle(img) : null;
       const rect = img.getBoundingClientRect();
-      wrapper.style.width = `${rect.width || img.width || img.naturalWidth}px`;
-      wrapper.style.height = `${rect.height || img.height || img.naturalHeight}px`;
+      const initW = rect.width || img.width || img.naturalWidth;
+      const initH = rect.height || img.height || img.naturalHeight;
+      wrapper.style.width = "100%";
+      if (initW > 20) wrapper.style.maxWidth = `${Math.round(initW)}px`;
+      wrapper.style.height = img.tagName === "IMG" ? "auto" : `${Math.round(initH)}px`;
       wrapper.style.display = "block";
       if (imgStyle && imgStyle.position === "absolute") {
         wrapper.style.position = "absolute";
@@ -1184,11 +1395,10 @@
             for (const entry of entries) {
               const targetImg = entry.target;
               const wrap = targetImg.parentElement;
-              if (wrap?.classList?.contains("vie-manga-wrapper")) {
+              if (wrap?.classList?.contains("vie-manga-wrapper") && targetImg.tagName !== "IMG") {
                 const r = targetImg.getBoundingClientRect();
                 if (r.width > 20 && r.height > 20) {
-                  wrap.style.width = `${r.width}px`;
-                  wrap.style.height = `${r.height}px`;
+                  wrap.style.height = `${Math.round(r.height)}px`;
                 }
               }
             }
@@ -1300,7 +1510,9 @@
       mimeType: ocr.mimeType,
       pageTitle: document.title,
       regions: regionsToTranslate,
-      previousLines: state.previousLines.slice(-5)
+      previousLines: state.previousLines.slice(-5),
+      seriesPronouns: state.seriesProfile?.pronouns || "",
+      seriesGlossary: state.seriesProfile?.glossary || []
     }, 45000);
 
     const translated = batch?.regions || [];
@@ -1371,25 +1583,33 @@
     const { x, y, w, h, bgColor, isDark, textColor, isTransparentSfx } = info;
     if (w < 8 || h < 8) return;
 
+    const isRect = record.type === "narration" || record.shape === "rect";
+    const cornerRadius = isTransparentSfx
+      ? Math.min(14, Math.min(w, h) * 0.24)
+      : isRect
+      ? Math.min(8, Math.min(w, h) * 0.12)
+      : Math.min(w, h) * 0.24;
+
     if (isTransparentSfx) {
       // Non-destructive translucent pill for floating SFX so original artwork stays visible
       ctx.save();
       ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
-      drawRoundedMask(ctx, x, y, w, h, Math.min(14, Math.min(w, h) * 0.24));
+      drawRoundedMask(ctx, x, y, w, h, cornerRadius);
       ctx.fill();
       ctx.restore();
     } else {
       // Clean interior bubble inpainting: tighter corner radius (0.24 vs 0.36) avoids leaving original ink corners visible
       ctx.save();
-      const isRect = record.type === "narration" || record.shape === "rect";
-      const cornerRadius = isRect ? Math.min(8, Math.min(w, h) * 0.12) : Math.min(w, h) * 0.24;
       ctx.fillStyle = `rgb(${bgColor.join(",")})`;
       drawRoundedMask(ctx, x - 2, y - 2, w + 4, h + 4, cornerRadius);
       ctx.fill();
       ctx.restore();
     }
 
-    const minFont = Math.max(9, Math.round(9.5 * displayScale));
+    const isNarrow = w < 140 * displayScale || h < 180 * displayScale;
+    const minFont = isNarrow
+      ? Math.max(7, Math.round(7.5 * displayScale))
+      : Math.max(9, Math.round(9.5 * displayScale));
     const maxFont = Math.max(34, Math.round(42 * displayScale));
     const fontName = pickComicFont(record);
     const padX = Math.max(4, Math.min(16, Math.round(w * 0.065)));
@@ -1454,6 +1674,9 @@
 
     const lineHeight = fontSize * 1.16;
     const startY = y + h / 2 - ((lines.length - 1) * lineHeight) / 2;
+    ctx.save();
+    drawRoundedMask(ctx, x + 1, y + 1, Math.max(2, w - 2), Math.max(2, h - 2), cornerRadius);
+    ctx.clip();
     ctx.lineJoin = "round";
     lines.forEach((line, i) => {
       const ty = startY + i * lineHeight;
@@ -1471,6 +1694,7 @@
         ctx.fillText(line, x + w / 2, ty, availW);
       }
     });
+    ctx.restore();
   }
 
   async function paintTranslatedPage(img, records) {
@@ -1478,16 +1702,9 @@
     const layer = ensureLayer(img);
     if (!layer) return;
 
-    const canvas = document.createElement("canvas");
-    canvas.className = "vie-manga-inpaint-canvas";
-    canvas.width = img.naturalWidth || img.width || 1000;
-    canvas.height = img.naturalHeight || img.height || 1400;
-
-    // Load source image onto an offscreen canvas for pixel-accurate bubble analysis,
-    // while keeping the overlay canvas transparent outside the speech bubbles!
-    let analysisCtx = null;
+    // Decode source image first so CSS background-image <div> pages get accurate natural dimensions
+    let source = null;
     try {
-      let source = null;
       if (img.tagName === "CANVAS") {
         source = img;
       } else if (img._vieMangaDataUrl) {
@@ -1498,6 +1715,16 @@
           copy.src = img._vieMangaDataUrl;
         });
       }
+    } catch {}
+
+    const rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
+    const canvas = document.createElement("canvas");
+    canvas.className = "vie-manga-inpaint-canvas";
+    canvas.width = source?.naturalWidth || source?.width || img.naturalWidth || img.width || Math.round(rect?.width || 1000);
+    canvas.height = source?.naturalHeight || source?.height || img.naturalHeight || img.height || Math.round(rect?.height || 1400);
+
+    let analysisCtx = null;
+    try {
       if (source) {
         const off = document.createElement("canvas");
         off.width = canvas.width;
@@ -1508,7 +1735,6 @@
     } catch {}
 
     const ctx = canvas.getContext("2d");
-    const rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
     const displayScale = Math.max(1, canvas.width / Math.max(1, rect?.width || canvas.width));
 
     records.forEach((record) => {
@@ -1536,6 +1762,96 @@
     img.dataset.vieTranslated = "1";
   }
 
+  function segmentMangaWords(text) {
+    const raw = String(text || "").trim();
+    if (!raw) return [];
+    try {
+      if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+        const seg = new Intl.Segmenter(undefined, { granularity: "word" });
+        const out = [];
+        for (const s of seg.segment(raw)) {
+          const tok = s.segment.trim();
+          if (tok && (s.isWordLike || /[\p{L}\p{N}]/u.test(tok))) out.push(tok);
+        }
+        if (out.length) return out.slice(0, 24);
+      }
+    } catch {}
+    return raw.split(/\s+/).filter(Boolean).slice(0, 24);
+  }
+
+  function openMangaXrayCard(anchorEl, origText, translatedText) {
+    document.querySelectorAll(".vie-manga-xray-card").forEach((c) => c.remove());
+    const card = document.createElement("div");
+    card.className = "vie-manga-xray-card";
+    const r = anchorEl.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const left = Math.max(8, Math.min(vw - 296, r.left));
+    const top = r.bottom + 8 + 180 <= vh ? r.bottom + 8 : Math.max(8, r.top - 170);
+    card.style.cssText = `position:fixed;left:${Math.round(left)}px;top:${Math.round(top)}px;z-index:2147483647;width:288px;max-width:calc(100vw - 16px);background:#0f172a;color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:10px;padding:10px;box-shadow:0 12px 28px rgba(0,0,0,0.45);font-family:system-ui,sans-serif;font-size:12px;`;
+
+    const header = document.createElement("div");
+    header.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:700;";
+    header.innerHTML = `<span>🔍 Soi gốc</span><button type="button" data-xray-close style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:13px;">✕</button>`;
+    card.appendChild(header);
+
+    const tokensWrap = document.createElement("div");
+    tokensWrap.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;";
+    const tokens = segmentMangaWords(origText);
+    const dictResEl = document.createElement("div");
+    dictResEl.style.cssText = "color:#cbd5e1;font-size:11px;min-height:16px;margin-bottom:6px;";
+    dictResEl.textContent = "Chạm vào từng từ gốc để tra nghĩa:";
+
+    tokens.forEach((tok) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.textContent = tok;
+      chip.style.cssText = "background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:2px 6px;cursor:pointer;font-size:12px;";
+      chip.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        dictResEl.textContent = `⏳ Đang tra "${tok}"...`;
+        const res = await sendMessage({ type: "LOOKUP_WORD", word: tok, context: origText }, 15000);
+        const meaning = res?.vi || res?.meaning || res?.definition || res?.summary || "Không tìm thấy nghĩa.";
+        dictResEl.textContent = `${tok}: ${meaning}`;
+      });
+      tokensWrap.appendChild(chip);
+    });
+    card.appendChild(tokensWrap);
+    card.appendChild(dictResEl);
+
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;gap:6px;";
+    const speakBtn = document.createElement("button");
+    speakBtn.type = "button";
+    speakBtn.textContent = "🔊 Đọc";
+    speakBtn.style.cssText = "background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;";
+    speakBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      try {
+        if (typeof speechSynthesis !== "undefined") {
+          speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(origText);
+          speechSynthesis.speak(u);
+        }
+      } catch {}
+    });
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.textContent = "⭐ Lưu";
+    saveBtn.style.cssText = "background:#22c55e;color:#052e16;border:none;border-radius:6px;padding:4px 8px;font-weight:700;cursor:pointer;font-size:11px;";
+    saveBtn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      await sendMessage({ type: "SAVE_VOCAB", word: origText, vi: translatedText, context: origText }, 10000);
+      saveBtn.textContent = "✅ Đã lưu";
+    });
+    actions.appendChild(speakBtn);
+    actions.appendChild(saveBtn);
+    card.appendChild(actions);
+
+    card.querySelector("[data-xray-close]")?.addEventListener("click", () => card.remove());
+    document.body.appendChild(card);
+  }
+
   async function renderRegions(img, ocr) {
     const layer = ensureLayer(img);
     if (!layer) return;
@@ -1549,6 +1865,12 @@
       translations = await translateMangaOcr(ocr);
       ocr.translations = translations;
     }
+    const imgRect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
+    const natW = img.naturalWidth || img.width || imgRect?.width || 800;
+    const natH = img.naturalHeight || img.height || imgRect?.height || 1200;
+    const aspect = natW > 0 && natH > 0 ? natH / natW : 1.5;
+    const minRegionH = aspect > 2.2 ? Math.max(0.5, Math.min(3, (3 * 1.4) / aspect)) : 3;
+
     const records = [];
     let repaintTimer = null;
     const scheduleRepaint = () => {
@@ -1563,12 +1885,19 @@
       el.className = "vie-manga-region";
       el.style.left = `${Math.max(0, r.x || 0)}%`;
       el.style.top = `${Math.max(0, r.y || 0)}%`;
-      el.style.width = `${Math.max(3, r.w || 8)}%`;
-      el.style.height = `${Math.max(3, r.h || 5)}%`;
+      el.style.width = `${Math.max(1.5, r.w || 8)}%`;
+      el.style.height = `${Math.max(minRegionH, r.h || 5)}%`;
       el.title = `Gốc: ${r.text}\nDịch: ${translatedText}\n(Nháy đúp để sửa • Kéo để di chuyển)`;
       const ta = document.createElement("textarea");
       ta.value = translatedText;
       el.appendChild(ta);
+
+      const miniBar = document.createElement("div");
+      miniBar.className = "vie-manga-region-minibar";
+      miniBar.style.cssText = "display:none;position:absolute;top:-26px;left:0;z-index:20;background:rgba(15,23,42,0.92);border-radius:6px;padding:2px 4px;gap:4px;white-space:nowrap;";
+      miniBar.innerHTML = `<button type="button" data-reg-act="edit" style="background:none;border:none;color:#f8fafc;cursor:pointer;font-size:11px;">✏️ Sửa</button><button type="button" data-reg-act="xray" style="background:none;border:none;color:#38bdf8;cursor:pointer;font-size:11px;">🔍 Soi gốc</button>`;
+      el.appendChild(miniBar);
+
       layer.appendChild(el);
       const record = {
         img,
@@ -1601,8 +1930,26 @@
           ta.blur();
         }
       });
+      miniBar.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const act = e.target.closest("button")?.dataset.regAct;
+        if (act === "edit") {
+          miniBar.style.display = "none";
+          el.classList.add("editing");
+          ta.focus();
+        } else if (act === "xray") {
+          miniBar.style.display = "none";
+          openMangaXrayCard(el, record.orig, record.vi);
+        }
+      });
+      el.addEventListener("click", (e) => {
+        if (el.classList.contains("editing")) return;
+        if (e.target.closest(".vie-manga-region-minibar")) return;
+        miniBar.style.display = miniBar.style.display === "none" ? "inline-flex" : "none";
+      });
       ta.addEventListener("dblclick", (e) => e.stopPropagation());
       el.addEventListener("dblclick", () => {
+        miniBar.style.display = "none";
         el.classList.add("editing");
         ta.focus();
       });
@@ -1878,6 +2225,70 @@
     scanBtn.textContent = scannedCount ? `✅ ${scannedCount} vùng đã dịch` : "⚠️ Chưa dịch được vùng nào";
   }
 
+  function resetScannedImageState(img) {
+    if (!img) return;
+    state.scannedImages.delete(img);
+    state.cachedOcr.delete(img);
+    state.regions = state.regions.filter((r) => r.img !== img);
+    delete img.dataset.vieTranslated;
+    delete img._vieMangaDataUrl;
+    const wrapper = img.parentElement?.classList?.contains("vie-manga-wrapper") ? img.parentElement : null;
+    if (wrapper) {
+      wrapper.querySelectorAll(".vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-page-badge").forEach((el) => el.remove());
+    }
+  }
+
+  function ensureSpaDomObserver() {
+    if (typeof MutationObserver === "undefined" || state.dismissed || !state.active || !document.body) return;
+    if (state.domObserver) return;
+    let rescanTimer = null;
+    state.domObserver = new MutationObserver((mutations) => {
+      if (!state.active || state.dismissed) return;
+      let shouldCheck = false;
+      for (const m of mutations) {
+        if (m.type === "attributes" && m.target?.tagName === "IMG") {
+          const img = m.target;
+          if (img.closest?.("#vie-manga-toolbar, .vie-manga-layer, .vie-overlay")) continue;
+          const newSrc = getImageSrc(img);
+          if (img._vieLastScannedSrc && newSrc && newSrc !== img._vieLastScannedSrc) {
+            resetScannedImageState(img);
+            shouldCheck = true;
+          }
+        } else if (m.type === "childList" && m.addedNodes?.length) {
+          for (const n of m.addedNodes) {
+            if (n.nodeType !== 1) continue;
+            if (n.closest?.("#vie-manga-toolbar, .vie-manga-layer, .vie-manga-capture-overlay, .vie-overlay")) continue;
+            if (n.tagName === "IMG" || n.tagName === "CANVAS" || n.querySelector?.("img, canvas")) {
+              shouldCheck = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!shouldCheck) return;
+      if (rescanTimer) clearTimeout(rescanTimer);
+      rescanTimer = setTimeout(() => {
+        rescanTimer = null;
+        if (!state.active || state.dismissed) return;
+        ensureViewportAutoObserver();
+        const pending = sortImagesByViewportProximity(findPageImages().filter((i) => isImageReadyForScan(i) && needsScan(i, true)));
+        if (pending.length) {
+          const target = pending[0];
+          target._vieLastScannedSrc = getImageSrc(target);
+          scanAndRenderSinglePage(target, true)
+            .then(() => updateToolbarScanSummary())
+            .catch(() => {});
+        }
+      }, 220);
+    });
+    state.domObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["src", "data-src"]
+    });
+  }
+
   function ensureViewportAutoObserver() {
     if (typeof IntersectionObserver === "undefined" || state.dismissed || !state.active) return;
     if (!state.viewportObserver) {
@@ -1888,6 +2299,7 @@
             if (!entry.isIntersecting) return;
             const img = entry.target;
             if (!isImageReadyForScan(img) || !needsScan(img, false)) return;
+            img._vieLastScannedSrc = getImageSrc(img);
             scanAndRenderSinglePage(img, true)
               .then(() => updateToolbarScanSummary())
               .catch((err) => console.warn("[VIE Manga auto-scroll]", err));
@@ -1899,12 +2311,14 @@
     findPageImages().forEach((img) => {
       try { state.viewportObserver.observe(img); } catch {}
     });
+    ensureSpaDomObserver();
   }
 
   async function scanVisiblePages() {
     ensureToolbar();
     state.active = true;
     state.showingTranslations = true;
+    syncTranslationVisibilityUI();
     await revealLazyChapter();
 
     let images = [];
@@ -1959,6 +2373,7 @@
       }
       await Promise.all(immediateBatch.slice(offset, offset + 2).map(async (img) => {
         try {
+          img._vieLastScannedSrc = getImageSrc(img);
           await scanAndRenderSinglePage(img, true);
         } catch (err) {
           lastError = err?.message || lastError;
@@ -2000,16 +2415,23 @@
     if (!document.body) return;
     const overlay = document.createElement("div");
     overlay.className = "vie-manga-capture-overlay";
-    overlay.style.left = `${Math.round(rect.left + (window.scrollX || 0))}px`;
-    overlay.style.top = `${Math.round(rect.top + (window.scrollY || 0))}px`;
+    const bodyPos = typeof getComputedStyle === "function" ? getComputedStyle(document.body).position : "static";
+    const bodyRect = bodyPos !== "static" ? document.body.getBoundingClientRect() : null;
+    const offsetX = bodyRect ? bodyRect.left + (window.scrollX || 0) : 0;
+    const offsetY = bodyRect ? bodyRect.top + (window.scrollY || 0) : 0;
+    overlay.style.left = `${Math.round(rect.left + (window.scrollX || 0) - offsetX)}px`;
+    overlay.style.top = `${Math.round(rect.top + (window.scrollY || 0) - offsetY)}px`;
     overlay.style.width = `${Math.round(rect.width)}px`;
     overlay.style.height = `${Math.round(rect.height)}px`;
 
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "vie-manga-capture-close";
     closeBtn.textContent = "✕";
     closeBtn.title = "Đóng lớp dịch vùng này";
+    if (rect.top < 16) closeBtn.style.top = "6px";
+    if (rect.left + rect.width > vw - 16) closeBtn.style.right = "6px";
     closeBtn.addEventListener("click", () => {
       state.regions = state.regions.filter((r) => r.captureOverlay !== overlay);
       overlay.remove();
@@ -2022,6 +2444,8 @@
     speakBtn.className = "vie-manga-capture-speak";
     speakBtn.textContent = "🔊";
     speakBtn.title = "Đọc thành tiếng bản dịch vùng này";
+    if (rect.top < 16) speakBtn.style.top = "6px";
+    if (rect.left < 16) speakBtn.style.left = "6px";
     overlay.appendChild(speakBtn);
 
     const regions = ocr?.regions || [];
@@ -2039,8 +2463,8 @@
         shape: r.shape || "oval",
         x: Math.max(0, Number(r.x) || 0),
         y: Math.max(0, Number(r.y) || 0),
-        w: Math.max(8, Number(r.w) || 85),
-        h: Math.max(8, Number(r.h) || 70)
+        w: Math.max(1.5, Number(r.w) || 85),
+        h: Math.max(1.5, Number(r.h) || 70)
       });
     });
 
@@ -2135,6 +2559,7 @@
     state.forceEnabled = true;
     state.active = true;
     state.showingTranslations = true;
+    syncTranslationVisibilityUI();
     const toolbar = ensureToolbar();
     const scanBtn = toolbar?.querySelector('[data-action="scan"]');
     const capBtn = toolbar?.querySelector('[data-action="capture"]');
@@ -2211,7 +2636,9 @@
         type: "SCAN_MANGA_PAGE",
         imageBase64,
         mimeType: "image/jpeg",
-        previousLines: state.previousLines.slice(-5)
+        previousLines: state.previousLines.slice(-5),
+        seriesPronouns: state.seriesProfile?.pronouns || "",
+        seriesGlossary: state.seriesProfile?.glossary || []
       }, 45000);
 
       if (ocr?.ok && (!Array.isArray(ocr.regions) || !ocr.regions.length) && cropRect) {
@@ -2383,6 +2810,7 @@
 
     const backdrop = document.createElement("div");
     backdrop.className = "vie-manga-snip-backdrop is-tap-mode";
+    backdrop.style.touchAction = "pan-y";
     backdrop.innerHTML = `<div class="vie-manga-snip-hint"><span>👆 Chạm liên tiếp vào các bong bóng thoại cần dịch (Esc để thoát)</span><button type="button" class="vie-manga-snip-cancel">✕ Xong</button></div>`;
     document.body.appendChild(backdrop);
 
@@ -2409,8 +2837,29 @@
     });
 
     let tapBusy = false;
+    let pointerStart = null;
+    let pointerMovedDist = 0;
+
+    backdrop.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".vie-manga-snip-cancel, .vie-manga-snip-hint")) {
+        pointerStart = null;
+        return;
+      }
+      pointerStart = { x: e.clientX, y: e.clientY };
+      pointerMovedDist = 0;
+    });
+    backdrop.addEventListener("pointermove", (e) => {
+      if (!pointerStart) return;
+      const d = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
+      if (d > pointerMovedDist) pointerMovedDist = d;
+    });
+
     backdrop.addEventListener("click", async (e) => {
-      if (e.target.closest(".vie-manga-snip-cancel")) return;
+      if (e.target.closest(".vie-manga-snip-cancel, .vie-manga-snip-hint")) return;
+      if (pointerMovedDist >= 10) {
+        pointerMovedDist = 0;
+        return;
+      }
       if (tapBusy) return;
       tapBusy = true;
       try {
@@ -2428,10 +2877,12 @@
   }
 
   async function preflightAllContent() {
+    if (state.dismissed || state.active) return;
     const toolbar = ensureToolbar();
     if (!toolbar) return;
     toolbar.querySelector('[data-action="scan"]').textContent = "⏳ Đang quét ngầm";
     await revealLazyChapter();
+    if (state.dismissed || state.active) return;
 
     // On social platforms, avoid burning Vision OCR quota on random avatars/memes during auto-preflight
     const images = isSocialOrArticlePlatform()
@@ -2441,6 +2892,7 @@
     let lastError = "";
     let lastErrorCode = "";
     for (let offset = 0; offset < pending.length; offset += 2) {
+      if (state.dismissed || state.active) return;
       await Promise.all(pending.slice(offset, offset + 2).map(async (img) => {
         try {
           await scanAndRenderSinglePage(img, false);
@@ -2452,7 +2904,9 @@
       }));
     }
 
+    if (state.dismissed || state.active) return;
     await preflightTextTranslations();
+    if (state.dismissed || state.active) return;
     state.preflightDone = true;
     const regionCount = [...state.cachedOcr.values()].reduce((sum, ocr) =>
       sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length, 0);
@@ -2482,7 +2936,7 @@
   }
 
   function clearRegions() {
-    document.querySelectorAll(".vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay, .vie-manga-page-badge").forEach((el) => el.remove());
+    document.querySelectorAll(".vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay, .vie-manga-page-badge, .vie-manga-xray-card").forEach((el) => el.remove());
     hideTextTranslations();
     state.regions = [];
     state.scannedImages.clear();
@@ -2501,8 +2955,10 @@
     state.minimized = false;
     try { state.viewportObserver?.disconnect?.(); } catch {}
     state.viewportObserver = null;
+    try { state.domObserver?.disconnect?.(); } catch {}
+    state.domObserver = null;
     clearRegions();
-    document.querySelectorAll("#vie-manga-toolbar, #vie-manga-notice, .vie-manga-snip-backdrop, .vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay, .vie-manga-page-badge").forEach((el) => el.remove());
+    document.querySelectorAll("#vie-manga-toolbar, #vie-manga-notice, .vie-manga-snip-backdrop, .vie-manga-series-popover, .vie-manga-xray-card, .vie-manga-region, .vie-manga-inpaint-canvas, .vie-manga-capture-overlay, .vie-manga-page-badge").forEach((el) => el.remove());
     document.querySelectorAll("img[data-vie-translated='1']").forEach((img) => {
       img.style.visibility = "";
       delete img.dataset.vieTranslated;
@@ -2519,14 +2975,33 @@
     return { ok: true, images: imgs.length };
   }
 
+  function pickMostVisibleElement(elements) {
+    if (!elements.length) return null;
+    const vh = window.innerHeight || 800;
+    let best = elements[0];
+    let bestOverlap = -1;
+    for (const el of elements) {
+      const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (!r) continue;
+      const overlap = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        best = el;
+      }
+    }
+    return best;
+  }
+
   async function exportPNG() {
-    const img = findPageImages().find((i) => state.scannedImages.has(i));
+    const scannedPages = findPageImages().filter((i) => state.scannedImages.has(i));
+    const captureOverlays = Array.from(document.querySelectorAll(".vie-manga-capture-overlay")).filter(
+      (el) => el._cropCanvas
+    );
+
+    const img = pickMostVisibleElement(scannedPages);
     if (!img) {
-      const captureOverlays = Array.from(document.querySelectorAll(".vie-manga-capture-overlay")).filter(
-        (el) => el._cropCanvas
-      );
       if (captureOverlays.length > 0) {
-        const capOv = captureOverlays[captureOverlays.length - 1];
+        const capOv = pickMostVisibleElement(captureOverlays) || captureOverlays[captureOverlays.length - 1];
         const outCanvas = document.createElement("canvas");
         outCanvas.width = capOv._cropCanvas.width;
         outCanvas.height = capOv._cropCanvas.height;
@@ -2544,24 +3019,49 @@
       showMangaNotice("⚠️ Hãy quét ít nhất một trang hoặc chụp vùng thoại trước khi xuất PNG.");
       return;
     }
+
     const records = state.regions.filter((r) => r.img === img);
-    const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth || img.width;
-    canvas.height = img.naturalHeight || img.height;
-    const ctx = canvas.getContext("2d");
-    try {
-      if (img.tagName === "CANVAS") {
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      } else if (img._vieMangaDataUrl) {
-        const safeImg = await new Promise((resolve, reject) => {
+    let safeImg = null;
+    if (img.tagName !== "CANVAS" && img._vieMangaDataUrl) {
+      try {
+        safeImg = await new Promise((resolve, reject) => {
           const copy = new Image();
           copy.onload = () => resolve(copy);
           copy.onerror = reject;
           copy.src = img._vieMangaDataUrl;
         });
-        ctx.drawImage(safeImg, 0, 0, canvas.width, canvas.height);
-      } else {
+      } catch {}
+    }
+
+    const rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || img.width || safeImg?.naturalWidth || safeImg?.width || Math.round(rect?.width || 0);
+    canvas.height = img.naturalHeight || img.height || safeImg?.naturalHeight || safeImg?.height || Math.round(rect?.height || 0);
+    if (!canvas.width || !canvas.height) {
+      showMangaNotice("⚠️ Không xác định được kích thước trang để xuất PNG.");
+      return;
+    }
+
+    const ctx = canvas.getContext("2d");
+    try {
+      if (img.tagName === "CANVAS") {
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      } else if (safeImg) {
+        ctx.drawImage(safeImg, 0, 0, canvas.width, canvas.height);
+      } else if (img.tagName === "IMG") {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      } else {
+        const bgUrl = extractCssBgUrl(img);
+        if (bgUrl) {
+          const bgIm = await new Promise((resolve, reject) => {
+            const copy = new Image();
+            copy.crossOrigin = "anonymous";
+            copy.onload = () => resolve(copy);
+            copy.onerror = reject;
+            copy.src = bgUrl;
+          });
+          ctx.drawImage(bgIm, 0, 0, canvas.width, canvas.height);
+        }
       }
       const inpaintCanvas = img.parentElement?.querySelector?.(".vie-manga-inpaint-canvas");
       if (inpaintCanvas) {
@@ -2594,10 +3094,18 @@
     a.click();
   }
 
+  function sanitizeCsvCell(v) {
+    let s = String(v ?? "");
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+
   function exportExcel() {
-    const rows = [["Trang", "Loại", "Tiếng gốc", "Tiếng dịch", "Tọa độ X", "Tọa độ Y"]];
+    const rows = [["STT", "Loại", "Tiếng gốc", "Tiếng dịch", "Tọa độ X", "Tọa độ Y"]];
     state.regions.forEach((r, i) => rows.push([i + 1, r.type || "dialogue", r.orig, r.vi, r.x.toFixed(2), r.y.toFixed(2)]));
-    const csv = "\ufeff" + rows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const csv = "\ufeff" + rows.map((row) => row.map(sanitizeCsvCell).join(",")).join("\r\n");
     const blob = new Blob([csv], { type: "application/vnd.ms-excel;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -2608,13 +3116,13 @@
   }
 
   function exportPDF() {
-    const html = state.regions.map((r) => `<p><b>Gốc:</b> ${r.orig.replace(/</g, "&lt;")}<br><b>Dịch:</b> ${r.vi.replace(/</g, "&lt;")}</p>`).join("");
+    const html = state.regions.map((r) => `<p><b>Gốc:</b> ${String(r.orig || "").replace(/</g, "&lt;")}<br><b>Dịch:</b> ${String(r.vi || "").replace(/</g, "&lt;")}</p>`).join("");
     const win = window.open("", "_blank");
     if (!win) {
       showMangaNotice("⚠️ Trình duyệt đã chặn cửa sổ bật lên (Pop-up) khi xuất PDF.");
       return;
     }
-    win.document.write(`<html><head><title>Manga translation</title></head><body>${html}<script>window.onload=()=>print()<\\/script></body></html>`);
+    win.document.write(`<html><head><title>Manga translation</title></head><body>${html}<script>window.onload=()=>print()</scr` + `ipt></body></html>`);
     win.document.close();
   }
 
@@ -2622,6 +3130,7 @@
     if (typeof window !== "undefined" && window.top && window.top !== window.self) {
       return;
     }
+    loadSeriesProfile();
     try {
       if (root.VieStorage?.getSettings) {
         root.VieStorage.getSettings().then((s) => {
@@ -2644,6 +3153,32 @@
         });
       }
     } catch {}
+
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("keydown", (e) => {
+        if (e.altKey && !e.ctrlKey && !e.metaKey && String(e.key || "").toLowerCase() === "x") {
+          e.preventDefault();
+          startSnipSelection();
+          return;
+        }
+        if (e.key === "Alt" && state.active && !state.altPeeking) {
+          state.altPeeking = true;
+          syncTranslationVisibilityUI();
+        }
+      });
+      window.addEventListener("keyup", (e) => {
+        if (e.key === "Alt" && state.altPeeking) {
+          state.altPeeking = false;
+          syncTranslationVisibilityUI();
+        }
+      });
+      window.addEventListener("blur", () => {
+        if (state.altPeeking) {
+          state.altPeeking = false;
+          syncTranslationVisibilityUI();
+        }
+      });
+    }
 
     if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
       chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -2715,7 +3250,7 @@
     }
     ensureToolbar();
     setTimeout(() => {
-      if (state.dismissed) return;
+      if (state.dismissed || state.active) return;
       preflightAllContent().catch((err) => console.warn("[VIE Manga] Preflight:", err));
     }, 1800);
 

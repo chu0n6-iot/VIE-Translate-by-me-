@@ -46,13 +46,48 @@
     mirrorCooldowns.clear();
   }
 
+  function joinDictSentences(parts) {
+    let acc = "";
+    for (const part of parts) {
+      if (!part) continue;
+      if (acc && !/\s$/.test(acc) && !/^\s/.test(part) && !/^[,.;:!?)\]}>"'”’。，！？、]/.test(part)) {
+        const prevChar = acc[acc.length - 1];
+        const nextChar = part[0];
+        const isCjkPair =
+          /[\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]/.test(prevChar) &&
+          /[\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]/.test(nextChar);
+        if (!isCjkPair && /[.!?…"”’]$/.test(prevChar)) {
+          acc += " ";
+        }
+      }
+      acc += part;
+    }
+    return acc.trim();
+  }
+
   function parseMirrorPayload(data, type) {
     if (!data) return "";
     if (type === "dict") {
       if (typeof data === "string") return data.trim();
       if (Array.isArray(data)) {
-        if (typeof data[0] === "string") return data[0].trim();
-        if (Array.isArray(data[0]) && typeof data[0][0] === "string") return data[0][0].trim();
+        if (data.some((item) => Array.isArray(item))) {
+          const parts = [];
+          for (const item of data) {
+            if (typeof item === "string") {
+              parts.push(item);
+            } else if (Array.isArray(item)) {
+              if (typeof item[0] === "string") {
+                parts.push(item[0]);
+              } else if (Array.isArray(item[0])) {
+                parts.push(
+                  item.map((sub) => (Array.isArray(sub) && typeof sub[0] === "string" ? sub[0] : "")).join("")
+                );
+              }
+            }
+          }
+          return joinDictSentences(parts);
+        }
+        return joinDictSentences(data.filter((item) => typeof item === "string"));
       }
       return "";
     }
@@ -60,13 +95,39 @@
     return data[0].map((item) => (Array.isArray(item) ? item[0] || "" : "")).join("").trim();
   }
 
+  function inferQuickBuiltinSourceLang(text) {
+    if (root.VieStorage?.normalizeSourceLangCode) {
+      const norm = root.VieStorage.normalizeSourceLangCode("", text);
+      if (norm) return norm;
+    }
+    const s = String(text || "").trim();
+    if (!s) return "en";
+    if (/[\u3040-\u30ff]/.test(s)) return "ja";
+    if (/[\uac00-\ud7af\u1100-\u11ff]/.test(s)) return "ko";
+    if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(s)) return "zh-CN";
+    if (/[\u0e00-\u0e7f]/.test(s)) return "th";
+    if (/[\u0400-\u04ff]/.test(s)) return /[іїєґ]/i.test(s) ? "uk" : "ru";
+    if (/[\u0600-\u06ff]/.test(s)) return "ar";
+    if (/[\u0980-\u09ff]/.test(s)) return "bn";
+    if (/[\u0900-\u097f]/.test(s)) return "hi";
+    if (/[\u0370-\u03ff]/.test(s)) return "el";
+    if (/[\u0590-\u05ff]/.test(s)) return "he";
+    return "en";
+  }
+
   async function tryBrowserBuiltinTranslator(text, targetLang = "vi") {
     try {
       const TranslatorApi = root.Translator || root.ai?.translator;
       if (!TranslatorApi || typeof TranslatorApi.create !== "function") return "";
-      const tl = String(targetLang || "vi").split("-")[0];
+      const rawTl = String(targetLang || "vi").trim();
+      const normTl = root.VieStorage?.normalizeSourceLangCode
+        ? (root.VieStorage.normalizeSourceLangCode(rawTl, "") || rawTl)
+        : rawTl;
+      const tl = /^(?:zh-CN|zh-TW|pt-BR)$/i.test(normTl)
+        ? (normTl.toLowerCase() === "zh-tw" ? "zh-TW" : normTl.toLowerCase() === "zh-cn" ? "zh-CN" : "pt-BR")
+        : (normTl.split(/[-_]/)[0] || "vi");
       // Chỉ dùng mô hình On-Device đã có sẵn trong trình duyệt để không tải nền hàng trăm MB ngoài ý muốn
-      let srcLang = "en";
+      let srcLang = "";
       const DetectorApi = root.LanguageDetector || root.ai?.languageDetector;
       if (DetectorApi && typeof DetectorApi.availability === "function") {
         const detAvail = await DetectorApi.availability();
@@ -77,6 +138,9 @@
             srcLang = detected[0].detectedLanguage;
           }
         }
+      }
+      if (!srcLang) {
+        srcLang = inferQuickBuiltinSourceLang(text);
       }
       if (srcLang === tl) return "";
       if (typeof TranslatorApi.availability === "function") {
@@ -249,18 +313,27 @@
   const GTX_VI_DISTINCT_RE =
     /[ăđơưĂĐƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịĩọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹẠẢẤẦẨẪẬẮẰẲẴẶẸẺẼẾỀỂỄỆỈỊĨỌỎỐỒỔỖỘỚỜỞỠỢỤỦŨỨỪỬỮỰỲỴỶỸ]/;
 
+  const HAS_NON_LATIN_SCRIPT_RE =
+    /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u1100-\u11ff\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u0dff\u0370-\u03ff\u0590-\u05ff]/;
+
   function inferLookupSourceLang(word, sentence = "", sourceLangHint = "") {
     const cleanWord = String(word || "").trim();
     const cleanSent = String(sentence || "").trim();
     const rawHint = String(sourceLangHint || "").trim();
+    const hasNonLatinWord = HAS_NON_LATIN_SCRIPT_RE.test(cleanWord);
     const isPureLatinWord =
       Boolean(cleanWord) &&
       /[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]/.test(cleanWord) &&
-      !/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u09ff\u0370-\u03ff\u0590-\u05ff]/.test(cleanWord);
+      !hasNonLatinWord;
 
     if (rawHint && !/^(?:auto|all|orig|none)$/i.test(rawHint)) {
       const normalizedHint = normLang(rawHint, "") || rawHint;
-      if (normalizedHint && !(NON_LATIN_LOOKUP_LANGS.has(normalizedHint) && isPureLatinWord)) {
+      const isLatinHint = Boolean(normalizedHint) && !NON_LATIN_LOOKUP_LANGS.has(normalizedHint);
+      if (
+        normalizedHint &&
+        !(NON_LATIN_LOOKUP_LANGS.has(normalizedHint) && isPureLatinWord) &&
+        !(isLatinHint && hasNonLatinWord)
+      ) {
         return normalizedHint;
       }
     }
@@ -274,6 +347,10 @@
     }
     if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(cleanWord) && !/[\u3040-\u30ff]/.test(combined)) {
       if (GTX_TRAD_HANZI_RE.test(combined)) return "zh-TW";
+    }
+    if (hasNonLatinWord) {
+      const detectedNonLatin = normLang("", cleanWord) || inferQuickBuiltinSourceLang(cleanWord);
+      if (detectedNonLatin) return detectedNonLatin;
     }
 
     if (isPureLatinWord && cleanSent && !GTX_VI_DISTINCT_RE.test(combined)) {
@@ -751,6 +828,7 @@
   root.VieGTX = {
     ZERO_KEY_MIRRORS,
     resetMirrorCooldowns,
+    resetCooldowns: resetMirrorCooldowns,
     tryBrowserBuiltinTranslator,
     inferLookupSourceLang,
     fetchRichGtxPayload,

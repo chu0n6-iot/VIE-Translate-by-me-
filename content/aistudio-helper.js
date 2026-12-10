@@ -1,12 +1,17 @@
 // Content script chạy trên https://aistudio.google.com/*
 // Tự động phát hiện, trích xuất và lưu Gemini API Key vào VIE-Translate
 (function () {
-  const KEY_REGEX = /\b(AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z._-]{24,})\b/;
+  const MY_GEN = (window.__vieAiStudioHelperGen = (window.__vieAiStudioHelperGen || 0) + 1);
+  const KEY_REGEX = /(?<![0-9A-Za-z_-])(AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z._-]{24,})(?![0-9A-Za-z_-])/;
   let lastImportedKey = "";
   let isImporting = false;
-  let bannerEl = null;
+  let bannerEl = document.getElementById("vie-aistudio-assistant") || null;
   let statusTextEl = null;
   let actionBtnEl = null;
+
+  function isAlive() {
+    return window.__vieAiStudioHelperGen === MY_GEN;
+  }
 
   function isApiKeyPage() {
     return (
@@ -16,8 +21,10 @@
   }
 
   function ensureBanner() {
-    if (!isApiKeyPage()) return;
-    if (bannerEl && document.body.contains(bannerEl)) return;
+    if (!isAlive() || !isApiKeyPage()) return;
+    if (bannerEl && document.body.contains(bannerEl) && statusTextEl && actionBtnEl) return;
+    const old = document.getElementById("vie-aistudio-assistant");
+    if (old) old.remove();
 
     bannerEl = document.createElement("div");
     bannerEl.id = "vie-aistudio-assistant";
@@ -232,7 +239,7 @@
   }
 
   window.addEventListener("message", (event) => {
-    if (event.origin !== window.location.origin) return;
+    if (!isAlive() || event.origin !== window.location.origin) return;
     const data = event.data;
     if (
       data &&
@@ -245,7 +252,9 @@
   });
 
   document.addEventListener("copy", () => {
+    if (!isAlive()) return;
     setTimeout(async () => {
+      if (!isAlive()) return;
       const sel = window.getSelection()?.toString()?.trim() || "";
       const selMatch = sel.match(KEY_REGEX);
       if (selMatch) {
@@ -265,6 +274,7 @@
   });
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!isAlive()) return;
     if (msg?.type === "TRIGGER_AISTUDIO_AUTO_GRAB") {
       const result = autoGrabExistingKeyOnPage(true);
       sendResponse(result);
@@ -273,6 +283,10 @@
   });
 
   const observer = new MutationObserver(() => {
+    if (!isAlive()) {
+      observer.disconnect();
+      return;
+    }
     if (!isApiKeyPage()) return;
     ensureBanner();
     const visibleKey = scanVisibleKeyInDOM();
@@ -282,6 +296,7 @@
   });
 
   function init() {
+    if (!isAlive()) return;
     if (document.body) {
       observer.observe(document.body, {
         childList: true,
@@ -291,8 +306,8 @@
     if (isApiKeyPage()) {
       ensureBanner();
       if (location.search.includes("vie_auto_import=1")) {
-        setTimeout(() => autoGrabExistingKeyOnPage(false), 1500);
-        setTimeout(() => autoGrabExistingKeyOnPage(false), 3500);
+        setTimeout(() => isAlive() && autoGrabExistingKeyOnPage(false), 1500);
+        setTimeout(() => isAlive() && autoGrabExistingKeyOnPage(false), 3500);
       } else {
         const visibleKey = scanVisibleKeyInDOM();
         if (visibleKey) importDetectedKey(visibleKey, "initial-scan");

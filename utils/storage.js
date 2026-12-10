@@ -560,14 +560,13 @@
         return "zh-TW";
       }
       if (lower === "pt-br") return "pt-BR";
-      if (lower === "iw") return "he";
-      if (lower === "tl") return "fil";
-      if (lower === "in" || lower === "jw") return "id";
-      if (lower === "nb" || lower === "nn" || lower === "nb-no") return "no";
+      const aliasMap = { iw: "he", tl: "fil", in: "id", jw: "id", nb: "no", nn: "no" };
+      if (aliasMap[lower]) return aliasMap[lower];
       const exact = SUPPORTED_LANGUAGES.find((l) => l.code.toLowerCase() === lower);
       if (exact) return exact.code;
       if (/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/i.test(lower)) {
         const primary = lower.split("-")[0];
+        if (aliasMap[primary]) return aliasMap[primary];
         const byPrimary = SUPPORTED_LANGUAGES.find((l) => l.code.toLowerCase() === primary);
         if (byPrimary) return byPrimary.code;
       }
@@ -583,8 +582,10 @@
     if (/[\u0e00-\u0e7f]/.test(s)) return "th";
     if (/[\u0400-\u04ff]/.test(s)) return /[іїєґ]/i.test(s) ? "uk" : "ru";
     if (/[\u0600-\u06ff]/.test(s)) return "ar";
-    if (/[\u0900-\u097f]/.test(s)) return "hi";
+    // Check specific Indic blocks (Bengali, etc.) BEFORE Devanagari/danda (U+0964/U+0965)
     if (/[\u0980-\u09ff]/.test(s)) return "bn";
+    if (/[\u0900-\u0963\u0966-\u097f]/.test(s)) return "hi";
+    if (/[\u0964\u0965]/.test(s) && !/[\u0a00-\u0dff]/.test(s)) return "hi";
     if (/[\u0370-\u03ff]/.test(s)) return "el";
     if (/[\u0590-\u05ff]/.test(s)) return "he";
     if (VIETNAMESE_DISTINCT_CHAR_RE.test(s) || VIETNAMESE_FUNC_WORD_RE.test(s)) {
@@ -607,7 +608,7 @@
     const isPureLatinText =
       Boolean(cleanText) &&
       /[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]/.test(cleanText) &&
-      !/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u09ff\u0370-\u03ff\u0590-\u05ff]/.test(cleanText);
+      !/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u0dff\u0370-\u03ff\u0590-\u05ff]/.test(cleanText);
 
     if (rawHint && !/^(?:all|auto|orig|none)$/i.test(rawHint)) {
       // If caller passed a Japanese context sentence containing Kana while text is pure Kanji
@@ -626,6 +627,7 @@
           "";
         if (resolvedBcp) {
           // Guard against stale non-Latin hint (e.g. "ja") applied to a pure Latin word (e.g. "hello"),
+          // stale Latin hint (e.g. "fr") applied to clearly non-Latin script (e.g. "こんにちは"),
           // or generic "en" hint applied to clearly non-English script/diacritics
           const canonicalCode =
             resolvedCode && LANG_BCP47_MAP[resolvedCode]
@@ -634,6 +636,12 @@
           if (canonicalCode && NON_LATIN_LANG_CODES.has(canonicalCode) && isPureLatinText) {
             const textDetected = normalizeSourceLangCode("", cleanText);
             return (textDetected && LANG_BCP47_MAP[textDetected]) || "en-US";
+          }
+          if (canonicalCode && !NON_LATIN_LANG_CODES.has(canonicalCode) && cleanText) {
+            const textDetected = normalizeSourceLangCode("", cleanText);
+            if (textDetected && NON_LATIN_LANG_CODES.has(textDetected) && LANG_BCP47_MAP[textDetected]) {
+              return LANG_BCP47_MAP[textDetected];
+            }
           }
           if (canonicalCode === "en" && cleanText) {
             const textDetected = normalizeSourceLangCode("", cleanText);

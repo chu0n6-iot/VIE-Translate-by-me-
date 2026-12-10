@@ -1,5 +1,20 @@
 # Changelog — VIE-Translate (Translate Toad AI)
 
+## [2.1.0] - 2026-12-10 (Round 2 Stability, Learning Studio & Multi-Platform Polish)
+
+### ✨ Tính năng Mới (Round 2)
+- **Transcript Drawer (`content/player-toolbar.js`)**: Thêm tab `📜 Bản ghi` ngay trong popover trình phát video giúp xem toàn bộ phụ đề, tìm kiếm nhanh và bấm nhảy tới đúng mốc thời gian.
+- **Auto-Pause theo `cue.end` (`content/captions.js`, `content/dom.js`)**: Tự động tạm dừng chính xác tại thời điểm kết thúc câu thoại (`cue.end + offset`) để luyện nghe/shadowing.
+- **Per-Series Manga Glossary (`content/manga.js`, `background/background.js`)**: Lưu và áp dụng từ điển thuật ngữ riêng theo từng bộ truyện (`seriesGlossary`).
+- **Pool Health Matrix (`popup/popup.html`, `popup/popup.js`)**: Bảng theo dõi trạng thái từng API Key trong Pool (hoạt động, cooldown, lỗi) và kiểm tra hàng loạt.
+- **Token-Preserving Web & Chat (`content/webpage.js`, `content/chat-translate.js`)**: Bảo toàn thẻ/code/emoji (`[[NT_n]]`) khi dịch trang web và khung chat, chống race-condition bằng `sessionGen`.
+
+### 🔧 Sửa lỗi & Tối ưu (Round 2)
+- **Video, CSS & Streaming (`content/overlay.css`, `content/media-hook.js`, `content/captions.js`, `content/content.js`)**: Giữ `width: fit-content` với `margin-right: calc(-1 * var(--vie-left, 50%))` (bỏ `:hover` 520px); bắt `octet-stream` & XHR `arraybuffer`; lọc storyboard `#xywh=`, gộp phân đoạn `&sq=`/`.vtt`, nhận diện `youtube-nocookie.com`, không ghi đè đa video, dọn từ điển/vid khi `resetForNewVideo`; hỗ trợ xuất `.SRT` >500 câu qua `exportTransMap`.
+- **Social, Manga, Web & DOM (`content/chat-translate.js`, `content/manga.js`, `content/dom.js`)**: Hỗ trợ Twitch chat & Telegram `.input-message-input` (loại trừ ô tìm kiếm); tách `</script>` khi xuất PDF, chống CSV formula injection khi xuất Excel, chặn tự bật trên `pixiv.net/artworks`, `deviantart.com`, `github.com` và mở hỗ trợ `manhwax.com`; bù `offsetParent` cho popup bôi đen & giữ nguyên `.NET` trong `cleanInteractiveTokenWord`.
+- **API, Ops & Popup (`api/gemini.js`, `api/groq.js`, `api/openai.js`, `api/gtx.js`, `background/background.js`, `utils/storage.js`, `tools/`)**: Bổ sung `resetCooldowns()`, định tuyến `hf:` tới HuggingFace, nhận diện lỗi auth `403`, giữ `dict` khi tra từ ngữ cảnh nhiều câu ở GTX, nhận diện tiếng Bengal (`bn-BD`), `applyGlossaryOverrides` 1 lượt an toàn với `C++` → `Ngôn ngữ C++`, `-Encoding Unicode` cho `tools/auto_update_windows.ps1` và `verbose_json` cho `tools/whisper_server.py`.
+- **Kiểm tra Tự động (`test/run_tests.js`)**: Nâng bộ test lên **66/66 bài kiểm tra đạt 100% PASSED**.
+
 ## [2.0.0] - 2026-12-04 (Mobile & Interactive Learning Studio Release)
 
 ### 🔧 Sửa lỗi Trọng yếu (P0 & P1 từ kiểm thử PC & Mobile)

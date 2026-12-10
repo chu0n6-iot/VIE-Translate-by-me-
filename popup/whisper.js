@@ -29,7 +29,16 @@
   $("whisperTestBtn").addEventListener("click", () => {
     $("whisperStatus").textContent = "⏳ Đang kiểm tra...";
     chrome.runtime.sendMessage({ type: "TEST_WHISPER", gpuUrl: $("whisperGpuUrl").value, cpuUrl: $("whisperCpuUrl").value }, (r) => {
-      const f = (x, n) => (x ? `✓ ${n} (${x.model || "ok"})` : `✗ ${n} chưa chạy`);
+      const f = (x, n) => {
+        if (!x) return `✗ ${n} chưa chạy`;
+        const vj =
+          x.supports_verbose_json === true
+            ? " • ✓ verbose_json"
+            : x.supports_verbose_json === false
+            ? " • ⚠ thiếu verbose_json"
+            : "";
+        return `✓ ${n} (${x.model || "ok"}${vj})`;
+      };
       $("whisperStatus").textContent = r ? `${f(r.gpu, "GPU")} · ${f(r.cpu, "CPU")}` : "✗ Lỗi";
     });
   });

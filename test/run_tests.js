@@ -6482,13 +6482,264 @@ await (async () => {
     "chat-translate.js phải bỏ [role='listitem'] trần và dùng execCommand('insertText') tương thích Slate.js/Lexical!"
   );
 
-  console.log("   ✅ Đã kiểm tra xong toàn bộ hồi quy User-QA Swarm chuẩn 100%!\n");
+  console.log("   ✅ Đã kiểm tra xong toàn bộ hồi quy User-QA Swarm chuẩn 100%!\\n");
 })();
 
-console.log("🎉 TOÀN BỘ 64 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 65. Test Round 2 Video, CSS, Social, Manga & Web Regression Suite ---
+console.log("6️⃣5️⃣ Kiểm tra hồi quy Round 2 (CSS fit-content, media-hook/captions, SRT >500, Chat, Manga & Webpage/DOM)...");
+await (async () => {
+  // 65A: BUG-YT-01 / BUG-SOCIAL-02 — overlay.css fit-content & margin-right calc, no :hover 520px override
+  const css65 = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+  assert.ok(css65.includes("width: fit-content;"), "overlay.css phải giữ width: fit-content!");
+  assert.ok(css65.includes("margin-right: calc(-1 * var(--vie-left, 50%));"), "overlay.css phải có margin-right: calc(-1 * var(--vie-left, 50%)) để không ép hẹp khung khi lệch trái/phải!");
+  assert.strictEqual(/\.vie-overlay:hover[^}]*520px/s.test(css65), false, "overlay.css không được có rule :hover ép 520px làm giật khung phụ đề!");
 
+  // 65B: BUG-YT-02 / BUG-YT-03 / BUG-STREAM-01 / BUG-STREAM-02 / BUG-SOCIAL-03
+  const mediaHookSrc65 = fs.readFileSync(path.join(ROOT_DIR, "content/media-hook.js"), "utf8");
+  assert.ok(
+    mediaHookSrc65.includes("octet-stream") && mediaHookSrc65.includes('"arraybuffer"') && mediaHookSrc65.includes('rt === "arraybuffer"'),
+    "media-hook.js phải hỗ trợ bắt phụ đề octet-stream và XHR responseType='arraybuffer'!"
+  );
+
+  // Storyboard #xywh= rejection, youtube-nocookie.com, &sq=/.vtt merge, non-clobbering multi-video, resetForNewVideo
+  let dictClosed65 = 0;
+  const ctxCap65 = createSandbox({
+    setInterval: () => 0,
+    clearInterval: () => {},
+    location: { href: "https://www.youtube-nocookie.com/embed/abc123xyz", hostname: "www.youtube-nocookie.com", pathname: "/embed/abc123xyz", search: "" },
+    document: { querySelectorAll: () => [], addEventListener: () => {} },
+    addEventListener: () => {}
+  });
+  ctxCap65.VieDOM = {
+    closeDictAndCoach: () => { dictClosed65++; },
+    hideOverlay: () => {}
+  };
+  loadModule(ctxCap65, "content/captions.js");
+
+  assert.strictEqual(ctxCap65.VieCaptions.isYouTube(), true, "youtube-nocookie.com phải được nhận diện qua VieCaptions.isYouTube()!");
+  const storyboardCues = ctxCap65.VieCaptions.parseSubtitleFileToCues("WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nsprite.jpg#xywh=0,0,160,90\n\n00:00:05.000 --> 00:00:10.000\nhttps://cdn.example.com/thumb.jpg#xywh=160,0,160,90");
+  assert.strictEqual(storyboardCues.length, 0, "parseSubtitleFileToCues phải loại bỏ hoàn toàn payload storyboard #xywh=!");
+
+  const capSrc65 = fs.readFileSync(path.join(ROOT_DIR, "content/captions.js"), "utf8");
+  assert.ok(
+    capSrc65.includes("isSegmentedSubtitleContinuation") && capSrc65.includes("mergeSegmentedCuesList") && capSrc65.includes("findTargetVideoForMediaSubtitle"),
+    "captions.js phải có cơ chế gộp phân đoạn &sq=/.vtt và chọn đúng video không ghi đè giữa nhiều video!"
+  );
+
+  ctxCap65.VieCaptions.ytCueState.vid = "abc123xyz";
+  ctxCap65.VieCaptions.ytCueState.cues = [{ start: 0, end: 2, text: "Old" }];
+  ctxCap65.VieCaptions.resetForNewVideo(null, "");
+  assert.strictEqual(ctxCap65.VieCaptions.ytCueState.vid, "", "resetForNewVideo phải xóa sạch ytCueState.vid!");
+  assert.strictEqual(ctxCap65.VieCaptions.ytCueState.cues.length, 0, "resetForNewVideo phải xóa sạch cues!");
+  assert.ok(dictClosed65 >= 1, "resetForNewVideo phải đóng từ điển/coach khi chuyển video!");
+
+  // 65C: BUG-YT-06 / BUG-STREAM-03 — exportBilingualSrt >500 cues uses export-scoped Map
+  let downloadedSrt65 = "";
+  const cues550 = Array.from({ length: 550 }, (_, i) => ({
+    start: i * 2,
+    end: i * 2 + 1.5,
+    text: `Unique subtitle line ${i}`
+  }));
+  const ctxContent65 = createSandbox({
+    setInterval: () => 0,
+    clearInterval: () => {},
+    addEventListener: () => {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    document: {
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      createElement: () => ({ href: "", download: "", click: () => {} })
+    },
+    Blob: class MockBlob {
+      constructor(parts) { downloadedSrt65 = parts.join(""); }
+    },
+    URL: { createObjectURL: () => "blob:mock-srt", revokeObjectURL: () => {} },
+    chrome: {
+      runtime: {
+        sendMessage: (msg, cb) => {
+          if (msg?.type === "TRANSLATE_BATCH") {
+            const results = {};
+            for (const t of msg.texts || []) results[t] = `Dịch: ${t}`;
+            cb({ results, sub2Results: {} });
+            return;
+          }
+          cb({});
+        },
+        lastError: null
+      }
+    }
+  });
+  loadModule(ctxContent65, "utils/storage.js");
+  ctxContent65.VieCaptions = {
+    getBestTargetVideo: () => ({ currentTime: 0, textTracks: [] }),
+    getVideoState: () => ({ syncedCues: cues550, subSyncOffset: 0 }),
+    normalizeSubtitleText: (t) => String(t || "").trim(),
+    getVideoTitle: () => "Long Video 550 Cues",
+    getVideoContext: () => "",
+    showSyncToast: () => {}
+  };
+  loadModule(ctxContent65, "content/content.js");
+  const srtRes65 = await ctxContent65.VieContent.exportBilingualSrt();
+  assert.strictEqual(srtRes65.ok, true, "exportBilingualSrt với >500 cues phải thành công!");
+  assert.strictEqual(srtRes65.count, 550, "exportBilingualSrt phải xuất đủ 550 cues!");
+  assert.ok(downloadedSrt65.includes("Dịch: Unique subtitle line 0") && downloadedSrt65.includes("Dịch: Unique subtitle line 549"), "exportTransMap phải giữ trọn bản dịch từ câu 1 tới câu 550!");
+
+  // 65D: BUG-SOCIAL-01 — chat-translate.js Twitch chat, Telegram .input-message-input & search exclusion
+  const chatSrc65 = fs.readFileSync(path.join(ROOT_DIR, "content/chat-translate.js"), "utf8");
+  assert.ok(
+    chatSrc65.includes("[data-a-target='chat-line-message-body']") &&
+    chatSrc65.includes(".input-message-input[contenteditable=\"true\"]") &&
+    chatSrc65.includes("isSearchInput"),
+    "chat-translate.js phải hỗ trợ Twitch chat, Telegram .input-message-input và loại trừ ô tìm kiếm!"
+  );
+
+  // 65E: BUG-MANGA-01 / BUG-MANGA-02 — exportPDF script escape, exportExcel formula sanitization, host gates
+  const mangaSrc65 = fs.readFileSync(path.join(ROOT_DIR, "content/manga.js"), "utf8");
+  assert.ok(mangaSrc65.includes("</scr` + `ipt>") || mangaSrc65.includes("</scr' + 'ipt>"), "manga.js exportPDF phải tách </script> an toàn!");
+
+  let capturedPdfHtml65 = "";
+  let capturedCsv65 = "";
+  const makeMangaSandbox65 = (href) => {
+    const u = new URL(href);
+    const ctx = createSandbox({
+      innerWidth: 1280,
+      innerHeight: 900,
+      open: () => ({
+        document: {
+          write: (html) => { capturedPdfHtml65 = html; },
+          close: () => {}
+        }
+      }),
+      location: { hostname: u.hostname, pathname: u.pathname, search: u.search, href: u.href },
+      document: {
+        title: "Manga Test",
+        body: { appendChild: () => {} },
+        querySelectorAll: () => [],
+        getElementById: () => null,
+        createElement: () => ({ style: {}, href: "", download: "", click: () => {}, addEventListener: () => {}, querySelector: () => ({}) })
+      },
+      Blob: class MockCsvBlob {
+        constructor(parts) { capturedCsv65 = parts.join(""); }
+      },
+      URL: { createObjectURL: () => "blob:mock-xls", revokeObjectURL: () => {} },
+      chrome: { runtime: { sendMessage: () => {} } }
+    });
+    loadModule(ctx, "content/manga.js");
+    return ctx;
+  };
+
+  assert.strictEqual(makeMangaSandbox65("https://www.pixiv.net/artworks/12345").VieManga.isSupportedMangaOrTextPage(), false, "pixiv.net/artworks/... không được tự bật Manga!");
+  assert.strictEqual(makeMangaSandbox65("https://www.deviantart.com/artist/art/manga-1").VieManga.isSupportedMangaOrTextPage(), false, "deviantart.com không được tự bật Manga!");
+  assert.strictEqual(makeMangaSandbox65("https://github.com/user/manga-repo").VieManga.isSupportedMangaOrTextPage(), false, "github.com không được tự bật Manga!");
+  assert.strictEqual(makeMangaSandbox65("https://manhwax.com/manga/solo-leveling").VieManga.isSupportedMangaOrTextPage(), true, "manhwax.com/manga/... phải được hỗ trợ tự bật Manga!");
+
+  const ctxMangaExp65 = makeMangaSandbox65("https://mangadex.org/chapter/1");
+  ctxMangaExp65.VieManga.exportPDF();
+  assert.ok(capturedPdfHtml65.includes("window.onload=()=>print()"), "exportPDF phải xuất HTML hợp lệ!");
+  const csvHelperMatch = mangaSrc65.match(/function sanitizeCsvCell[\s\S]*?function exportExcel[\s\S]*?\n  \}/);
+  assert.ok(csvHelperMatch, "manga.js phải có sanitizeCsvCell và exportExcel!");
+  vm.runInContext(`const state = { regions: [{ type: "dialogue", orig: "=CMD|'/C calc'!A0", vi: "+SUM(1,2)", x: 0.1, y: 0.2 }] };\n${csvHelperMatch[0]}\nexportExcel();`, ctxMangaExp65);
+  assert.ok(capturedCsv65.includes(`"'=CMD|'/C calc'!A0"`) && capturedCsv65.includes(`"'+SUM(1,2)"`), "exportExcel phải vô hiệu hóa CSV formula injection (=, +)!");
+
+  // 65F: BUG-WEB-01 / 02 / 04 / 06 — webpage.js sessionGen & token masking, dom.js offsetParent & cleanInteractiveTokenWord(".NET")
+  const webSrc65 = fs.readFileSync(path.join(ROOT_DIR, "content/webpage.js"), "utf8");
+  assert.ok(
+    webSrc65.includes("sessionGen") && webSrc65.includes("[[NT_") && webSrc65.includes("renderTextWithTokens"),
+    "webpage.js phải dùng sessionGen chống race-condition và giữ token [[NT_n]]!"
+  );
+
+  const ctxDom65 = createSandbox({
+    window: { speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} } },
+    document: { addEventListener: () => {}, querySelectorAll: () => [] }
+  });
+  loadModule(ctxDom65, "utils/storage.js");
+  loadModule(ctxDom65, "content/dom.js");
+  assert.strictEqual(ctxDom65.VieDOM.cleanInteractiveTokenWord(".NET"), ".NET", "cleanInteractiveTokenWord('.NET') phải giữ nguyên '.NET'!");
+  const domSrc65 = fs.readFileSync(path.join(ROOT_DIR, "content/dom.js"), "utf8");
+  assert.ok(domSrc65.includes("el.offsetParent"), "dom.js phải bù tọa độ offsetParent khi định vị popup bôi đen!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 65 (Round 2 Video, CSS, Social, Manga & Web/DOM) chuẩn 100%!\n");
 })();
 
+// --- 66. Test Round 2 API, Storage, Ops & Popup Regression Suite ---
+console.log("6️⃣6️⃣ Kiểm tra hồi quy Round 2 (API Cooldowns, HF Routing, 403 Auth, GTX Multi-Sentence, bn-BD, Single-Pass Glossary & Tools)...");
+await (async () => {
+  // 66A: BUG-OPS-01 / BUG-POPUP-03 — VieGemini.resetCooldowns & VieGroq.resetCooldowns
+  const ctxApi66 = createSandbox({ fetch: async () => makeMockResponse({ ok: true, status: 200, jsonData: {} }) });
+  loadModule(ctxApi66, "utils/storage.js");
+  loadModule(ctxApi66, "api/gemini.js");
+  loadModule(ctxApi66, "api/groq.js");
+  loadModule(ctxApi66, "api/openai.js");
 
+  assert.strictEqual(typeof ctxApi66.VieGemini.resetCooldowns, "function", "VieGemini.resetCooldowns phải tồn tại!");
+  assert.strictEqual(typeof ctxApi66.VieGroq.resetCooldowns, "function", "VieGroq.resetCooldowns phải tồn tại!");
+  ctxApi66.VieGemini.resetCooldowns();
+  ctxApi66.VieGroq.resetCooldowns();
 
+  // 66B: VieOpenAI.resolveKeyAndBase("hf:tok") -> HuggingFace
+  const hfResolved66 = ctxApi66.VieOpenAI.resolveKeyAndBase("hf:tok", "");
+  assert.strictEqual(hfResolved66.apiKey, "tok", "resolveKeyAndBase('hf:tok') phải tách đúng token 'tok'!");
+  assert.ok(hfResolved66.baseUrl.includes("huggingface.co"), "resolveKeyAndBase('hf:tok') phải định tuyến tới HuggingFace!");
 
+  // 66C: background.js isAuthError(403) & single-pass applyGlossaryOverrides("C++ is fast")
+  const bgSrc66 = fs.readFileSync(path.join(ROOT_DIR, "background/background.js"), "utf8");
+  const authMatch = bgSrc66.match(/function isAuthError\(err\) \{[\s\S]*?\n\}/);
+  assert.ok(authMatch, "background.js phải có hàm isAuthError!");
+  const cjkMatch = bgSrc66.match(/const CJK_OR_THAI_TERM_RE = .*?;/);
+  const escMatch = bgSrc66.match(/function buildUnicodeTermPattern\([\s\S]*?\n\}/);
+  const glossMatch = bgSrc66.match(/function applyGlossaryOverrides\([\s\S]*?\n\}/);
+  assert.ok(cjkMatch && escMatch && glossMatch, "background.js phải có CJK_OR_THAI_TERM_RE, buildUnicodeTermPattern và applyGlossaryOverrides!");
+
+  const ctxBgHelpers66 = createSandbox({});
+  vm.runInContext(`${authMatch[0]}\n${cjkMatch[0]}\n${escMatch[0]}\n${glossMatch[0]}`, ctxBgHelpers66);
+  assert.strictEqual(ctxBgHelpers66.isAuthError({ status: 403 }), true, "isAuthError({ status: 403 }) phải trả về true!");
+
+  const cppGlossary = [{ src: "C++", target: "Ngôn ngữ C++", enabled: true }];
+  const pass1 = ctxBgHelpers66.applyGlossaryOverrides("C++ is fast", cppGlossary, "C++ is fast");
+  assert.strictEqual(pass1, "Ngôn ngữ C++ is fast", "applyGlossaryOverrides phải thay 'C++' -> 'Ngôn ngữ C++'!");
+  const pass2 = ctxBgHelpers66.applyGlossaryOverrides(pass1, cppGlossary, "C++ is fast");
+  assert.strictEqual(pass2, "Ngôn ngữ C++ is fast", "applyGlossaryOverrides single-pass không được lặp thành 'Ngôn ngữ Ngôn ngữ C++'!");
+
+  // 66D: VieGTX multi-sentence dict handling
+  const gtxCalls66 = [];
+  const ctxGtx66 = createSandbox({
+    fetch: async (url) => {
+      gtxCalls66.push(url);
+      if (url.includes("q=run")) {
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: {
+            sentences: [{ trans: "chạy", orig: "run" }],
+            dict: [{ pos: "verb", terms: ["chạy", "vận hành"], entry: [{ word: "chạy", reverse_translation: ["run"] }] }],
+            examples: { example: [{ text: "I run every morning." }, { text: "The code will run fast." }] }
+          }
+        });
+      }
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: [[["Tôi chạy mỗi sáng.", "I run every morning."]], null, "en"]
+      });
+    }
+  });
+  loadModule(ctxGtx66, "utils/storage.js");
+  loadModule(ctxGtx66, "api/gtx.js");
+  const gtxLookup66 = await ctxGtx66.VieGTX.lookupWord("run", "en", "vi", "We run tests. Then we ship.");
+  assert.ok(gtxLookup66 && Array.isArray(gtxLookup66.meanings) && gtxLookup66.meanings.length >= 1, "VieGTX.lookupWord phải giữ được meanings từ dict khi ngữ cảnh có nhiều câu!");
+
+  // 66E: VieStorage.detectLanguageForSpeech("স্বাগতম।") -> bn-BD
+  assert.strictEqual(ctxApi66.VieStorage.detectLanguageForSpeech("স্বাগতম।"), "bn-BD", "Chữ Bengali 'স্বাগতম।' phải nhận diện đúng 'bn-BD'!");
+
+  // 66F: tools/auto_update_windows.ps1 -Encoding Unicode & tools/whisper_server.py verbose_json
+  const ps1Src66 = fs.readFileSync(path.join(ROOT_DIR, "tools/auto_update_windows.ps1"), "utf8");
+  const pyWhisper66 = fs.readFileSync(path.join(ROOT_DIR, "tools/whisper_server.py"), "utf8");
+  assert.ok(ps1Src66.includes("-Encoding Unicode"), "auto_update_windows.ps1 phải ghi StartupVbs với -Encoding Unicode!");
+  assert.ok(pyWhisper66.includes("verbose_json"), "whisper_server.py phải hỗ trợ response_format verbose_json!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 66 (Round 2 API, Storage, Ops & Popup) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 66 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+
+})();

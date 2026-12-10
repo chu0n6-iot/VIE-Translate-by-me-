@@ -37,7 +37,7 @@
     {
       name: "plyr",
       barSelector: ".plyr__controls",
-      insertBeforeSelector: '[data-plyr="settings"], [data-plyr="pip"], [data-plyr="fullscreen"]',
+      insertBeforeSelector: '.plyr__menu, [data-plyr="settings"], [data-plyr="pip"], [data-plyr="fullscreen"]',
       extraClasses: ["plyr__control", "vie-ctrl-native"]
     },
     {
@@ -72,7 +72,7 @@
     },
     {
       name: "netflix",
-      barSelector: '[data-uia="controls-standard"], .watch-video--bottom-controls-container',
+      barSelector: '[data-uia="controls-standard"], .watch-video--bottom-controls-container, .NFPlayer .controls',
       insertMode: "append",
       extraClasses: ["vie-ctrl-native"]
     }
@@ -85,6 +85,8 @@
     { value: "115", label: "115%" },
     { value: "130", label: "130%" }
   ];
+
+  const SPEED_PRESETS = ["0.75", "1", "1.25", "1.5", "2"];
 
   const STYLE_OPTIONS = [
     { value: "natural", label: "Tự nhiên" },
@@ -319,6 +321,35 @@
     }
   }
 
+  function restorePanelToContainer(inst) {
+    if (!inst?.panel) return;
+    inst.panel.classList?.remove?.("vie-panel-portaled", "vie-panel-bottom-sheet");
+    if (inst.panel.style) {
+      inst.panel.style.position = "";
+      inst.panel.style.left = "";
+      inst.panel.style.right = "";
+      inst.panel.style.top = "";
+      inst.panel.style.bottom = "";
+      inst.panel.style.width = "";
+      inst.panel.style.maxWidth = "";
+      inst.panel.style.maxHeight = "";
+    }
+    if (inst.container && inst.panel.parentElement !== inst.container && typeof inst.container.appendChild === "function") {
+      try { inst.container.appendChild(inst.panel); } catch {}
+    }
+  }
+
+  function getPanelPortalHost(inst) {
+    if (typeof document === "undefined") return null;
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+    if (fsEl && fsEl !== document.body && fsEl !== document.documentElement) {
+      if (inst?.container && typeof fsEl.contains === "function" && fsEl.contains(inst.container)) {
+        return fsEl;
+      }
+    }
+    return document.body || document.documentElement || null;
+  }
+
   function setPanelOpen(inst, open) {
     if (!inst?.panel) return;
     inst.open = Boolean(open);
@@ -329,16 +360,90 @@
     inst.container?.classList.toggle("vie-panel-open", inst.open);
     if (inst.open) {
       inst.subView = "main";
+      inst.transcriptSearch = "";
       renderPanelContent(inst);
       positionPanel(inst);
+    } else {
+      restorePanelToContainer(inst);
     }
   }
 
   function positionPanel(inst) {
     if (!inst?.panel || !inst?.container) return;
     try {
+      const vw = typeof window !== "undefined" && window.innerWidth ? window.innerWidth : 1280;
+      const vh = typeof window !== "undefined" && window.innerHeight ? window.innerHeight : 800;
       const cRect = inst.container.getBoundingClientRect?.();
       const bRect = inst.button?.getBoundingClientRect?.();
+
+      let hasOverflowHidden = false;
+      try {
+        if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+          const cs = window.getComputedStyle(inst.container);
+          const ovStr = `${cs?.overflow || ""} ${cs?.overflowX || ""} ${cs?.overflowY || ""}`;
+          hasOverflowHidden = /hidden|clip/i.test(ovStr);
+        }
+      } catch {}
+
+      const isCoarsePointer = Boolean(typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches);
+      const isNarrowViewport = vw <= 600 || (isCoarsePointer && vw <= 640);
+      const isCompactContainer = Boolean(cRect && cRect.width > 0 && cRect.height > 0 && (cRect.width < 380 || cRect.height < 280));
+      const isClippedPlayer = Boolean(hasOverflowHidden && cRect && cRect.height > 0 && cRect.height < 380);
+      const portalHost = getPanelPortalHost(inst);
+
+      if ((isNarrowViewport || isCompactContainer || isClippedPlayer) && portalHost && typeof portalHost.appendChild === "function") {
+        if (inst.panel.parentElement !== portalHost) {
+          try { portalHost.appendChild(inst.panel); } catch {}
+        }
+        inst.panel.classList?.add?.("vie-panel-portaled");
+
+        if (isNarrowViewport || (isCompactContainer && vw <= 680)) {
+          inst.panel.classList?.add?.("vie-panel-bottom-sheet");
+          Object.assign(inst.panel.style, {
+            position: "fixed",
+            left: "8px",
+            right: "8px",
+            bottom: "max(10px, env(safe-area-inset-bottom))",
+            top: "auto",
+            width: "auto",
+            maxWidth: "none",
+            maxHeight: "62dvh"
+          });
+          return;
+        }
+
+        inst.panel.classList?.remove?.("vie-panel-bottom-sheet");
+        const panelW = Math.min(324, Math.max(240, vw - 16));
+        const anchorRight = bRect && bRect.width > 0 ? bRect.right : (cRect ? cRect.right : vw - 12);
+        const fixedLeft = Math.max(8, Math.min(vw - panelW - 8, anchorRight - panelW));
+        const anchorTop = bRect && bRect.height > 0 ? bRect.top : (cRect ? cRect.bottom : vh - 48);
+        const anchorBottom = bRect && bRect.height > 0 ? bRect.bottom : (cRect ? cRect.bottom : vh - 48);
+        const spaceAbove = anchorTop - 16;
+        const spaceBelow = vh - anchorBottom - 16;
+
+        Object.assign(inst.panel.style, {
+          position: "fixed",
+          left: `${Math.round(fixedLeft)}px`,
+          right: "auto",
+          width: `${Math.round(panelW)}px`,
+          maxWidth: "calc(100vw - 16px)"
+        });
+        if (spaceAbove >= 260 || spaceAbove >= spaceBelow) {
+          inst.panel.style.bottom = `${Math.max(8, Math.round(vh - anchorTop + 8))}px`;
+          inst.panel.style.top = "auto";
+          inst.panel.style.maxHeight = `${Math.max(180, Math.min(460, Math.round(spaceAbove)))}px`;
+        } else {
+          inst.panel.style.top = `${Math.max(8, Math.round(anchorBottom + 8))}px`;
+          inst.panel.style.bottom = "auto";
+          inst.panel.style.maxHeight = `${Math.max(180, Math.min(460, Math.round(spaceBelow)))}px`;
+        }
+        return;
+      }
+
+      if (inst.panel.classList?.contains?.("vie-panel-portaled")) {
+        restorePanelToContainer(inst);
+      }
+
       if (cRect && cRect.width > 0 && cRect.height > 0 && bRect && bRect.width > 0) {
         const panelW = Math.min(324, Math.max(240, cRect.width - 20));
         const btnCenterX = bRect.left - cRect.left + bRect.width / 2;
@@ -374,11 +479,41 @@
         if (inst?.open) positionPanel(inst);
       }
     };
+    const handleFullscreenChange = () => {
+      if (!isToolbarContextAlive()) return;
+      for (const video of Array.from(activeVideoSet)) {
+        const inst = mountedVideos.get(video);
+        if (!inst) continue;
+        const nextContainer =
+          (root.VieDOM?.getContainer && root.VieDOM.getContainer(video)) ||
+          video.closest?.(".html5-video-player, .video-js, .jwplayer, .plyr") ||
+          video.parentElement ||
+          inst.container;
+        if (nextContainer && nextContainer !== inst.container) {
+          inst.container?.classList?.remove?.("vie-panel-open", "vie-toolbar-mounted");
+          inst.container = nextContainer;
+          syncCompactContainerClass(nextContainer);
+          const target = findPlayerControlTarget(video, nextContainer);
+          inst.bar = target.bar || null;
+          const mounted = insertButtonIntoTarget(inst.button, target, nextContainer);
+          inst.mountMode = mounted.mode;
+          inst.platform = mounted.platform;
+          inst.dock = mounted.dock;
+          nextContainer.classList.add("vie-toolbar-mounted");
+          if (inst.open) nextContainer.classList.add("vie-panel-open");
+          if (inst.panel && !inst.panel.classList?.contains?.("vie-panel-portaled")) {
+            nextContainer.appendChild(inst.panel);
+          }
+        }
+        if (inst.open) positionPanel(inst);
+      }
+    };
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       window.addEventListener("resize", repositionOpenPanels, { passive: true });
     }
     if (typeof document.addEventListener === "function") {
-      document.addEventListener("fullscreenchange", repositionOpenPanels);
+      document.addEventListener("fullscreenchange", handleFullscreenChange);
+      document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
     }
   }
 
@@ -386,9 +521,10 @@
     const st = root.VieCaptions?.getVideoState?.(video);
     const enabled = isSubEnabledForVideo(video, s);
     if (!enabled) return { text: "Tắt", cls: "off" };
+    if (st?.mediaTranscribeInFlight) return { text: "Đang tạo Sub", cls: "listening" };
     if (st?.audioCaptureActive) return { text: "AI Nghe", cls: "listening" };
     if (root.VieCaptions?.ytCueState?.isLyrics) return { text: "Lyrics", cls: "active" };
-    if (root.VieCaptions?.ytCueState?.cues?.length > 0 || st?.hasReceivedAnySubtitle) {
+    if (root.VieCaptions?.ytCueState?.cues?.length > 0 || st?.hasReceivedAnySubtitle || st?.syncedCues?.length > 0) {
       return { text: "CC AI", cls: "active" };
     }
     return { text: "Sẵn sàng", cls: "ready" };
@@ -403,11 +539,14 @@
     const dualEff = isDualSubEffective(s);
     const syncOffset = Number(st?.subSyncOffset ?? st?.syncOffsetSec ?? 0) || 0;
     const chatOn = Boolean(root.VieChatTranslate?.isActive?.());
+    const curRate = Number(video?.playbackRate || 1).toFixed(2);
+    const cuesLen = root.VieCaptions?.getActiveCuesForVideo?.(video)?.length || 0;
     return [
       inst?.subView || "main",
       subOn ? "1" : "0",
       status.cls,
       status.text,
+      st?.mediaTranscribeInFlight ? "1" : "0",
       st?.audioCaptureActive ? "1" : "0",
       s.targetLang || "vi",
       s.secondaryLang || "orig",
@@ -420,8 +559,19 @@
       String(s.subBottomPos ?? "6"),
       video?._vieAutoPause ? "1" : "0",
       syncOffset.toFixed(1),
-      chatOn ? "1" : "0"
+      chatOn ? "1" : "0",
+      curRate,
+      String(cuesLen)
     ].join("|");
+  }
+
+  function formatTranscriptTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
   }
 
   function renderMainView(inst) {
@@ -429,6 +579,7 @@
     const s = currentSettings || {};
     const subOn = isSubEnabledForVideo(video, s);
     const st = root.VieCaptions?.getVideoState?.(video);
+    const isTransInFlight = Boolean(st?.mediaTranscribeInFlight);
     const isListening = Boolean(st?.audioCaptureActive);
     const status = getStatusBadgeInfo(video, s);
     const langShort = getLanguageShortName(s.targetLang || "vi");
@@ -438,6 +589,11 @@
       Math.abs(Number(p.value) - Number(curSize)) < Math.abs(Number(best.value) - Number(curSize)) ? p : best,
       SIZE_PRESETS[2]
     ).value;
+    const curRate = Number(video?.playbackRate || 1);
+    const nearestRate = SPEED_PRESETS.reduce((best, r) =>
+      Math.abs(Number(r) - curRate) < Math.abs(Number(best) - curRate) ? r : best,
+      "1"
+    );
     const isDualEffective = isDualSubEffective(s);
     const displayLabel = !subOn ? "Tắt" : (isDualEffective ? "Song ngữ" : "1 dòng");
     const boxFitSub = s.subBoxFit === "fixed" ? "Khung cố định" : "Tự ôm chữ";
@@ -479,14 +635,23 @@
         </div>
       </div>
 
+      <div class="vie-pp-row vie-pp-row-seg">
+        <div class="vie-pp-label-col">
+          <span class="vie-pp-label">Tốc độ</span>
+        </div>
+        <div class="vie-pp-seg" role="group" aria-label="Tốc độ phát">
+          ${SPEED_PRESETS.map((r) => `<button type="button" class="vie-pp-seg-btn ${nearestRate === r ? "active" : ""}" data-rate="${r}">${r}x</button>`).join("")}
+        </div>
+      </div>
+
       <button type="button" class="vie-pp-row vie-pp-row-pill" data-nav="display">
         <span class="vie-pp-label">Phụ đề</span>
         <span class="vie-pp-value">${escapeHtml(displayLabel)} <span class="vie-pp-chev">›</span></span>
       </button>
 
       <div class="vie-pp-actions">
-        <button type="button" class="vie-pp-action-btn ${isListening ? "is-listening" : ""}" data-action="audio-capture">
-          <span>${isListening ? "🎙️ Đang nghe..." : "🎙️ AI Nghe & Dịch"}</span>
+        <button type="button" class="vie-pp-action-btn ${(isListening || isTransInFlight) ? "is-listening" : ""}" data-action="audio-capture">
+          <span>${isTransInFlight ? "⏳ Đang tạo Sub AI..." : (isListening ? "🎙️ Đang nghe..." : "🎙️ AI Nghe & Dịch")}</span>
         </button>
         <button type="button" class="vie-pp-action-btn" data-action="download-srt">
           <span>⬇ Tải phụ đề</span>
@@ -507,10 +672,60 @@
       <div class="vie-pp-footer">
         <span class="vie-pp-footer-label">Nhanh</span>
         <div class="vie-pp-footer-btns">
+          <button type="button" class="vie-pp-chip-btn" data-nav="transcript" title="Xem toàn bộ bản ghi phụ đề &amp; bấm nhảy tới đoạn bất kỳ">📜 Bản ghi</button>
+          <button type="button" class="vie-pp-chip-btn" data-action="loop-cue" title="Lặp 1-click câu thoại hiện tại (Alt+R)">🔁 Lặp câu</button>
           <button type="button" class="vie-pp-chip-btn" data-action="ocr-scene" title="Quét chữ & biển hiệu trên khung hình (Alt+S)">🔍 OCR</button>
           <button type="button" class="vie-pp-chip-btn" data-action="explain-scene" title="Phân tích ngữ cảnh câu phụ đề hiện tại">🎓 Ngữ cảnh</button>
           <button type="button" class="vie-pp-chip-btn ${root.VieChatTranslate?.isActive?.() ? "is-active" : ""}" data-action="toggle-chat" title="Dịch song ngữ khung chat trực tiếp (YouTube Live Chat, Twitch...)">💬 Chat</button>
         </div>
+      </div>
+    `;
+  }
+
+  function buildTranscriptRowsHtml(video, query = "") {
+    const cues = root.VieCaptions?.getActiveCuesForVideo?.(video) || [];
+    if (!cues.length) {
+      return `<div class="vie-transcript-empty">Chưa có dữ liệu phụ đề. Hãy bật CC hoặc dùng AI Nghe &amp; Dịch!</div>`;
+    }
+    const q = String(query || "").trim().toLowerCase();
+    const st = root.VieCaptions?.getVideoState?.(video);
+    const offset = Number(st?.subSyncOffset || 0) || 0;
+    const t = Math.max(0, (Number(video?.currentTime) || 0) - offset);
+    const filtered = cues.filter(
+      (c) =>
+        !q ||
+        String(c.text || "").toLowerCase().includes(q) ||
+        String(c.vi || "").toLowerCase().includes(q)
+    );
+    if (!filtered.length) {
+      return `<div class="vie-transcript-empty">Không tìm thấy câu phù hợp với "${escapeHtml(query)}".</div>`;
+    }
+    return filtered
+      .slice(0, 500)
+      .map((c) => {
+        const isActive = t >= c.start && t <= c.end;
+        const seekAt = Math.max(0, c.start + offset + 0.02);
+        return `
+          <button type="button" class="vie-transcript-row ${isActive ? "is-active" : ""}" data-seek="${seekAt.toFixed(2)}">
+            <span class="vie-transcript-ts">${escapeHtml(formatTranscriptTime(c.start + offset))}</span>
+            <span class="vie-transcript-orig">${escapeHtml(c.text || "")}</span>
+            ${c.vi ? `<span class="vie-transcript-vi">${escapeHtml(c.vi)}</span>` : ""}
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  function renderTranscriptSubView(inst) {
+    const cues = root.VieCaptions?.getActiveCuesForVideo?.(inst.video) || [];
+    return `
+      <div class="vie-pp-subhead">
+        <button type="button" class="vie-pp-back" data-nav="main">‹ Quay lại</button>
+        <span class="vie-pp-subtitle">📜 Bản ghi phụ đề (${cues.length})</span>
+      </div>
+      <input type="text" class="vie-pp-search vie-transcript-search" placeholder="Tìm trong bản ghi..." value="${escapeHtml(inst.transcriptSearch || "")}" />
+      <div class="vie-transcript-drawer">
+        ${buildTranscriptRowsHtml(inst.video, inst.transcriptSearch || "")}
       </div>
     `;
   }
@@ -676,6 +891,21 @@
           inst.lastRenderedSig = computePanelStateSig(inst);
         });
       }
+    } else if (inst.subView === "transcript") {
+      inst.panel.innerHTML = renderTranscriptSubView(inst);
+      const drawer = inst.panel.querySelector?.(".vie-transcript-drawer");
+      const activeRow = drawer?.querySelector?.(".vie-transcript-row.is-active");
+      try { activeRow?.scrollIntoView?.({ block: "nearest" }); } catch {}
+      const searchInput = inst.panel.querySelector?.(".vie-transcript-search");
+      if (searchInput) {
+        searchInput.addEventListener("input", (e) => {
+          inst.transcriptSearch = e.target?.value || "";
+          if (drawer) {
+            drawer.innerHTML = buildTranscriptRowsHtml(inst.video, inst.transcriptSearch);
+          }
+          inst.lastRenderedSig = computePanelStateSig(inst);
+        });
+      }
     } else if (inst.subView === "display") {
       inst.panel.innerHTML = renderDisplaySubView(inst);
     } else {
@@ -685,7 +915,7 @@
   }
 
   function handlePanelClick(inst, e) {
-    const target = e.target.closest?.("[data-action], [data-nav], [data-size], [data-style], [data-provider], [data-lang], [data-pos], [data-bg], [data-sync]");
+    const target = e.target.closest?.("[data-action], [data-nav], [data-size], [data-rate], [data-seek], [data-style], [data-provider], [data-lang], [data-pos], [data-bg], [data-sync]");
     if (!target) return;
     e.preventDefault();
     e.stopPropagation();
@@ -695,7 +925,35 @@
     if (target.dataset.nav) {
       inst.subView = target.dataset.nav;
       if (inst.subView !== "lang") inst.langSearch = "";
+      if (inst.subView !== "transcript") inst.transcriptSearch = "";
       root.VieDOM?.playUiSound?.("pop");
+      renderPanelContent(inst);
+      return;
+    }
+
+    if (target.dataset.seek !== undefined) {
+      const seekSec = Math.max(0, Number(target.dataset.seek) || 0);
+      root.VieDOM?.playUiSound?.("tick");
+      try { video.currentTime = seekSec; } catch {}
+      const st = root.VieCaptions?.getVideoState?.(video);
+      if (st) {
+        st.lastCueText = "";
+        st.lastText = "";
+      }
+      if (!root.VieCaptions?.renderYouTubeByTime?.(video) && !root.VieCaptions?.renderVideoSyncedCuesByTime?.(video)) {
+        root.VieCaptions?.resyncActiveCaptions?.(video);
+      }
+      inst.panel.querySelectorAll?.(".vie-transcript-row")?.forEach((row) => {
+        row.classList?.toggle?.("is-active", row === target);
+      });
+      return;
+    }
+
+    if (target.dataset.rate !== undefined) {
+      const rate = Math.max(0.25, Math.min(4, Number(target.dataset.rate) || 1));
+      root.VieDOM?.playUiSound?.("pop");
+      try { video.playbackRate = rate; } catch {}
+      root.VieCaptions?.showSyncToast?.(video, `⚡ Tốc độ phát: ${rate}x`);
       renderPanelContent(inst);
       return;
     }
@@ -788,11 +1046,16 @@
         video._vieLastAutoPauseOrig = (origEl.dataset?.rawText || origEl.textContent || "").trim();
       }
       ov?.querySelector?.(".vie-learn-autopause-btn")?.classList?.toggle?.("active", Boolean(video._vieAutoPause));
+      root.VieCaptions?.ensureVideoPlaybackTicker?.(video);
       root.VieDOM?.playUiSound?.(video._vieAutoPause ? "toggle_on" : "toggle_off");
       root.VieCaptions?.showSyncToast?.(
         video,
         video._vieAutoPause ? "⏸️ Đã bật Tự dừng sau mỗi câu (Shadowing)" : "▶️ Đã tắt Tự dừng"
       );
+      renderPanelContent(inst);
+    } else if (action === "loop-cue") {
+      root.VieDOM?.playUiSound?.("tick");
+      root.VieCaptions?.loopCurrentCue?.(video);
       renderPanelContent(inst);
     } else if (action === "reset-pos") {
       const ov = video?._vieOverlay || inst.container?.querySelector?.(".vie-overlay");
@@ -840,7 +1103,7 @@
       const ov = video?._vieOverlay || inst.container?.querySelector?.(".vie-overlay");
       const origEl = ov?.querySelector?.(".vie-orig");
       const viEl = ov?.querySelector?.(".vie-vi");
-      const dictCard = ov?.querySelector?.(".vie-dict-card");
+      const dictCard = ov?._dictCard || ov?.querySelector?.(".vie-dict-card");
       const sentence = origEl?.dataset?.rawText || origEl?.textContent?.trim() || "";
       const viText = viEl?.textContent?.trim() || "";
       if (ov && dictCard && (sentence || viText)) {
@@ -888,8 +1151,12 @@
       const insertBeforeEl = target.config?.insertBeforeSelector
         ? target.bar.querySelector(target.config.insertBeforeSelector)
         : null;
-      if (insertBeforeEl && insertBeforeEl.parentElement === target.bar) {
-        target.bar.insertBefore(btn, insertBeforeEl);
+      let directBeforeEl = insertBeforeEl;
+      while (directBeforeEl && directBeforeEl.parentElement && directBeforeEl.parentElement !== target.bar) {
+        directBeforeEl = directBeforeEl.parentElement;
+      }
+      if (directBeforeEl && directBeforeEl.parentElement === target.bar) {
+        target.bar.insertBefore(btn, directBeforeEl);
       } else if (target.config?.insertMode === "prepend" && target.bar.firstChild) {
         target.bar.insertBefore(btn, target.bar.firstChild);
       } else {
@@ -945,13 +1212,14 @@
     syncCompactContainerClass(inst.container);
     const subOn = isSubEnabledForVideo(video, currentSettings);
     const st = root.VieCaptions?.getVideoState?.(video);
+    const isTransInFlight = Boolean(st?.mediaTranscribeInFlight);
     const isListening = Boolean(st?.audioCaptureActive);
 
     if (inst.button) {
       inst.button.classList.toggle("vie-ctrl-active", subOn);
       inst.button.classList.toggle("vie-ctrl-off", !subOn);
-      inst.button.classList.toggle("vie-ctrl-listening", isListening);
-      const stateLabel = isListening ? "Đang nghe & dịch" : subOn ? "Đang bật" : "Đang tắt";
+      inst.button.classList.toggle("vie-ctrl-listening", isListening || isTransInFlight);
+      const stateLabel = isTransInFlight ? "Đang tạo Sub AI..." : isListening ? "Đang nghe & dịch" : subOn ? "Đang bật" : "Đang tắt";
       inst.button.title = `VIE-Translate (${stateLabel}) — Alt+V bật/tắt`;
       inst.button.setAttribute("aria-label", `VIE-Translate (${stateLabel})`);
     }
@@ -996,6 +1264,9 @@
       const oldInst = mountedVideos.get(oldVideo);
       const sharesContainer = oldInst && oldInst.container === container && oldVideo !== video;
       const sharesBar = Boolean(oldInst && target.bar && oldInst.bar === target.bar && oldVideo !== video);
+      if ((sharesContainer || sharesBar) && oldInst?.open && oldVideo.isConnected) {
+        return oldInst;
+      }
       if (!oldInst || !oldVideo.isConnected || sharesContainer || sharesBar) {
         try { oldInst?.button?.remove?.(); } catch {}
         try { oldInst?.panel?.remove?.(); } catch {}
@@ -1022,8 +1293,10 @@
         inst.mountMode = mounted.mode;
         inst.platform = mounted.platform;
         inst.dock = mounted.dock;
-        if (inst.panel && inst.panel.parentElement !== container) {
+        if (inst.panel && !inst.panel.classList?.contains?.("vie-panel-portaled") && inst.panel.parentElement !== container) {
           container.appendChild(inst.panel);
+        } else if (inst.open) {
+          positionPanel(inst);
         }
       } else {
         dedupeToolbarButtons(inst.button, target, container);
@@ -1066,7 +1339,8 @@
       platform: mounted.platform,
       open: false,
       subView: "main",
-      langSearch: ""
+      langSearch: "",
+      transcriptSearch: ""
     };
 
     btn.addEventListener("click", (e) => {

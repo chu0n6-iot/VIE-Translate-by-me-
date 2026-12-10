@@ -184,8 +184,12 @@
     }
 
     const splitMulti = settings.multiSpeakerSplit !== false;
+    const exportTransMap = new Map();
     const lookup = (raw) => {
       const clean = root.VieCaptions?.normalizeSubtitleText?.(raw, splitMulti) || String(raw || "").trim();
+      if (exportTransMap.has(clean)) return exportTransMap.get(clean);
+      const rawKey = String(raw || "").trim();
+      if (exportTransMap.has(rawKey)) return exportTransMap.get(rawKey);
       const ck = root.VieStorage?.getCacheKey?.(clean, settings);
       return ck ? localCache.get(ck) : null;
     };
@@ -198,7 +202,11 @@
       const entry = lookup(clean);
       const hasTrans = Boolean(entry && (typeof entry === "string" ? entry : entry.vi));
       const hasValidCueVi = Boolean(c.vi && (!c.viLang || c.viLang === settings.targetLang));
-      if (!hasTrans && !hasValidCueVi) {
+      if (hasTrans) {
+        exportTransMap.set(clean, typeof entry === "string" ? { vi: entry, sub2: "" } : entry);
+      } else if (hasValidCueVi) {
+        exportTransMap.set(clean, { vi: c.vi, sub2: c.sub2 || "" });
+      } else {
         seenMissing.add(clean);
         missingTexts.push(clean);
       }
@@ -223,9 +231,27 @@
             );
           });
           if (res?.results) {
+            for (const [src, vi] of Object.entries(res.results)) {
+              if (!src || !vi) continue;
+              const sub2 = (res.sub2Results && res.sub2Results[src]) || "";
+              const cleanSrc = root.VieCaptions?.normalizeSubtitleText?.(src, splitMulti) || String(src).trim();
+              const val = { vi, sub2 };
+              exportTransMap.set(cleanSrc, val);
+              exportTransMap.set(String(src).trim(), val);
+            }
             ingestBatchTranslations(res.results, res.sub2Results || {});
           }
         } catch {}
+      }
+      for (const c of cues) {
+        if (!c || !c.text) continue;
+        const clean = root.VieCaptions?.normalizeSubtitleText?.(c.text, splitMulti) || String(c.text || "").trim();
+        const entry = exportTransMap.get(clean);
+        if (entry?.vi) {
+          c.vi = entry.vi;
+          c.viLang = settings.targetLang || "vi";
+          if (entry.sub2) c.sub2 = entry.sub2;
+        }
       }
     }
 
@@ -509,6 +535,11 @@
     }
 
     const state = root.VieCaptions.getVideoState(video);
+    if (state?.subMuted || video?._vieOverlay?._subMuted) {
+      root.VieDOM?.hideOverlay(video);
+      return;
+    }
+
     const cleanText = root.VieCaptions.normalizeSubtitleText(rawText, settings.multiSpeakerSplit !== false);
 
     if (!cleanText) {
@@ -541,6 +572,21 @@
     if (cleanText === state.lastText) return;
     state.lastText = cleanText;
     state.currentOrigText = cleanText;
+
+    if (
+      video?._vieAutoPause &&
+      !state.hasTimedCueActive &&
+      video._vieLastAutoPauseOrig &&
+      video._vieLastAutoPauseOrig !== cleanText &&
+      !video.paused &&
+      !video.ended
+    ) {
+      video._vieLastAutoPauseOrig = cleanText;
+      try {
+        video.pause();
+        root.VieCaptions?.showSyncToast?.(video, "⏸️ Tự dừng cuối câu — Bấm Play để tiếp tục Shadowing");
+      } catch {}
+    }
 
     const ck = root.VieStorage.getCacheKey(cleanText, settings);
     if (localCache.has(ck)) {
@@ -697,11 +743,28 @@
   function scanAndWatchVideos() {
     if (!isCurrentGen()) return;
     root.VieDOM?.applySettingsToDOM(settings);
+    ensureMobileFloatingDock(settings);
     document.querySelectorAll("video").forEach((video) => {
       knownVideos.add(video);
       root.VieCaptions.watchVideo(video, onCaptionReceived);
       root.ViePlayerToolbar?.mountForVideo?.(video, settings);
     });
+  }
+
+  function isMangaToolbarActiveOnPage() {
+    if (typeof document === "undefined") return false;
+    const tb = document.getElementById("vie-manga-toolbar");
+    if (!tb) return false;
+    if (tb.style?.display === "none") return false;
+    try {
+      if (typeof getComputedStyle === "function") {
+        const cs = getComputedStyle(tb);
+        if (cs?.display === "none" || cs?.visibility === "hidden") return false;
+      }
+      const r = tb.getBoundingClientRect?.();
+      if (r && r.width === 0 && r.height === 0) return false;
+    } catch {}
+    return true;
   }
 
   function ensureMobileFloatingDock(curSettings = settings) {
@@ -719,11 +782,23 @@
       existing?.remove();
       return;
     }
-    if (existing) return;
+    const mangaVisible = isMangaToolbarActiveOnPage();
+    if (existing) {
+      if (mangaVisible) {
+        existing.classList.remove("open");
+        const tr = existing.querySelector(".vie-mobile-dock-trigger");
+        if (tr) tr.textContent = "🐸 Toad AI ▾";
+        existing.style.display = "none";
+      } else {
+        existing.style.display = "";
+      }
+      return;
+    }
 
     const dock = document.createElement("div");
     dock.id = "vie-mobile-dock";
     dock.className = "vie-mobile-dock";
+    if (mangaVisible) dock.style.display = "none";
     dock.innerHTML = `
       <div class="vie-mobile-dock-panel">
         <button type="button" class="vie-mobile-dock-btn" data-act="web">🌐 Dịch trang web</button>
@@ -737,11 +812,78 @@
     `;
 
     const trigger = dock.querySelector(".vie-mobile-dock-trigger");
-    trigger?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const open = dock.classList.toggle("open");
-      trigger.textContent = open ? "🐸 Đóng ✕" : "🐸 Toad AI ▾";
-    });
+    let draggingDock = false;
+    let draggedDock = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let startRight = 12;
+    let startBottom = 74;
+
+    if (trigger) {
+      trigger.addEventListener("pointerdown", (e) => {
+        if (e.button && e.button !== 0) return;
+        draggingDock = true;
+        draggedDock = false;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        const rect = dock.getBoundingClientRect();
+        const vw = window.innerWidth || 375;
+        const vh = window.innerHeight || 812;
+        startRight = Math.max(8, vw - rect.right);
+        startBottom = Math.max(12, vh - rect.bottom);
+        try { trigger.setPointerCapture?.(e.pointerId); } catch {}
+      });
+
+      trigger.addEventListener("pointermove", (e) => {
+        if (!draggingDock) return;
+        const dx = e.clientX - dragStartX;
+        const dy = e.clientY - dragStartY;
+        if (!draggedDock && Math.hypot(dx, dy) < 6) return;
+        draggedDock = true;
+        const vw = window.innerWidth || 375;
+        const vh = window.innerHeight || 812;
+        const dockW = dock.offsetWidth || 120;
+        const dockH = trigger.offsetHeight || 38;
+        const nextRight = Math.max(8, Math.min(vw - dockW - 8, Math.round(startRight - dx)));
+        const nextBottom = Math.max(12, Math.min(vh - dockH - 12, Math.round(startBottom - dy)));
+        dock.style.right = `${nextRight}px`;
+        dock.style.bottom = `${nextBottom}px`;
+      });
+
+      const endDockDrag = (e) => {
+        if (!draggingDock) return;
+        draggingDock = false;
+        try { trigger.releasePointerCapture?.(e.pointerId); } catch {}
+        if (draggedDock) {
+          setTimeout(() => { draggedDock = false; }, 60);
+        }
+      };
+      trigger.addEventListener("pointerup", endDockDrag);
+      trigger.addEventListener("pointercancel", endDockDrag);
+
+      trigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (draggedDock) return;
+        const open = dock.classList.toggle("open");
+        trigger.textContent = open ? "🐸 Đóng ✕" : "🐸 Toad AI ▾";
+      });
+    }
+
+    if (!window._vieMobileDockOutsideBound) {
+      window._vieMobileDockOutsideBound = true;
+      document.addEventListener(
+        "pointerdown",
+        (e) => {
+          const d = document.getElementById("vie-mobile-dock");
+          if (!d || !d.classList.contains("open")) return;
+          if (e.target && e.target.closest?.("#vie-mobile-dock")) return;
+          d.classList.remove("open");
+          const tr = d.querySelector(".vie-mobile-dock-trigger");
+          if (tr) tr.textContent = "🐸 Toad AI ▾";
+        },
+        { passive: true }
+      );
+    }
 
     dock.querySelectorAll(".vie-mobile-dock-btn").forEach((btn) => {
       btn.addEventListener("click", (e) => {
@@ -762,10 +904,14 @@
           } catch {}
         } else if (act === "manga") {
           root.VieManga?.forceActivate?.();
+          setTimeout(() => ensureMobileFloatingDock(settings), 40);
+          setTimeout(() => ensureMobileFloatingDock(settings), 250);
         } else if (act === "capture") {
           root.VieManga?.captureVisibleScreenAndScan?.();
+          setTimeout(() => ensureMobileFloatingDock(settings), 80);
         } else if (act === "snip") {
           root.VieManga?.startSnipSelection?.();
+          setTimeout(() => ensureMobileFloatingDock(settings), 80);
         } else if (act === "ocr") {
           const v = getBestTargetVideo();
           if (v) {
@@ -801,6 +947,7 @@
     root.VieStorage.onChanged((changes) => {
       let clearCache = false;
       let shouldRetranslate = false;
+      let enabledTurnedOn = false;
       for (const [k, c] of Object.entries(changes)) {
         if (k in settings) {
           settings[k] = c.newValue;
@@ -809,7 +956,10 @@
             shouldRetranslate = true;
           } else if (k === "enabled") {
             clearCache = true;
-            if (c.newValue !== false) shouldRetranslate = true;
+            if (c.newValue !== false) {
+              shouldRetranslate = true;
+              enabledTurnedOn = true;
+            }
           }
         }
       }
@@ -867,6 +1017,10 @@
           }
         }
       });
+      if (enabledTurnedOn && settings.enabled !== false && root.VieCaptions?.isYouTube?.()) {
+        const targetVid = root.VieCaptions?.getBestTargetVideo?.() || getBestTargetVideo();
+        if (targetVid) root.VieCaptions?.startYouTubePrefetch?.(targetVid);
+      }
       if (shouldRetranslate && settings.enabled !== false && Array.isArray(root.VieCaptions?.ytCueState?.cues) && root.VieCaptions.ytCueState.cues.length > 0) {
         const targetVid = root.VieCaptions?.getBestTargetVideo?.() || getBestTargetVideo();
         const curIdx = Math.max(0, root.VieCaptions?.findCueIndexAtTime?.(root.VieCaptions.ytCueState.cues, targetVid?.currentTime || 0) || 0);
@@ -945,7 +1099,7 @@
 
     // DOM Observer có bộ lọc & gom lô 120ms để tránh chạy lại khi chính extension cập nhật phụ đề
     let mutationScanTimer = null;
-    const OWN_UI_SELECTOR = ".vie-overlay, #vie-selection-bubble, .vie-toad-audio-btn, .vie-quick-sub-toggle, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel, .vie-sync-toast";
+    const OWN_UI_SELECTOR = ".vie-overlay, #vie-selection-bubble, .vie-toad-audio-btn, .vie-quick-sub-toggle, .vie-player-ctrl-btn, .vie-player-ctrl-dock, .vie-player-panel, .vie-sync-toast, #vie-mobile-dock";
     const isOwnUiNode = (node) => {
       const el = node instanceof Element ? node : node?.parentElement;
       return Boolean(el && el.closest(OWN_UI_SELECTOR));
@@ -970,6 +1124,12 @@
     }
 
     // Lắng nghe sự kiện chuyển trang ngầm (SPA) của YouTube để kích hoạt ngay phụ đề và CC
+    const isYtHost = () =>
+      Boolean(
+        root.VieCaptions?.isYouTube?.() ||
+          (typeof location !== "undefined" &&
+            /(?:^|\.)(?:youtube\.com|youtube-nocookie\.com|youtu\.be)$/i.test(String(location.hostname || "")))
+      );
     const getYtVid = (u) => {
       if (!u) return "";
       try {
@@ -978,13 +1138,10 @@
         return "";
       }
     };
-    let lastHandledVid =
-      typeof location !== "undefined" && String(location.hostname || "").includes("youtube.com")
-        ? getYtVid(location.href)
-        : "";
+    let lastHandledVid = isYtHost() ? getYtVid(location.href) : "";
     const onYouTubePageChange = () => {
       if (!isCurrentGen()) return;
-      if (!location.hostname.includes("youtube.com")) return;
+      if (!isYtHost()) return;
       const curVid = getYtVid(location.href);
       if (curVid && curVid !== lastHandledVid) {
         lastHandledVid = curVid;
@@ -1006,7 +1163,7 @@
 
     const onYouTubeNavStart = () => {
       if (!isCurrentGen()) return;
-      if (!location.hostname.includes("youtube.com")) return;
+      if (!isYtHost()) return;
       const curVid = getYtVid(location.href);
       lastHandledVid = curVid;
       reloadHintVid = "";
@@ -1029,7 +1186,7 @@
         clearInterval(urlWatchTimer);
         return;
       }
-      if (!location.hostname.includes("youtube.com")) return;
+      if (!isYtHost()) return;
       if (location.href === lastCheckedUrl) return;
       lastCheckedUrl = location.href;
       const curVid = getYtVid(lastCheckedUrl);
@@ -1139,7 +1296,11 @@
         root.VieManga?.startSnipSelection?.();
       } else if ((code === "KeyS" || k === "s") && activeVideo) {
         e.preventDefault();
-        root.VieDOM?.triggerVisualSceneOCR?.(activeVideo, activeVideo._vieOverlay);
+        const ov = activeVideo._vieOverlay || root.VieDOM?.getOrCreateOverlay?.(activeVideo, settings);
+        root.VieDOM?.triggerVisualSceneOCR?.(activeVideo, ov);
+      } else if ((code === "KeyR" || k === "r") && activeVideo) {
+        e.preventDefault();
+        root.VieCaptions?.loopCurrentCue?.(activeVideo);
       } else if ((code === "KeyL" || k === "l") && activeVideo) {
         e.preventDefault();
         const st = root.VieCaptions?.getVideoState?.(activeVideo);

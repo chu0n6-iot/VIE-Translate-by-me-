@@ -20,6 +20,7 @@ const cache = new Map();
 const inFlight = new Map();
 const contextByTab = new Map();
 const keyCooldown = new Map();
+const keyCooldownReason = new Map();
 
 const engineStats = {
   totalTranslated: 0,
@@ -34,23 +35,78 @@ const engineStats = {
   startedAt: Date.now()
 };
 
-// Khôi phục cache & key cooldown từ storage khi Service Worker khởi động lại
+function persistEngineStats() {
+  try {
+    const sess = chrome?.storage?.session;
+    if (!sess || typeof sess.set !== "function") return;
+    const p = sess.set({ vieEngineStats: { ...engineStats } }, () => void chrome.runtime?.lastError);
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  } catch {}
+}
+
+// Khôi phục cache, key cooldown & engineStats từ storage khi Service Worker khởi động lại
 let saveCacheTimer = null;
-chrome.storage.local.get({ translationCache: [], vieKeyCooldowns: {} }, (stored) => {
-  if (Array.isArray(stored.translationCache)) {
-    for (const [k, v] of stored.translationCache) {
-      if (k && v) cache.set(k, v);
+const bootHydrationPromise = Promise.all([
+  new Promise((resolve) => {
+    try {
+      if (!chrome?.storage?.local?.get) return resolve();
+      chrome.storage.local.get(
+        { translationCache: [], vieKeyCooldowns: {}, vieKeyCooldownReasons: {} },
+        (stored) => {
+          if (Array.isArray(stored?.translationCache)) {
+            for (const [k, v] of stored.translationCache) {
+              if (k && v && !cache.has(k)) cache.set(k, v);
+            }
+          }
+          if (stored?.vieKeyCooldowns && typeof stored.vieKeyCooldowns === "object") {
+            const now = Date.now();
+            const reasons =
+              stored?.vieKeyCooldownReasons && typeof stored.vieKeyCooldownReasons === "object"
+                ? stored.vieKeyCooldownReasons
+                : {};
+            for (const [k, until] of Object.entries(stored.vieKeyCooldowns)) {
+              if (k && typeof until === "number" && until > now && !keyCooldown.has(k)) {
+                keyCooldown.set(k, until);
+                if (typeof reasons[k] === "string" && reasons[k]) {
+                  keyCooldownReason.set(k, reasons[k]);
+                }
+              }
+            }
+          }
+          resolve();
+        }
+      );
+    } catch {
+      resolve();
     }
-  }
-  if (stored.vieKeyCooldowns && typeof stored.vieKeyCooldowns === "object") {
-    const now = Date.now();
-    for (const [k, until] of Object.entries(stored.vieKeyCooldowns)) {
-      if (k && typeof until === "number" && until > now) {
-        keyCooldown.set(k, until);
-      }
+  }),
+  new Promise((resolve) => {
+    try {
+      if (!chrome?.storage?.session?.get) return resolve();
+      chrome.storage.session.get({ vieEngineStats: null }, (sess) => {
+        void chrome.runtime?.lastError;
+        const saved = sess?.vieEngineStats;
+        if (saved && typeof saved === "object") {
+          engineStats.totalTranslated = Math.max(engineStats.totalTranslated, Number(saved.totalTranslated) || 0);
+          engineStats.cacheHits = Math.max(engineStats.cacheHits, Number(saved.cacheHits) || 0);
+          engineStats.aiCalls = Math.max(engineStats.aiCalls, Number(saved.aiCalls) || 0);
+          engineStats.gtxFallbacks = Math.max(engineStats.gtxFallbacks, Number(saved.gtxFallbacks) || 0);
+          engineStats.keyRotations = Math.max(engineStats.keyRotations, Number(saved.keyRotations) || 0);
+          if (!engineStats.lastRotatedAt && saved.lastRotatedAt) engineStats.lastRotatedAt = saved.lastRotatedAt;
+          if (!engineStats.lastRotatedProvider && saved.lastRotatedProvider) {
+            engineStats.lastRotatedProvider = saved.lastRotatedProvider;
+          }
+          if (!engineStats.lastProvider && saved.lastProvider) engineStats.lastProvider = saved.lastProvider;
+          if (!engineStats.lastModel && saved.lastModel) engineStats.lastModel = saved.lastModel;
+          if (saved.startedAt) engineStats.startedAt = Math.min(engineStats.startedAt, saved.startedAt);
+        }
+        resolve();
+      });
+    } catch {
+      resolve();
     }
-  }
-});
+  })
+]);
 
 function schedulePersistCache() {
   if (saveCacheTimer) return;
@@ -103,35 +159,79 @@ function detectVideoPersona(videoTitle) {
 
 const CJK_OR_THAI_TERM_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af\u0e00-\u0e7f]/;
 
-function buildUnicodeTermRegex(term) {
+function buildUnicodeTermPattern(term) {
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (CJK_OR_THAI_TERM_RE.test(term)) {
-    return new RegExp(escaped, "giu");
+    return escaped;
   }
-  try {
-    return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "giu");
-  } catch {
-    return new RegExp(`\\b${escaped}\\b`, "gi");
-  }
+  return `(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`;
 }
 
 function applyGlossaryOverrides(viText, glossary, srcText) {
   if (!viText || !Array.isArray(glossary) || !glossary.length || !srcText) return viText;
+  const lowerSrc = String(srcText).toLowerCase();
   const active = glossary
     .filter((item) => item && item.src && item.target && item.enabled !== false && item.src.trim() && item.target.trim())
     .map((item) => ({ src: item.src.trim(), target: item.target.trim() }))
-    .sort((a, b) => b.src.length - a.src.length);
+    .filter((item) => lowerSrc.includes(item.src.toLowerCase()));
   if (!active.length) return viText;
 
-  let result = viText;
-  const lowerSrc = srcText.toLowerCase();
+  // Single-pass alternation:
+  // 1) Protect already-applied targets that contain their own src (e.g. "C++" -> "Ngôn ngữ C++") so AI/GTX double-passes never recurse.
+  // 2) Match longest needles first (e.g. "Machine Learning" before "Machine").
+  const tokens = [];
   for (const item of active) {
-    if (lowerSrc.includes(item.src.toLowerCase())) {
-      const regex = buildUnicodeTermRegex(item.src);
-      result = result.replace(regex, item.target);
+    if (item.target.toLowerCase().includes(item.src.toLowerCase()) && item.target.length > item.src.length) {
+      tokens.push({
+        kind: "protect",
+        needle: item.target,
+        replacement: item.target,
+        pattern: buildUnicodeTermPattern(item.target)
+      });
     }
+    tokens.push({
+      kind: "replace",
+      needle: item.src,
+      replacement: item.target,
+      pattern: buildUnicodeTermPattern(item.src)
+    });
   }
-  return result;
+
+  tokens.sort((a, b) => {
+    const diff = b.needle.length - a.needle.length;
+    if (diff !== 0) return diff;
+    return a.kind === "protect" ? -1 : b.kind === "protect" ? 1 : 0;
+  });
+
+  const seenNeedles = new Set();
+  const uniqueTokens = [];
+  for (const tok of tokens) {
+    const k = tok.needle.toLowerCase();
+    if (seenNeedles.has(k)) continue;
+    seenNeedles.add(k);
+    uniqueTokens.push(tok);
+  }
+
+  let combinedRe;
+  try {
+    combinedRe = new RegExp(uniqueTokens.map((t) => t.pattern).join("|"), "giu");
+  } catch {
+    const fbPatterns = uniqueTokens.map((t) => {
+      const esc = t.needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return /^[a-zA-Z0-9_]+$/.test(t.needle) ? `\\b${esc}\\b` : esc;
+    });
+    combinedRe = new RegExp(fbPatterns.join("|"), "gi");
+  }
+
+  const replaceMap = new Map();
+  for (const tok of uniqueTokens) {
+    replaceMap.set(tok.needle.toLowerCase(), tok.replacement);
+  }
+
+  return String(viText).replace(combinedRe, (matched) => {
+    const mapped = replaceMap.get(matched.toLowerCase());
+    return mapped !== undefined ? mapped : matched;
+  });
 }
 
 function getTabContext(tabId, videoTitle) {
@@ -262,11 +362,18 @@ function schedulePersistKeyCooldowns() {
     try {
       const now = Date.now();
       const obj = {};
+      const reasonObj = {};
       for (const [k, until] of keyCooldown.entries()) {
-        if (k && until > now) obj[k] = until;
-        else keyCooldown.delete(k);
+        if (k && until > now) {
+          obj[k] = until;
+          const r = keyCooldownReason.get(k);
+          if (r) reasonObj[k] = r;
+        } else {
+          keyCooldown.delete(k);
+          keyCooldownReason.delete(k);
+        }
       }
-      chrome.storage?.local?.set?.({ vieKeyCooldowns: obj });
+      chrome.storage?.local?.set?.({ vieKeyCooldowns: obj, vieKeyCooldownReasons: reasonObj });
     } catch {}
   }, 400);
 }
@@ -288,8 +395,19 @@ function isQuotaError(err) {
 }
 
 function isAuthError(err) {
-  return !!(err && (err.isInvalidKey || err.status === 401 ||
+  return !!(err && (err.isInvalidKey || err.status === 401 || err.status === 403 ||
     /api_key_invalid|api key not valid|api_key_expired|invalid_api_key|invalid api key|unauthorized|revoked|suspended/i.test(err.message || "")));
+}
+
+function describeKeyErrorReason(err) {
+  if (!err) return "Cooldown";
+  if (isBillingError(err)) return "403 Billing Required";
+  if (err.status === 401 || err.status === 403 || isAuthError(err)) {
+    return `HTTP ${err.status || 401} Auth/Forbidden`;
+  }
+  if (err.status === 402) return "402 Credit/Quota Limit";
+  if (isQuotaError(err)) return `HTTP ${err.status || 429} Rate Limit`;
+  return String(err.message || "Cooldown").slice(0, 64);
 }
 
 function markKeyCooldown(key, err) {
@@ -301,6 +419,7 @@ function markKeyCooldown(key, err) {
     ? KEY_LONG_COOLDOWN_MS
     : KEY_COOLDOWN_MS;
   keyCooldown.set(clean, Date.now() + duration);
+  keyCooldownReason.set(clean, describeKeyErrorReason(err));
   schedulePersistKeyCooldowns();
 }
 
@@ -360,6 +479,23 @@ function getKeyProvider(key, settings, { allowProviderFallback = true } = {}) {
   return "";
 }
 
+function tagGenericOpenAiKey(rawKey, baseUrl) {
+  const k = sanitizeSingleKeyToken(rawKey);
+  if (!k) return "";
+  if (self.VieStorage?.detectProviderFromKey?.(k)) return k;
+  const rawBase = String(baseUrl || "https://openrouter.ai/api/v1").trim();
+  const cleanUrl = self.VieOpenAI?.cleanBase ? self.VieOpenAI.cleanBase(rawBase) : rawBase.replace(/\/+$/, "");
+  const presets = self.VieOpenAI?.PRESETS || {};
+  for (const [presetId, preset] of Object.entries(presets)) {
+    const pBase = self.VieOpenAI?.cleanBase ? self.VieOpenAI.cleanBase(preset.baseUrl) : preset.baseUrl;
+    if (pBase && cleanUrl && pBase.toLowerCase() === cleanUrl.toLowerCase()) {
+      const alias = presetId === "openai_official" ? "openai" : presetId === "huggingface" ? "hf" : presetId;
+      return `${alias}:${k}`;
+    }
+  }
+  return cleanUrl ? `${cleanUrl}|${k}` : k;
+}
+
 function buildKeyPool(settings, rawKey) {
   const primaryClean = sanitizeSingleKeyToken(rawKey);
   const backupItems = parseCleanBackupKeys(settings?.backupKeys);
@@ -417,21 +553,47 @@ function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = [
   if (cleanWin === currentPrimary && (!prevProvider || prevProvider === winningProvider)) return;
 
   // Preserve ALL valid user keys: promote winningKey to active slot and move exhausted/previous key(s) to the back of backupKeys
+  const oldOpenAiBase = settings?.openaiBaseUrl || "https://openrouter.ai/api/v1";
+  const resolvedWin =
+    winningProvider === "openai" && self.VieOpenAI?.resolveKeyAndBase
+      ? self.VieOpenAI.resolveKeyAndBase(cleanWin, oldOpenAiBase)
+      : null;
+
   const existingBackups = parseCleanBackupKeys(settings?.backupKeys).filter((k) =>
     Boolean(getKeyProvider(k, settings, { allowProviderFallback: false }))
   );
+  const demoteCandidates = [...failedKeys, currentPrimary];
+  if (winningProvider === "openai" && settings?.openaiApiKey) {
+    demoteCandidates.push(settings.openaiApiKey);
+  } else if (winningProvider === "gemini" && settings?.geminiApiKey) {
+    demoteCandidates.push(settings.geminiApiKey);
+  } else if (winningProvider === "groq" && settings?.groqApiKey) {
+    demoteCandidates.push(settings.groqApiKey);
+  }
+
   const rotatedToBack = [];
-  for (const fk of [...failedKeys, currentPrimary]) {
+  for (const fk of demoteCandidates) {
     const c = sanitizeSingleKeyToken(fk);
-    if (
-      c &&
-      c !== cleanWin &&
-      c !== "pollinations_free" &&
-      c !== "free_no_key" &&
-      getKeyProvider(c, settings, { allowProviderFallback: false }) &&
-      !rotatedToBack.includes(c)
-    ) {
-      rotatedToBack.push(c);
+    if (!c || c === cleanWin || c === "pollinations_free" || c === "free_no_key") continue;
+    const provOfC = getKeyProvider(c, settings, { allowProviderFallback: c === currentPrimary });
+    if (!provOfC) continue;
+    let storedToken = c;
+    if (provOfC === "openai" && !self.VieStorage?.detectProviderFromKey?.(c)) {
+      storedToken = tagGenericOpenAiKey(c, oldOpenAiBase) || c;
+      const until = keyCooldown.get(c);
+      if (until && until > Date.now()) {
+        keyCooldown.set(storedToken, until);
+        const r = keyCooldownReason.get(c);
+        if (r) keyCooldownReason.set(storedToken, r);
+        schedulePersistKeyCooldowns();
+      }
+    }
+    if (resolvedWin && provOfC === "openai" && self.VieOpenAI?.resolveKeyAndBase) {
+      const resC = self.VieOpenAI.resolveKeyAndBase(storedToken, oldOpenAiBase);
+      if (resC.apiKey === resolvedWin.apiKey && resC.baseUrl === resolvedWin.baseUrl) continue;
+    }
+    if (storedToken !== cleanWin && !rotatedToBack.includes(storedToken)) {
+      rotatedToBack.push(storedToken);
     }
   }
   const nextBackups = [];
@@ -461,6 +623,7 @@ function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = [
   engineStats.keyRotations++;
   engineStats.lastRotatedAt = Date.now();
   engineStats.lastRotatedProvider = winningProvider;
+  persistEngineStats();
 
   try {
     const p = self.VieStorage?.setSettings?.(patch);
@@ -615,6 +778,7 @@ async function translateGtxBatch(texts, targetLang, glossaryList = []) {
 }
 
 async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = false, nextText = "", targetLangOverride = "") {
+  await bootHydrationPromise;
   const settings = await self.VieStorage.getSettings();
   const splitMulti = settings.multiSpeakerSplit !== false;
   const cleanText = self.VieStorage?.formatMultiSpeakerDialogue
@@ -638,6 +802,7 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
     if (aiCached) {
       engineStats.cacheHits++;
       engineStats.totalTranslated++;
+      persistEngineStats();
       const sub2 = await resolveSecondaryTranslation(cleanText, secondaryLang, targetLang);
       return { vi: aiCached, sub2, provider, cached: true, isFinalAi: true };
     }
@@ -647,6 +812,7 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
   if (cached) {
     engineStats.cacheHits++;
     engineStats.totalTranslated++;
+    persistEngineStats();
     const sub2 = await resolveSecondaryTranslation(cleanText, secondaryLang, targetLang);
     return {
       vi: cached,
@@ -703,6 +869,7 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
             if (!fastPreviewOnly || provider === "gtx" || !rawKey) {
               engineStats.totalTranslated++;
               engineStats.lastProvider = "gtx";
+              persistEngineStats();
             }
           }
           return { vi, sub2, provider: "gtx" };
@@ -733,7 +900,7 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
               history: ctx.items,
               baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : settings.openaiBaseUrl,
               apiKey: isFreeAi || key === "free_no_key" ? "" : key,
-              preferredModel: isFreeAi ? "openai-fast" : (settings.openaiModel || settings.model || "auto"),
+              preferredModel: isFreeAi ? "openai-fast" : (settings.openaiModel || "auto"),
               targetLang, translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
               lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
               multiSpeakerSplit: splitMulti
@@ -765,6 +932,7 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
           engineStats.totalTranslated++;
           engineStats.lastProvider = usedProvider;
           if (result.modelUsed) engineStats.lastModel = result.modelUsed;
+          persistEngineStats();
         }
         return { vi: finalVi, sub2, provider: usedProvider, modelUsed: result.modelUsed };
       } catch (err) {
@@ -783,6 +951,7 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
         engineStats.gtxFallbacks++;
         engineStats.totalTranslated++;
         engineStats.lastProvider = "gtx";
+        persistEngineStats();
         try {
           const [rawVi, sub2] = await Promise.all([
             translateGtxMultiline(cleanText, targetLang, glossaryList),
@@ -822,6 +991,7 @@ function isWhisperNoise(text) {
 
 async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
   if (!Array.isArray(rawTexts) || !rawTexts.length) return { results: {}, sub2Results: {} };
+  await bootHydrationPromise;
   const settings = await self.VieStorage.getSettings();
   const splitMulti = settings.multiSpeakerSplit !== false;
 
@@ -865,6 +1035,9 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
       if (cachedS2) sub2Results[text] = cachedS2;
       else uncachedSub2.push(text);
     }
+  }
+  if (cleanList.length > uncached.length) {
+    persistEngineStats();
   }
 
   const sub2BatchPromise = (async () => {
@@ -925,6 +1098,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
     if (gtxCount > 0) {
       engineStats.totalTranslated += gtxCount;
       engineStats.lastProvider = "gtx";
+      persistEngineStats();
     }
     const out = { results, sub2Results, provider: "gtx" };
     if (gtxError) {
@@ -953,7 +1127,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
         glossary: batchGlossary,
         baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : settings.openaiBaseUrl,
         apiKey: isFreeAi || key === "free_no_key" ? "" : key,
-        preferredModel: isFreeAi ? "openai-fast" : (settings.openaiModel || settings.model || "auto"),
+        preferredModel: isFreeAi ? "openai-fast" : (settings.openaiModel || "auto"),
         targetLang, translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
         lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
         multiSpeakerSplit: splitMulti
@@ -1013,10 +1187,12 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
           }
         } catch {}
       }
+      persistEngineStats();
 
       return { results, provider: usedProvider, modelUsed: batchRes.modelUsed, itemProviders };
     } catch (err) {
       if (settings.fallbackToFree === false) {
+        persistEngineStats();
         return {
           results,
           provider,
@@ -1040,6 +1216,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
           }
         }
       } catch {}
+      persistEngineStats();
       return { results, provider: "gtx", modelUsed: "", itemProviders };
     }
   })();
@@ -1429,6 +1606,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "TRANSCRIBE_AUDIO") {
     (async () => {
+      await bootHydrationPromise;
       const s = await self.VieStorage.getSettings();
       if (s.whisperEnabled) {
         try {
@@ -1503,7 +1681,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "TRANSCRIBE_MEDIA_SEGMENTS") {
-    handleTranscribeMediaSegments(msg, tabId)
+    bootHydrationPromise
+      .then(() => handleTranscribeMediaSegments(msg, tabId))
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err?.message || "TRANSCRIBE_FAILED", cues: [] }));
     return true;
@@ -1526,10 +1705,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "TEST_API") {
     (async () => {
+      await bootHydrationPromise;
       const key = (msg.apiKey || "").trim();
       const p = msg.provider || self.VieStorage.detectProviderFromKey(key) || "gemini";
+      const clearCooldownsOnTestSuccess = () => {
+        if (key) {
+          keyCooldown.delete(key);
+          keyCooldownReason.delete(key);
+        }
+        if (p === "free_ai") {
+          keyCooldown.delete("pollinations_free");
+          keyCooldownReason.delete("pollinations_free");
+        }
+        self.VieGemini?.resetCooldowns?.();
+        self.VieGroq?.resetCooldowns?.();
+        self.VieOpenAI?.resetCooldowns?.();
+        self.VieGTX?.resetCooldowns?.();
+        schedulePersistKeyCooldowns();
+      };
+
       if (p === "gtx") {
+        self.VieGTX?.resetCooldowns?.();
         const sample = await self.VieGTX.translate("Hello world!", "vi");
+        clearCooldownsOnTestSuccess();
         return {
           ok: true,
           provider: "gtx",
@@ -1539,6 +1737,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         };
       }
       if (p === "free_ai") {
+        self.VieOpenAI?.resetCooldowns?.("");
         try {
           const res = await self.VieOpenAI.translateWithOpenAIAuto({
             text: "Hello world!",
@@ -1547,6 +1746,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             preferredModel: "openai-fast",
             targetLang: "vi"
           });
+          clearCooldownsOnTestSuccess();
           return {
             ok: true,
             provider: "free_ai",
@@ -1577,10 +1777,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!models.length) throw new Error("Local AI chạy rồi nhưng chưa có model. Chạy: ollama pull qwen2.5:7b");
         const modelToTest = msg.model && models.includes(msg.model) ? msg.model : models[0];
         const res = await self.VieOllama.translateWithOllama({ text: "Hello world!", baseUrl: base, preferredModel: modelToTest, targetLang: "vi" });
+        clearCooldownsOnTestSuccess();
         return { ok: true, provider: "ollama", modelUsed: res.modelUsed, availableModels: models, sample: res.vi };
       }
       if (p === "openai") {
         const base = msg.baseUrl || "https://openrouter.ai/api/v1";
+        self.VieOpenAI?.resetCooldowns?.(key);
         const models = await self.VieOpenAI.discoverModels(base, key);
         const modelToTest = msg.model && msg.model !== "auto" && models.includes(msg.model) ? msg.model : models[0];
         try {
@@ -1591,6 +1793,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             preferredModel: modelToTest,
             targetLang: "vi"
           });
+          clearCooldownsOnTestSuccess();
           return { ok: true, provider: "openai", modelUsed: res.modelUsed, availableModels: models, sample: res.vi };
         } catch (err) {
           const errMsg = err?.message || "";
@@ -1615,6 +1818,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (p === "groq") {
         try {
+          self.VieGroq?.resetCooldowns?.(key);
           const models = await self.VieGroq.discoverGroqModels(key);
           const modelToTest = msg.model && msg.model !== "auto" && models.includes(msg.model) ? msg.model : models[0];
           const res = await self.VieGroq.translateWithGroqAuto({
@@ -1623,6 +1827,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             preferredModel: modelToTest,
             targetLang: "vi"
           });
+          clearCooldownsOnTestSuccess();
           return { ok: true, provider: "groq", modelUsed: res.modelUsed, availableModels: models, sample: res.vi };
         } catch (err) {
           const errMsg = err?.message || "";
@@ -1642,6 +1847,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       // Gemini
+      self.VieGemini?.resetCooldowns?.(key);
       const models = await self.VieGemini.discoverGeminiModels(key);
       const preferredModel = models.find((m) => m.includes("flash-lite")) || models[0] || "gemini-2.5-flash-lite";
       const modelToTest = msg.model && msg.model !== "auto" && models.includes(msg.model) ? msg.model : preferredModel;
@@ -1652,6 +1858,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           preferredModel: modelToTest,
           targetLang: "vi"
         });
+        clearCooldownsOnTestSuccess();
         return { ok: true, provider: "gemini", modelUsed: res.modelUsed, availableModels: models, sample: res.vi };
       } catch (err) {
         if (isBillingError(err)) {
@@ -1685,20 +1892,69 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "AUTO_IMPORT_API_KEY") {
     (async () => {
+      await bootHydrationPromise;
       const key = (msg.apiKey || "").trim();
+      if (!key) return { ok: false, error: "API Key trống." };
+      const s = await self.VieStorage.getSettings();
+      self.VieGemini?.resetCooldowns?.(key);
       const models = await self.VieGemini.discoverGeminiModels(key);
-      const activeModel = models.find((m) => m.includes("flash-lite")) || models[0] || "gemini-2.5-flash-lite";
+      const preferredModel = models.find((m) => m.includes("flash-lite")) || models[0] || "gemini-2.5-flash-lite";
+
+      let activeModel = preferredModel;
+      let verified = false;
+      let quotaWarning = "";
+      try {
+        const testRes = await self.VieGemini.translateWithGeminiAuto({
+          text: "Hello",
+          apiKey: key,
+          preferredModel,
+          targetLang: "vi"
+        });
+        verified = true;
+        activeModel = testRes?.modelUsed || preferredModel;
+      } catch (err) {
+        if (isBillingError(err)) {
+          return { ok: false, isBillingRequired: true, error: BILLING_REQUIRED_HELP };
+        }
+        if (isQuotaError(err)) {
+          verified = false;
+          quotaWarning = "Key hợp lệ nhưng đang tạm chạm giới hạn (429). Đã lưu vào kho để tự xoay vòng!";
+        } else {
+          return { ok: false, error: err?.message || "API Key Gemini không hợp lệ hoặc chưa kích hoạt." };
+        }
+      }
+
+      const prevBackups = parseCleanBackupKeys(s.backupKeys);
+      const nextBackups = [...prevBackups];
+      for (const oldK of [
+        sanitizeSingleKeyToken(s.geminiApiKey),
+        self.VieStorage?.detectProviderFromKey?.(s.apiKey) === "gemini" ? sanitizeSingleKeyToken(s.apiKey) : ""
+      ]) {
+        if (oldK && oldK !== key && !nextBackups.includes(oldK)) {
+          nextBackups.push(oldK);
+        }
+      }
+
+      if (verified) {
+        keyCooldown.delete(key);
+        keyCooldownReason.delete(key);
+        schedulePersistKeyCooldowns();
+      }
+
       await self.VieStorage.setSettings({
         provider: "gemini",
         apiKey: key,
         geminiApiKey: key,
-        verifiedKey: key,
+        backupKeys: nextBackups.join("\n"),
+        verifiedKey: verified ? key : "",
         detectedModel: activeModel,
         model: "auto",
         availableModels: models,
         lastAutoImportAt: Date.now()
       });
-      return { ok: true, modelUsed: activeModel };
+      return verified
+        ? { ok: true, modelUsed: activeModel }
+        : { ok: true, modelUsed: activeModel, isQuotaExceeded: true, warning: quotaWarning };
     })()
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err.message }));
@@ -1718,6 +1974,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "LOOKUP_WORD") {
     (async () => {
+      await bootHydrationPromise;
       const s = await self.VieStorage.getSettings();
       const targetLang = s.targetLang || "vi";
       const rawSourceLang = String(msg.sourceLang || "").trim();
@@ -1768,7 +2025,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               prov === "free_ai" || key === "pollinations_free"
                 ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", "https://text.pollinations.ai/openai", "", "openai-fast", targetLang, sourceLangHint)
                 : prov === "openai"
-                ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", s.openaiBaseUrl, key === "free_no_key" ? "" : key, s.openaiModel || s.model, targetLang, sourceLangHint)
+                ? self.VieOpenAI.lookupWordWithOpenAI(msg.word, msg.sentence || "", s.openaiBaseUrl, key === "free_no_key" ? "" : key, s.openaiModel || "auto", targetLang, sourceLangHint)
                 : prov === "groq"
                 ? self.VieGroq.lookupWordWithGroq(msg.word, aiSentence, key, targetLang)
                 : self.VieGemini.lookupWordWithGemini(msg.word, aiSentence, key, targetLang)
@@ -1781,6 +2038,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             ? self.VieStorage.normalizeLookupResult(enrichedRes, msg.word, msg.sentence || "")
             : enrichedRes;
           engineStats.aiCalls++;
+          persistEngineStats();
           setCached(dictCacheKey, normalized);
           return normalized;
         }
@@ -1794,6 +2052,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "EXPLAIN_SCENE") {
     (async () => {
+      await bootHydrationPromise;
       const s = await self.VieStorage.getSettings();
       const targetLang = s.targetLang || "vi";
       const { provider, rawKey } = resolveProviderConfig(s);
@@ -1811,7 +2070,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             prov === "free_ai" || key === "pollinations_free"
               ? self.VieOpenAI.explainSceneWithOpenAI({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, baseUrl: "https://text.pollinations.ai/openai", apiKey: "", preferredModel: "openai-fast", targetLang })
               : prov === "openai"
-              ? self.VieOpenAI.explainSceneWithOpenAI({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, baseUrl: s.openaiBaseUrl, apiKey: key === "free_no_key" ? "" : key, preferredModel: s.openaiModel || s.model, targetLang })
+              ? self.VieOpenAI.explainSceneWithOpenAI({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, baseUrl: s.openaiBaseUrl, apiKey: key === "free_no_key" ? "" : key, preferredModel: s.openaiModel || "auto", targetLang })
               : prov === "groq"
               ? self.VieGroq.explainSceneWithGroq({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, apiKey: key, targetLang })
               : self.VieGemini.explainSceneWithGemini({ sentence: msg.sentence, vi: msg.vi, focusWord: msg.focusWord, apiKey: key, targetLang })
@@ -1918,11 +2177,118 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  function normalizeSeriesGlossary(rawSeriesGlossary) {
+    if (!rawSeriesGlossary) return [];
+    const out = [];
+    if (Array.isArray(rawSeriesGlossary)) {
+      for (const item of rawSeriesGlossary) {
+        if (!item || item.enabled === false) continue;
+        const src = String(item.src || "").trim();
+        const target = String(item.target || "").trim();
+        if (src && target) out.push({ src, target, enabled: true });
+      }
+      return out;
+    }
+    if (typeof rawSeriesGlossary === "string") {
+      for (const line of rawSeriesGlossary.split(/[\r\n]+/)) {
+        const clean = line.trim();
+        if (!clean || clean.startsWith("#") || clean.startsWith("//")) continue;
+        const m = clean.match(/^(.+?)\s*(?:=>|->|=|:)\s*(.+)$/);
+        if (m) {
+          const src = m[1].trim();
+          const target = m[2].trim();
+          if (src && target) out.push({ src, target, enabled: true });
+        }
+      }
+    }
+    return out;
+  }
+
+  function mergeMangaGlossaries(baseGlossary, rawSeriesGlossary) {
+    const seriesEntries = normalizeSeriesGlossary(rawSeriesGlossary);
+    const baseEntries = Array.isArray(baseGlossary)
+      ? baseGlossary
+          .filter((g) => g && g.enabled !== false && g.src && g.target && String(g.src).trim() && String(g.target).trim())
+          .map((g) => ({ src: String(g.src).trim(), target: String(g.target).trim(), enabled: true }))
+      : [];
+    if (!seriesEntries.length) return baseEntries;
+    const merged = [...seriesEntries];
+    const seen = new Set(seriesEntries.map((g) => g.src.toLowerCase()));
+    for (const item of baseEntries) {
+      const k = item.src.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }
+
+  function resolvePoolEntryProviderInfo(key, settings) {
+    const baseProv = getKeyProvider(key, settings, { allowProviderFallback: true });
+    if (baseProv === "openai") {
+      const resolved = self.VieOpenAI?.resolveKeyAndBase?.(
+        key,
+        settings?.openaiBaseUrl || "https://openrouter.ai/api/v1"
+      );
+      const baseUrl = resolved?.baseUrl || settings?.openaiBaseUrl || "";
+      const presets = self.VieOpenAI?.PRESETS || {};
+      for (const [presetId, preset] of Object.entries(presets)) {
+        const pBase = self.VieOpenAI?.cleanBase ? self.VieOpenAI.cleanBase(preset.baseUrl) : preset.baseUrl;
+        if (pBase && baseUrl && pBase.toLowerCase() === baseUrl.toLowerCase()) {
+          return { provider: presetId, baseProvider: "openai", label: preset.name };
+        }
+      }
+      return { provider: "openai", baseProvider: "openai", label: "OpenAI-Compatible" };
+    }
+    if (baseProv === "groq") return { provider: "groq", baseProvider: "groq", label: "Groq Cloud" };
+    if (baseProv === "gemini") return { provider: "gemini", baseProvider: "gemini", label: "Google Gemini" };
+    return { provider: baseProv || "unknown", baseProvider: baseProv || "unknown", label: baseProv || "Unknown" };
+  }
+
+  function buildPoolHealth(settings) {
+    const now = Date.now();
+    const activeCfg = resolveProviderConfig(settings);
+    const rawPool = buildKeyPool(
+      settings,
+      activeCfg.rawKey || settings?.apiKey || settings?.geminiApiKey || settings?.groqApiKey || settings?.openaiApiKey || ""
+    );
+    const realKeys = rawPool.filter((k) => k && k !== "pollinations_free" && k !== "free_no_key");
+    return realKeys.map((k) => {
+      const info = resolvePoolEntryProviderInfo(k, settings);
+      const until = keyCooldown.get(k) || 0;
+      const cooldownSec = until > now ? Math.max(1, Math.ceil((until - now) / 1000)) : 0;
+      if (until && until <= now) {
+        keyCooldown.delete(k);
+        keyCooldownReason.delete(k);
+      }
+      const active = Boolean(activeCfg.rawKey && k === activeCfg.rawKey && cooldownSec === 0);
+      const reason =
+        cooldownSec > 0
+          ? (keyCooldownReason.get(k) || "Cooldown")
+          : active
+          ? "Active"
+          : "Standby";
+      return {
+        masked: self.VieStorage?.maskKey ? self.VieStorage.maskKey(k) : k,
+        provider: info.provider,
+        label: info.label,
+        active,
+        cooldownSec,
+        reason
+      };
+    });
+  }
+
   if (msg.type === "TRANSLATE_MANGA_BATCH") {
     (async () => {
+      await bootHydrationPromise;
       const s = await self.VieStorage.getSettings();
       const targetLang = s.targetLang || "vi";
-      const glossary = Array.isArray(s.customGlossary) ? s.customGlossary : [];
+      const glossary = mergeMangaGlossaries(s.customGlossary, msg.seriesGlossary);
+      const rawSeriesPronouns = typeof msg.seriesPronouns === "string" ? msg.seriesPronouns.trim() : "";
+      const seriesPronouns = rawSeriesPronouns && rawSeriesPronouns.toLowerCase() !== "auto" ? rawSeriesPronouns : "";
+      const effectivePronounStyle = seriesPronouns || s.pronounStyle || "auto";
       const previousLines = Array.isArray(msg.previousLines) ? msg.previousLines : [];
       const regions = Array.isArray(msg.regions) ? msg.regions : [];
       if (!regions.length) return { ok: true, regions: [] };
@@ -1946,7 +2312,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               preferredModel: preferredGeminiModel,
               targetLang,
               translationStyle: s.translationStyle || "natural",
-              pronounStyle: s.pronounStyle || "auto",
+              pronounStyle: effectivePronounStyle,
+              seriesPronouns,
               glossary
             });
             if (failedGemKeys.length > 0) promoteWorkingKey(s, apiKey, "gemini", failedGemKeys);
@@ -1954,6 +2321,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             engineStats.lastProvider = "gemini";
             if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
             engineStats.totalTranslated += regions.length;
+            persistEngineStats();
             return res;
           } catch (err) {
             failedGemKeys.push(apiKey);
@@ -1988,7 +2356,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             history,
             targetLang,
             translationStyle: s.translationStyle || "natural",
-            pronounStyle: s.pronounStyle || "auto",
+            pronounStyle: effectivePronounStyle,
+            lockedPronounPair: seriesPronouns,
             softenProfanity: s.softenProfanity !== false,
             multiSpeakerSplit: false
           };
@@ -2009,7 +2378,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                   ...common,
                   baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : s.openaiBaseUrl,
                   apiKey: isFreeAi || key === "free_no_key" ? "" : key,
-                  preferredModel: isFreeAi ? "openai-fast" : (s.openaiModel || s.model || "auto")
+                  preferredModel: isFreeAi ? "openai-fast" : (s.openaiModel || "auto")
                 });
               }
               return usedProv === "groq"
@@ -2023,6 +2392,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             engineStats.lastProvider = usedProv;
             if (aiOut?.modelUsed) engineStats.lastModel = aiOut.modelUsed;
             engineStats.totalTranslated += regions.length;
+            persistEngineStats();
             return {
               ok: true,
               provider: usedProv,
@@ -2051,6 +2421,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           .replace(/\s+([,.;:!?])/g, "$1")
           .trim();
       engineStats.totalTranslated += regions.length;
+      persistEngineStats();
       return {
         ok: true,
         fallback: true,
@@ -2075,10 +2446,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "SCAN_MANGA_PAGE") {
     (async () => {
+      await bootHydrationPromise;
       const s = await self.VieStorage.getSettings();
       const targetLang = s.targetLang || "vi";
       const previousLines = Array.isArray(msg.previousLines) ? msg.previousLines : [];
-      const glossary = Array.isArray(s.customGlossary) ? s.customGlossary : [];
+      const glossary = mergeMangaGlossaries(s.customGlossary, msg.seriesGlossary);
+      const rawSeriesPronouns = typeof msg.seriesPronouns === "string" ? msg.seriesPronouns.trim() : "";
+      const seriesPronouns = rawSeriesPronouns && rawSeriesPronouns.toLowerCase() !== "auto" ? rawSeriesPronouns : "";
+      const effectivePronounStyle = seriesPronouns || s.pronounStyle || "auto";
       const now = Date.now();
       const fullPool = buildKeyPool(s, s.apiKey || s.geminiApiKey || s.openaiApiKey || s.groqApiKey || "");
       const allGeminiKeys = fullPool
@@ -2126,7 +2501,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               previousLines,
               glossary,
               translationStyle: s.translationStyle || "natural",
-              pronounStyle: s.pronounStyle || "auto"
+              pronounStyle: effectivePronounStyle,
+              seriesPronouns
             });
             if (failedKeys.length > 0 || (s.apiKey && apiKey !== s.apiKey.trim() && s.provider === "gemini")) {
               promoteWorkingKey(s, apiKey, "gemini", failedKeys);
@@ -2134,6 +2510,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             engineStats.aiCalls++;
             engineStats.lastProvider = "gemini";
             if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+            persistEngineStats();
             return normalizeVisionResult(res);
           } catch (err) {
             lastErrMsg = err?.message || lastErrMsg;
@@ -2164,13 +2541,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               previousLines,
               glossary,
               translationStyle: s.translationStyle || "natural",
-              pronounStyle: s.pronounStyle || "auto"
+              pronounStyle: effectivePronounStyle,
+              seriesPronouns
             });
             if (Array.isArray(res?.regions)) {
               if (failedKeys.length > 0) promoteWorkingKey(s, apiKey, "groq", failedKeys);
               engineStats.aiCalls++;
               engineStats.lastProvider = "groq";
               if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+              persistEngineStats();
               return normalizeVisionResult(res);
             }
           } catch (err) {
@@ -2197,18 +2576,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               mimeType: msg.mimeType || "image/jpeg",
               baseUrl: s.openaiBaseUrl,
               apiKey,
-              preferredModel: s.openaiModel || s.model || "auto",
+              preferredModel: s.openaiModel || "auto",
               targetLang,
               previousLines,
               glossary,
               translationStyle: s.translationStyle || "natural",
-              pronounStyle: s.pronounStyle || "auto"
+              pronounStyle: effectivePronounStyle,
+              seriesPronouns
             });
             if (Array.isArray(res?.regions)) {
               if (failedKeys.length > 0) promoteWorkingKey(s, apiKey, "openai", failedKeys);
               engineStats.aiCalls++;
               engineStats.lastProvider = "openai";
               if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+              persistEngineStats();
               return normalizeVisionResult(res);
             }
           } catch (err) {
@@ -2229,9 +2610,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const tryOllamaVision = async () => {
         if (!self.VieOllama?.scanImageWithOllama) return null;
         try {
+          const seriesGlossHint = glossary.length
+            ? `\nMandatory glossary: ${glossary.slice(0, 20).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
+            : "";
+          const seriesPronHint = seriesPronouns ? `\nSeries pronoun lock: ${seriesPronouns}` : "";
           const ocrPrompt = `Analyze this manga/comic page and detect every readable speech bubble, thought bubble, narration box, or prominent SFX.
 Return ONLY valid JSON:
-{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent"}]}`;
+{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent"}]}${seriesPronHint}${seriesGlossHint}`;
           const localRes = await self.VieOllama.scanImageWithOllama({
             imageBase64: msg.imageBase64,
             mimeType: msg.mimeType || "image/jpeg",
@@ -2243,6 +2628,7 @@ Return ONLY valid JSON:
             engineStats.aiCalls++;
             engineStats.lastProvider = "ollama";
             if (localRes?.modelUsed) engineStats.lastModel = localRes.modelUsed;
+            persistEngineStats();
             return normalizeVisionResult(localRes);
           }
         } catch (err) {
@@ -2301,6 +2687,7 @@ Return ONLY valid JSON:
 
   if (msg.type === "SCAN_SCREEN_TEXT") {
     (async () => {
+      await bootHydrationPromise;
       const s = await self.VieStorage.getSettings();
       const now = Date.now();
       const allGemKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "")
@@ -2350,6 +2737,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
 
   if (msg.type === "TRANSLATE_PAGE_BATCH") {
     (async () => {
+      await bootHydrationPromise;
       const rawTexts = Array.isArray(msg.texts) ? msg.texts : [];
       const cleanList = Array.from(new Set(rawTexts.map((t) => String(t || "").trim()).filter(Boolean))).slice(0, 16);
       if (!cleanList.length) return { ok: true, results: {} };
@@ -2370,6 +2758,9 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
         } else {
           uncached.push(text);
         }
+      }
+      if (cleanList.length > uncached.length) {
+        persistEngineStats();
       }
 
       if (!uncached.length) return { ok: true, results, provider, cached: true };
@@ -2395,7 +2786,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
                 ...common,
                 baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : s.openaiBaseUrl,
                 apiKey: isFreeAi || key === "free_no_key" ? "" : key,
-                preferredModel: isFreeAi ? "openai-fast" : (s.openaiModel || s.model)
+                preferredModel: isFreeAi ? "openai-fast" : (s.openaiModel || "auto")
               });
             }
             return usedProvider === "groq"
@@ -2427,6 +2818,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
             }
           }
           engineStats.totalTranslated += uncached.length;
+          persistEngineStats();
           return { ok: true, results, provider: usedProvider, modelUsed: out?.modelUsed };
         } catch (err) {
           if (s.fallbackToFree === false) {
@@ -2447,6 +2839,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
         }
       }
       engineStats.totalTranslated += uncached.length;
+      persistEngineStats();
       return { ok: true, results, provider: "gtx" };
     })()
       .then(sendResponse)
@@ -2455,26 +2848,108 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
   }
 
   if (msg.type === "GET_ENGINE_STATS") {
-    const now = Date.now();
-    let cooldownKeysCount = 0;
-    for (const [k, until] of keyCooldown.entries()) {
-      if (k === "pollinations_free" || k === "free_no_key") continue;
-      if (until > now) cooldownKeysCount++;
-    }
-    sendResponse({
-      ok: true,
-      stats: { ...engineStats },
-      cacheSize: cache.size,
-      cooldownKeysCount
-    });
-    return false;
+    (async () => {
+      await bootHydrationPromise;
+      const s = await self.VieStorage.getSettings();
+      const now = Date.now();
+      let cooldownKeysCount = 0;
+      for (const [k, until] of keyCooldown.entries()) {
+        if (k === "pollinations_free" || k === "free_no_key") continue;
+        if (until > now) cooldownKeysCount++;
+      }
+      const poolHealth = buildPoolHealth(s);
+      return {
+        ok: true,
+        stats: { ...engineStats },
+        cacheSize: cache.size,
+        cooldownKeysCount,
+        poolHealth
+      };
+    })()
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err?.message || "Stats error" }));
+    return true;
+  }
+
+  if (msg.type === "TEST_ALL_POOL_KEYS") {
+    (async () => {
+      await bootHydrationPromise;
+      const s = await self.VieStorage.getSettings();
+      const activeCfg = resolveProviderConfig(s);
+      const rawPool = buildKeyPool(
+        s,
+        activeCfg.rawKey || s?.apiKey || s?.geminiApiKey || s?.groqApiKey || s?.openaiApiKey || ""
+      );
+      const realKeys = rawPool.filter((k) => k && k !== "pollinations_free" && k !== "free_no_key");
+      const results = await Promise.all(
+        realKeys.map(async (k) => {
+          const info = resolvePoolEntryProviderInfo(k, s);
+          const masked = self.VieStorage?.maskKey ? self.VieStorage.maskKey(k) : k;
+          try {
+            if (info.baseProvider === "groq") {
+              self.VieGroq?.resetCooldowns?.(k);
+              await self.VieGroq.translateWithGroqAuto({
+                text: "Hello",
+                apiKey: k,
+                preferredModel: "auto",
+                targetLang: "vi"
+              });
+            } else if (info.baseProvider === "openai") {
+              self.VieOpenAI?.resetCooldowns?.(k);
+              await self.VieOpenAI.translateWithOpenAIAuto({
+                text: "Hello",
+                baseUrl: s.openaiBaseUrl,
+                apiKey: k,
+                preferredModel: s.openaiModel || "auto",
+                targetLang: "vi"
+              });
+            } else {
+              self.VieGemini?.resetCooldowns?.(k);
+              await self.VieGemini.translateWithGeminiAuto({
+                text: "Hello",
+                apiKey: k,
+                preferredModel: "auto",
+                targetLang: "vi"
+              });
+            }
+            keyCooldown.delete(k);
+            keyCooldownReason.delete(k);
+            return { masked, provider: info.provider, label: info.label, ok: true, status: 200, error: "" };
+          } catch (err) {
+            const status =
+              Number(err?.status) ||
+              (isBillingError(err) ? 403 : isQuotaError(err) ? 429 : isAuthError(err) ? 401 : 500);
+            if (isBillingError(err) || isQuotaError(err) || isAuthError(err)) {
+              markKeyCooldown(k, err);
+            }
+            return {
+              masked,
+              provider: info.provider,
+              label: info.label,
+              ok: false,
+              status,
+              error: isBillingError(err) ? BILLING_REQUIRED_HELP : (err?.message || `HTTP ${status}`)
+            };
+          }
+        })
+      );
+      schedulePersistKeyCooldowns();
+      return { ok: true, results };
+    })()
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err?.message || "Lỗi kiểm tra kho key", results: [] }));
+    return true;
   }
 
   if (msg.type === "RESET_COOLDOWNS") {
     keyCooldown.clear();
+    keyCooldownReason.clear();
     self.VieGTX?.resetMirrorCooldowns?.();
+    self.VieGTX?.resetCooldowns?.();
     self.VieOpenAI?.resetCooldowns?.();
-    try { chrome.storage?.local?.remove?.(["vieKeyCooldowns"]); } catch {}
+    self.VieGemini?.resetCooldowns?.();
+    self.VieGroq?.resetCooldowns?.();
+    try { chrome.storage?.local?.remove?.(["vieKeyCooldowns", "vieKeyCooldownReasons"]); } catch {}
     sendResponse({ ok: true });
     return false;
   }
@@ -2693,7 +3168,7 @@ async function hotReinjectOpenTabs(noticeMeta = null) {
               }
               document
                 .querySelectorAll(
-                  ".vie-overlay, .vie-player-panel, .vie-player-ctrl-btn, .vie-ctrl-yt, .vie-ctrl-native, .vie-ctrl-dock, .vie-player-ctrl-dock, .vie-toad-audio-btn, .vie-quick-sub-toggle, #vie-mobile-dock, #vie-selection-bubble, .vie-reload-hint, .vie-update-toast"
+                  ".vie-overlay, .vie-player-panel, .vie-player-ctrl-btn, .vie-ctrl-yt, .vie-ctrl-native, .vie-ctrl-dock, .vie-player-ctrl-dock, .vie-toad-audio-btn, .vie-quick-sub-toggle, #vie-mobile-dock, #vie-selection-bubble, #vie-aistudio-assistant, .vie-reload-hint, .vie-update-toast"
                 )
                 .forEach((el) => el.remove());
               document.querySelectorAll(".vie-player-active, .vie-compact-video").forEach((el) => {
@@ -2724,8 +3199,9 @@ async function hotReinjectOpenTabs(noticeMeta = null) {
           },
           args: [toastMsg, showBanner]
         });
+        const hostName = (() => { try { return new URL(tab.url).hostname; } catch { return ""; } })();
         try {
-          const isYtTab = /(?:^|\.)youtube\.com$|(?:^|\.)youtu\.be$/i.test((() => { try { return new URL(tab.url).hostname; } catch { return ""; } })());
+          const isYtTab = /(?:^|\.)youtube\.com$|(?:^|\.)youtu\.be$/i.test(hostName);
           if (isYtTab) {
             await chrome.scripting.executeScript({
               target: { tabId: tab.id },
@@ -2737,6 +3213,17 @@ async function hotReinjectOpenTabs(noticeMeta = null) {
               target: { tabId: tab.id, allFrames: true },
               world: "MAIN",
               files: ["content/media-hook.js"]
+            });
+          }
+          if (/(?:^|\.)aistudio\.google\.com$/i.test(hostName)) {
+            await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              world: "MAIN",
+              files: ["content/aistudio-page-hook.js"]
+            });
+            await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              files: ["content/aistudio-helper.js"]
             });
           }
         } catch {}

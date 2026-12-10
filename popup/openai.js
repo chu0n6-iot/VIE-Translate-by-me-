@@ -154,12 +154,31 @@
     save();
   });
 
+  function inferBaseUrlFromKeyInput(raw, currentUrl) {
+    if (typeof VieOpenAI !== "undefined" && VieOpenAI?.resolveKeyAndBase) {
+      return VieOpenAI.resolveKeyAndBase(raw, currentUrl).baseUrl;
+    }
+    if (typeof VieStorage !== "undefined" && VieStorage?.inferOpenAiBaseUrlFromKey) {
+      if (VieStorage.detectProviderFromKey?.(raw) === "openai") {
+        return VieStorage.inferOpenAiBaseUrlFromKey(raw, currentUrl);
+      }
+    }
+    const colon = raw.match(/^([a-z_]{2,16}):(.*)$/i);
+    if (colon) {
+      const alias = colon[1].toLowerCase();
+      if (alias === "hf" || alias === "huggingface") return "https://router.huggingface.co/v1";
+    }
+    return currentUrl;
+  }
+
   keyInput.addEventListener("input", () => {
     const raw = keyInput.value.trim();
-    if (!raw || typeof VieStorage === "undefined" || !VieStorage?.inferOpenAiBaseUrlFromKey) return;
-    if (VieStorage.detectProviderFromKey?.(raw) !== "openai") return;
+    if (!raw) return;
+    const is2CharPrefix = /^([a-z_]{2,16}):.+$/i.test(raw);
+    const detected = typeof VieStorage !== "undefined" ? VieStorage.detectProviderFromKey?.(raw) : "";
+    if (detected !== "openai" && !is2CharPrefix) return;
     const currentUrl = urlInput.value.trim();
-    const inferred = VieStorage.inferOpenAiBaseUrlFromKey(raw, currentUrl);
+    const inferred = inferBaseUrlFromKeyInput(raw, currentUrl);
     if (inferred && inferred !== currentUrl) {
       urlInput.value = inferred;
       modelSel.innerHTML = '<option value="">(tự chọn model tốt nhất / :free)</option>';

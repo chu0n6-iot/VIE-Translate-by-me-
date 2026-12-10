@@ -99,18 +99,18 @@
   }
 
   function detectLanguageForSpeech(text, langHint = "") {
-    if (langHint && langHint !== "orig" && langHint !== "none" && langHint !== "all" && langHint !== "auto") {
-      if (/[\u3040-\u30ff]/.test(langHint)) return "ja-JP";
-      const bcpMap = root.VieStorage?.LANG_BCP47_MAP || {};
-      if (bcpMap[langHint]) return bcpMap[langHint];
-      if (/^[a-z]{2,3}-[A-Z]{2,4}$/.test(langHint)) return langHint;
-      const norm = root.VieStorage?.normalizeSourceLangCode?.(langHint, "");
-      if (norm && bcpMap[norm]) return bcpMap[norm];
-      if (langHint.includes("-")) return langHint;
-    }
     const s = cleanTextForSpeech(text);
+    const rawHint = String(langHint || "").trim();
+    let cleanHint = (!rawHint || /^(?:orig|none|all|auto)$/i.test(rawHint)) ? "" : rawHint;
+    const hasNonLatin = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u097f\u0370-\u03ff\u0590-\u05ff]/.test(s);
+    if (cleanHint && hasNonLatin && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,4})?$/i.test(cleanHint)) {
+      const baseCode = cleanHint.split(/[-_]/)[0].toLowerCase();
+      if (!/^(?:ja|zh|ko|th|ru|uk|ar|hi|bn|el|he)$/.test(baseCode)) {
+        cleanHint = "";
+      }
+    }
     if (typeof root.VieStorage?.detectLanguageForSpeech === "function") {
-      return root.VieStorage.detectLanguageForSpeech(s, langHint);
+      return root.VieStorage.detectLanguageForSpeech(s, cleanHint);
     }
     if (/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(s)) {
       if (/[\u3040-\u309f\u30a0-\u30ff]/.test(s)) return "ja-JP";
@@ -124,7 +124,6 @@
     if (/[\u0980-\u09ff]/.test(s)) return "bn-BD";
     if (/[\u0370-\u03ff]/.test(s)) return "el-GR";
     if (/[\u0590-\u05ff]/.test(s)) return "he-IL";
-    // Chỉ nhận tiếng Việt khi có chữ/dấu đặc trưng riêng của tiếng Việt (không nuốt à, â, è, é, ê, ô của tiếng Pháp!)
     if (
       /[ăđơưĂĐƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹẠẢẤẦẨẪẬẮẰẲẴẶẸẺẼẾỀỂỄỆỈỊỌỎỐỒỔỖỘỚỜỞỠỢỤỦỨỪỬỮỰỲỴỶỸ]/.test(s) ||
       /\b(?:không|được|nhưng|của|những|người|trong|chúng|mình|tôi|bạn)\b/i.test(s)
@@ -272,6 +271,13 @@
     } catch {}
   }
 
+  function getLocalCalendarDateStr(dateObj = new Date()) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const d = String(dateObj.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
   async function saveWordToVocab(item, saveBtnEl) {
     try {
       const stored = await chrome.storage.local.get({
@@ -360,7 +366,7 @@
 
       const storagePatch = { savedVocab: list.slice(0, 300) };
       if (isNewWord) {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = getLocalCalendarDateStr();
         const prevStats = (stored.toadStats && typeof stored.toadStats === "object")
           ? stored.toadStats
           : { xp: 0, streakDays: 0, lastStudyDate: "" };
@@ -385,10 +391,12 @@
 
       await chrome.storage.local.set(storagePatch);
       if (saveBtnEl) {
-        saveBtnEl.textContent = "✓ Đã lưu!";
+        const isMiniHdr = Boolean(saveBtnEl.classList?.contains?.("vie-quick-save-hdr-btn"));
+        const resetLabel = isMiniHdr ? "⭐" : "⭐ Lưu từ";
+        saveBtnEl.textContent = isMiniHdr ? "✓" : "✓ Đã lưu!";
         saveBtnEl.classList.add("vie-dict-saved");
         setTimeout(() => {
-          saveBtnEl.textContent = "⭐ Lưu từ";
+          saveBtnEl.textContent = resetLabel;
           saveBtnEl.classList.remove("vie-dict-saved");
         }, 1600);
       }
@@ -410,13 +418,21 @@
 
   const SPACELESS_SCRIPT_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u0e00-\u0e7f]/;
   const TRIM_PUNCT_RE =
-    /^[.,!?;:"“”'‘’«»¿¡()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+|[.,!?;:"“”'‘’«»¿¡()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+$/g;
+    /^[.,!?;:"“”'‘’«»¿¡؟،؛()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+|[.,!?;:"“”'‘’«»¿¡؟،؛()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+$/g;
   const TRIM_OUTER_NO_APOS_RE =
-    /^[.,!?;:"“”«»¿¡()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+|[.,!?;:"“”«»¿¡()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+$/g;
+    /^[.,!?;:"“”«»¿¡؟،؛()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+|[.,!?;:"“”«»¿¡؟،؛()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+$/g;
+  const TRIM_NON_DOT_OUTER_RE =
+    /^[,!?;:"“”«»¿¡؟،؛()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+|[,!?;:"“”«»¿¡؟،؛()\[\]{}<>…\-–—\/。，！？、「」『』（）【】《》〈〉：；·♪♫♬♩♯]+$/g;
+  const SPECIAL_TECH_TOKEN_RE = /^\.[A-Za-z][A-Za-z0-9+#_-]*$/;
+  const MIXED_SPECIAL_SPLIT_RE = /(\.[A-Za-z][A-Za-z0-9+#_-]*|[A-Za-z][A-Za-z0-9]*\+\+|[A-Za-z]#|\$\d+(?:[.,]\d+)*)/g;
   const LEADING_APHETIC_APOS_RE =
     /^['‘’](?:cause|til|tis|twas|twere|twill|twould|em|bout|round|neath|gainst|scuse)\b/i;
 
   function cleanInteractiveTokenWord(tok) {
+    const rawTrimmed = String(tok || "").replace(TRIM_NON_DOT_OUTER_RE, "").replace(/\.+$/, "");
+    if (SPECIAL_TECH_TOKEN_RE.test(rawTrimmed)) {
+      return rawTrimmed;
+    }
     let w = String(tok || "").replace(TRIM_OUTER_NO_APOS_RE, "");
     if (!w) return "";
     if (/^['‘’].*['‘’]$/.test(w) && !LEADING_APHETIC_APOS_RE.test(w.replace(/['‘’]+$/, ""))) {
@@ -437,17 +453,28 @@
       const segLocale = /[\u3040-\u30ff]/.test(str) ? "ja" : /[\u0e00-\u0e7f]/.test(str) ? "th" : "zh";
       const segmenter = getWordSegmenter(segLocale);
       if (segmenter) {
-        for (const part of segmenter.segment(str)) {
-          const seg = part.segment;
-          const cleanWord = seg.replace(TRIM_PUNCT_RE, "").trim();
-          if (part.isWordLike && cleanWord) {
+        const chunks = str.split(MIXED_SPECIAL_SPLIT_RE).filter(Boolean);
+        for (const chunk of chunks) {
+          if (/^(?:\.[A-Za-z][A-Za-z0-9+#_-]*|[A-Za-z][A-Za-z0-9]*\+\+|[A-Za-z]#|\$\d+(?:[.,]\d+)*)$/.test(chunk)) {
             const span = document.createElement("span");
             span.className = "vie-word";
-            span.dataset.word = cleanWord;
-            span.textContent = seg;
+            span.dataset.word = chunk;
+            span.textContent = chunk;
             parentEl.appendChild(span);
-          } else {
-            parentEl.appendChild(document.createTextNode(seg));
+            continue;
+          }
+          for (const part of segmenter.segment(chunk)) {
+            const seg = part.segment;
+            const cleanWord = seg.replace(TRIM_PUNCT_RE, "").trim();
+            if (part.isWordLike && cleanWord) {
+              const span = document.createElement("span");
+              span.className = "vie-word";
+              span.dataset.word = cleanWord;
+              span.textContent = seg;
+              parentEl.appendChild(span);
+            } else {
+              parentEl.appendChild(document.createTextNode(seg));
+            }
           }
         }
         return;
@@ -475,6 +502,7 @@
 
   function renderInteractiveWords(origEl, text) {
     if (!origEl) return;
+    origEl.setAttribute?.("dir", "auto");
     if (origEl.dataset.rawText === text && origEl.childNodes.length > 0) return;
     origEl.dataset.rawText = text;
     origEl.innerHTML = "";
@@ -505,6 +533,7 @@
 
   function renderStableViText(viEl, text) {
     if (!viEl) return;
+    viEl.setAttribute?.("dir", "auto");
     if (viEl.dataset?.rawText === text && (viEl.childNodes?.length > 0 || Boolean(viEl.textContent))) return;
     if (viEl.dataset) viEl.dataset.rawText = text;
 
@@ -537,11 +566,13 @@
     ".jwplayer",
     ".plyr",
     ".shaka-video-container",
-    ".vp-video-wrapper",
+    ".vp-player",
+    ".player:has(.vp-controls)",
     "[data-purpose='video-player']",
     ".rc-VideoMiniPlayer",
     ".bpx-player-video-area",
     ".watch-video",
+    ".NFPlayer",
     ".art-video-player",
     ".dplayer",
     "shreddit-player",
@@ -571,8 +602,10 @@
     ".jwplayer",
     ".plyr",
     ".shaka-video-container",
+    ".vp-player",
     ".bpx-player-video-area",
     ".watch-video",
+    ".NFPlayer",
     ".art-video-player",
     ".dplayer"
   ].join(", ");
@@ -932,7 +965,16 @@
         container.appendChild(overlay);
 
         overlay._vieSettings = settings;
+        overlay._dictCard = dictCard;
+        dictCard._ownerOverlay = overlay;
         bindOverlayEvents(video, overlay, origLine, viLine, dictCard, learnBar, settings);
+      }
+      if (!overlay._dictCard) {
+        const foundCard = overlay.querySelector?.(".vie-dict-card");
+        if (foundCard) {
+          overlay._dictCard = foundCard;
+          foundCard._ownerOverlay = overlay;
+        }
       }
       video._vieOverlay = overlay;
     }
@@ -976,6 +1018,32 @@
     return val || "toad";
   }
 
+  function getDictCardForOverlay(overlay) {
+    if (!overlay) return null;
+    return overlay._dictCard || overlay.querySelector?.(".vie-dict-card") || null;
+  }
+
+  function restoreDictCardToOverlay(overlay, dictCard) {
+    const card = dictCard || getDictCardForOverlay(overlay);
+    const owner = overlay || card?._ownerOverlay || null;
+    if (!card) return;
+    card.classList?.remove?.("vie-dict-portaled", "vie-dict-mobile-sheet");
+    if (card.style) {
+      card.style.position = "";
+      card.style.left = "";
+      card.style.right = "";
+      card.style.top = "";
+      card.style.bottom = "";
+      card.style.width = "";
+      card.style.maxWidth = "";
+      card.style.maxHeight = "";
+      card.style.transform = "";
+    }
+    if (owner && card.parentElement !== owner && typeof owner.appendChild === "function") {
+      try { owner.appendChild(card); } catch {}
+    }
+  }
+
   function clampOverlayLeftPct(rawLeftPct, overlay, container = null) {
     const num = Number.isFinite(Number(rawLeftPct)) ? Number(rawLeftPct) : 50;
     let minPct = 12;
@@ -999,27 +1067,197 @@
     return Math.max(minPct, Math.min(maxPct, Math.round(num * 10) / 10));
   }
 
+  function clampOpenOverlayHorizontal(overlay) {
+    if (!overlay || !overlay.parentElement) return;
+    try {
+      const cRect = overlay.parentElement.getBoundingClientRect?.();
+      const ovRect = overlay.getBoundingClientRect?.();
+      if (!cRect || cRect.width <= 0 || !ovRect || ovRect.width <= 0) return;
+      const vw = typeof window !== "undefined" ? window.innerWidth || cRect.width : cRect.width;
+      const minLeft = Math.max(8, cRect.left + 8);
+      const maxRight = Math.min(vw - 8, cRect.right - 8);
+      if (ovRect.left < minLeft - 1 || ovRect.right > maxRight + 1) {
+        const curPct = parseFloat(overlay.style?.getPropertyValue?.("--vie-left")) || 50;
+        const clampedPct = clampOverlayLeftPct(curPct, overlay, overlay.parentElement);
+        overlay.style?.setProperty?.("--vie-left", `${clampedPct}%`);
+      }
+    } catch {}
+  }
+
+  function getPortalHostForOverlay(overlay) {
+    if (typeof document === "undefined") return null;
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+    if (fsEl && fsEl !== document.body && fsEl !== document.documentElement) {
+      if (overlay && typeof fsEl.contains === "function" && fsEl.contains(overlay)) {
+        return fsEl;
+      }
+    }
+    return document.body || document.documentElement || null;
+  }
+
   function syncDictCardFlipDirection(overlay, dictCard = null, settingsOverride = null) {
-    const card = dictCard || overlay?.querySelector?.(".vie-dict-card");
+    const card = dictCard || getDictCardForOverlay(overlay);
     if (!card) return;
+    if (overlay && !overlay._dictCard) overlay._dictCard = card;
+    if (overlay && !card._ownerOverlay) card._ownerOverlay = overlay;
+
     const curSettings = settingsOverride || overlay?._vieSettings || null;
     let bottomPct = Number(curSettings?.subBottomPos);
     if (!Number.isFinite(bottomPct)) {
       const cssBottom = parseFloat(overlay?.style?.getPropertyValue?.("--vie-bottom"));
       bottomPct = Number.isFinite(cssBottom) ? cssBottom : 6;
     }
-    if (bottomPct >= 55) {
+
+    const vw = typeof window !== "undefined" && window.innerWidth ? window.innerWidth : 1280;
+    const vh = typeof window !== "undefined" && window.innerHeight ? window.innerHeight : 800;
+    const ovRect = typeof overlay?.getBoundingClientRect === "function" ? overlay.getBoundingClientRect() : null;
+    const playerEl = overlay?.parentElement || null;
+    const playerRect = typeof playerEl?.getBoundingClientRect === "function" ? playerEl.getBoundingClientRect() : null;
+
+    let hasOverflowHidden = false;
+    try {
+      if (playerEl && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        const cs = window.getComputedStyle(playerEl);
+        const ovStr = `${cs?.overflow || ""} ${cs?.overflowX || ""} ${cs?.overflowY || ""}`;
+        hasOverflowHidden = /hidden|clip/i.test(ovStr);
+      }
+    } catch {}
+
+    const isCoarsePointer = Boolean(typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches);
+    const isSmallViewport = vw <= 600 || (isCoarsePointer && vw <= 640);
+    const isCompactClippedPlayer = Boolean(hasOverflowHidden && playerRect && playerRect.height > 0 && playerRect.height < 280);
+    const isExpanded = Boolean(card.classList?.contains?.("vie-scene-expanded"));
+    const targetCardH = isExpanded ? 370 : 340;
+    const desiredCardW = Math.min(isExpanded ? 560 : 470, Math.max(240, vw - 16));
+
+    const playerTopHeadroom = ovRect && playerRect && playerRect.height > 0 ? (ovRect.top - playerRect.top) : Infinity;
+    const playerBottomHeadroom = ovRect && playerRect && playerRect.height > 0 ? (playerRect.bottom - ovRect.bottom) : Infinity;
+    const vpTopHeadroom = ovRect && ovRect.width > 0 ? (ovRect.top - 8) : Infinity;
+    const vpBottomHeadroom = ovRect && ovRect.width > 0 ? (vh - ovRect.bottom - 8) : Infinity;
+
+    const topHeadroom = hasOverflowHidden ? Math.min(playerTopHeadroom, vpTopHeadroom) : vpTopHeadroom;
+    const bottomHeadroom = hasOverflowHidden ? Math.min(playerBottomHeadroom, vpBottomHeadroom) : vpBottomHeadroom;
+
+    const wouldClipHorizontallyInPlayer = Boolean(
+      hasOverflowHidden &&
+      playerRect &&
+      playerRect.width > 0 &&
+      ovRect &&
+      ovRect.width > 0 &&
+      (ovRect.left + ovRect.width / 2 - desiredCardW / 2 < playerRect.left + 4 ||
+       ovRect.left + ovRect.width / 2 + desiredCardW / 2 > playerRect.right - 4)
+    );
+    const wouldClipVerticallyInPlayer = Boolean(
+      hasOverflowHidden &&
+      playerRect &&
+      playerRect.height > 0 &&
+      ovRect &&
+      ovRect.width > 0 &&
+      Math.max(playerTopHeadroom, playerBottomHeadroom) < targetCardH
+    );
+
+    const isCardOpen = Boolean(overlay?.classList?.contains?.("vie-dict-open") && !card.classList?.contains?.("vie-dict-hidden"));
+    const portalHost = getPortalHostForOverlay(overlay);
+    const shouldPortal =
+      isCardOpen &&
+      Boolean(portalHost && typeof portalHost.appendChild === "function") &&
+      (isSmallViewport || isCompactClippedPlayer || wouldClipVerticallyInPlayer || wouldClipHorizontallyInPlayer);
+
+    if (shouldPortal) {
+      if (card.parentElement !== portalHost) {
+        try { portalHost.appendChild(card); } catch {}
+      }
+      card.classList?.add?.("vie-dict-portaled");
+
+      const useMobileSheet = isSmallViewport || (isCompactClippedPlayer && vw <= 680);
+      if (useMobileSheet) {
+        card.classList?.add?.("vie-dict-mobile-sheet");
+        card.removeAttribute?.("data-flip-down");
+        if (card.style) {
+          card.style.position = "fixed";
+          card.style.left = "8px";
+          card.style.right = "8px";
+          card.style.bottom = "max(10px, env(safe-area-inset-bottom))";
+          card.style.top = "auto";
+          card.style.width = "auto";
+          card.style.maxWidth = "none";
+          card.style.maxHeight = "55dvh";
+          card.style.transform = "none";
+        }
+        return;
+      }
+
+      card.classList?.remove?.("vie-dict-mobile-sheet");
+      const flipDown = Boolean(ovRect && (vpTopHeadroom < 240 || bottomPct >= 55) && vpBottomHeadroom > vpTopHeadroom);
+      const centerX = ovRect && ovRect.width > 0 ? ovRect.left + ovRect.width / 2 : vw / 2;
+      const fixedLeft = Math.max(8, Math.min(vw - desiredCardW - 8, centerX - desiredCardW / 2));
+
+      if (card.style) {
+        card.style.position = "fixed";
+        card.style.left = `${Math.round(fixedLeft)}px`;
+        card.style.right = "auto";
+        card.style.width = `${Math.round(desiredCardW)}px`;
+        card.style.maxWidth = "calc(100vw - 16px)";
+        card.style.transform = "none";
+        if (flipDown && ovRect) {
+          card.setAttribute?.("data-flip-down", "1");
+          const topPx = Math.max(8, Math.round(ovRect.bottom + 10));
+          const maxH = Math.max(180, Math.min(440, Math.round(vh - topPx - 10)));
+          card.style.top = `${topPx}px`;
+          card.style.bottom = "auto";
+          card.style.maxHeight = `${maxH}px`;
+        } else if (ovRect) {
+          card.removeAttribute?.("data-flip-down");
+          const bottomPx = Math.max(8, Math.round(vh - ovRect.top + 10));
+          const maxH = Math.max(180, Math.min(440, Math.round(ovRect.top - 18)));
+          card.style.bottom = `${bottomPx}px`;
+          card.style.top = "auto";
+          card.style.maxHeight = `${maxH}px`;
+        }
+      }
+      return;
+    }
+
+    // Non-portaled card inside .vie-overlay
+    if (card.classList?.contains?.("vie-dict-portaled")) {
+      restoreDictCardToOverlay(overlay, card);
+    }
+
+    const shouldFlipDown =
+      bottomPct >= 55 ||
+      (Number.isFinite(topHeadroom) && topHeadroom < 240 && bottomHeadroom >= topHeadroom);
+
+    if (shouldFlipDown) {
       card.setAttribute?.("data-flip-down", "1");
       if (card.style) {
         card.style.top = "calc(100% + 10px)";
         card.style.bottom = "auto";
+        if (Number.isFinite(bottomHeadroom)) {
+          card.style.maxHeight = `${Math.max(160, Math.min(440, Math.round(bottomHeadroom - 14)))}px`;
+        }
       }
     } else {
       card.removeAttribute?.("data-flip-down");
       if (card.style) {
         card.style.top = "";
         card.style.bottom = "";
+        if (Number.isFinite(topHeadroom)) {
+          card.style.maxHeight = `${Math.max(160, Math.min(440, Math.round(topHeadroom - 14)))}px`;
+        }
       }
+    }
+
+    if (ovRect && ovRect.width > 0 && card.style) {
+      const centerX = ovRect.left + ovRect.width / 2;
+      let shiftX = 0;
+      const minX = 8;
+      const maxX = vw - 8;
+      if (centerX - desiredCardW / 2 < minX) {
+        shiftX = minX - (centerX - desiredCardW / 2);
+      } else if (centerX + desiredCardW / 2 > maxX) {
+        shiftX = maxX - (centerX + desiredCardW / 2);
+      }
+      card.style.left = Math.abs(shiftX) >= 1 ? `calc(50% + ${Math.round(shiftX)}px)` : "";
     }
   }
 
@@ -1031,6 +1269,8 @@
     if (!rect) return;
     if (rect.width > 0) {
       overlay.style?.setProperty?.("--vie-cqw", `${(rect.width / 100).toFixed(3)}px`);
+      const effW = rect.height > 0 ? Math.min(rect.width, rect.height * 1.78) : rect.width;
+      overlay.style?.setProperty?.("--vie-eff-cqw", `${(effW / 100).toFixed(3)}px`);
     }
     if (rect.width > 0 && rect.height > 0) {
       const aspect = rect.width / rect.height;
@@ -1061,7 +1301,8 @@
 
   function updateOverlayControlSafeZone(overlay) {
     if (!overlay || !overlay.style) return;
-    const isYt = typeof location !== "undefined" && location.hostname.includes("youtube.com");
+    const hostStr = typeof location !== "undefined" ? String(location.hostname || "") : "";
+    const isYt = /(?:^|\.)(?:youtube\.com|youtube-nocookie\.com|youtu\.be)$/i.test(hostStr);
     const fallbackPx = isYt ? 76 : 64;
     let finalSafePx = fallbackPx;
 
@@ -1114,7 +1355,19 @@
     const fontStack = root.VieStorage?.FONT_FAMILY_MAP[settings.subFont] || root.VieStorage?.FONT_FAMILY_MAP.default;
     const scale = Math.max(0.5, Math.min(2.0, (Number(settings.subSize) || 100) / 100));
     const parsedBottom = settings.subBottomPos != null && settings.subBottomPos !== "" ? Number(settings.subBottomPos) : 6;
-    const safeBottom = Math.max(1, Math.min(86, Number.isFinite(parsedBottom) ? parsedBottom : 6));
+    let safeBottom = Math.max(1, Math.min(86, Number.isFinite(parsedBottom) ? parsedBottom : 6));
+    if (!settings.customSubPos && overlay.dataset?.customDragged !== "1" && safeBottom <= 8) {
+      try {
+        const pRect = overlay.parentElement?.getBoundingClientRect?.();
+        const hostName = typeof location !== "undefined" ? String(location.hostname || "") : "";
+        const pathName = typeof location !== "undefined" ? String(location.pathname || "") : "";
+        const isSocialShortHost = /(?:^|\.)(?:tiktok\.com|instagram\.com)$/i.test(hostName) ||
+          (/facebook\.com$/i.test(hostName) && /\/reel/i.test(pathName));
+        if (pRect && pRect.width > 0 && pRect.height >= 360 && pRect.height > pRect.width * 1.25 && (isSocialShortHost || pRect.height >= 420)) {
+          safeBottom = Math.max(safeBottom, 19);
+        }
+      } catch {}
+    }
     const parsedLeft = settings.subLeftPos != null && settings.subLeftPos !== "" ? Number(settings.subLeftPos) : 50;
     const leftPos = clampOverlayLeftPct(Number.isFinite(parsedLeft) ? parsedLeft : 50, overlay, overlay.parentElement);
     const widthPct = Math.max(22, Math.min(98, Number(settings.overlayWidth) || 72));
@@ -1211,17 +1464,36 @@
       }
     }
 
+    overlay.addEventListener("pointerdown", (e) => {
+      if (e?.pointerType === "touch") {
+        overlay._lastTouchAt = Date.now();
+      }
+    }, { passive: true });
+    overlay.addEventListener("touchstart", () => {
+      overlay._lastTouchAt = Date.now();
+    }, { passive: true });
+
     viEl?.addEventListener("click", (e) => {
       const sel = window.getSelection?.()?.toString().trim();
       if (sel) return;
       e.stopPropagation();
-      overlay.classList.toggle("vie-dict-open");
-      if (overlay.classList.contains("vie-dict-open")) {
+      const willOpen = !overlay.classList.contains("vie-dict-open");
+      if (willOpen) {
+        overlay.classList.add("vie-dict-open");
         overlay._isDictPinned = false;
+        clampOpenOverlayHorizontal(overlay);
+        const curSettings = overlay._vieSettings || settings;
+        if (curSettings?.hoverPauseDict !== false && !video.paused && !video.ended) {
+          overlay._pausedByHover = true;
+          video.pause();
+        }
+      } else {
+        closeDictAndCoach(video, overlay, dictCard, true);
       }
     });
 
     overlay.addEventListener("mouseenter", () => {
+      if (Date.now() - (overlay._lastTouchAt || 0) < 900) return;
       const curSettings = overlay._vieSettings || settings;
       if (curSettings?.hoverPauseDict !== false && !video.paused && !video.ended) {
         overlay._pausedByHover = true;
@@ -1231,6 +1503,8 @@
 
     overlay.addEventListener("mouseleave", () => {
       if (overlay._isDictPinned) return;
+      if (Date.now() - (overlay._lastTouchAt || 0) < 900) return;
+      restoreDictCardToOverlay(overlay, dictCard);
       dictCard.classList.add("vie-dict-hidden");
       overlay.classList.remove("vie-dict-open");
       overlay.querySelectorAll(".vie-word.vie-word-active").forEach((el) => el.classList.remove("vie-word-active"));
@@ -1278,13 +1552,14 @@
         video._vieLoopB = null;
         loopBtn.classList.remove("active");
         loopBtn.textContent = "🔁 Lặp A-B";
+        root.VieCaptions?.ensureVideoPlaybackTicker?.(video);
       };
       if (!video._vieLoopTimeUpdateBound) {
         video._vieLoopTimeUpdateBound = true;
         video.addEventListener("timeupdate", () => {
           const a = video._vieLoopA;
           const b = video._vieLoopB;
-          if (typeof a === "number" && typeof b === "number" && b > a + 0.25) {
+          if (typeof a === "number" && typeof b === "number" && b > a + 0.15) {
             if (video.currentTime >= b && video.currentTime < b + 2.5) {
               video.currentTime = a;
             }
@@ -1305,7 +1580,7 @@
         } else if (typeof video._vieLoopB !== "number") {
           let a = video._vieLoopA;
           let b = cur;
-          if (b <= a + 0.4) {
+          if (b <= a + 0.15) {
             a = Math.max(0, cur - 2.5);
             b = cur + 0.5;
           }
@@ -1315,6 +1590,7 @@
           if (video.paused) safeResumeVideo(video);
           loopBtn.classList.add("active");
           loopBtn.textContent = `🔁 ${a.toFixed(0)}-${b.toFixed(0)}s`;
+          root.VieCaptions?.ensureVideoPlaybackTicker?.(video);
           root.VieCaptions?.showSyncToast?.(video, `🔁 Đang lặp đoạn ${a.toFixed(1)}s – ${b.toFixed(1)}s (Bấm lại để tắt)`);
         } else {
           resetLoop();
@@ -1615,11 +1891,13 @@
       let startScalePct = 100;
       let nextWidthPct = 72;
       let nextScalePct = 100;
+      let widthChanged = false;
 
       cornerResizeEl.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
         e.preventDefault();
         resizing = true;
+        widthChanged = false;
         overlay.classList.add("vie-is-manipulating");
         try { cornerResizeEl.setPointerCapture?.(e.pointerId); } catch {}
         startX = e.clientX;
@@ -1643,6 +1921,10 @@
         const dsPct = ((e.clientY - startY) / Math.max(180, cRect.height * 0.45)) * 100;
         nextWidthPct = Math.max(22, Math.min(98, Math.round(startWidthPct + dwPct)));
         nextScalePct = Math.max(55, Math.min(180, Math.round((startScalePct + dsPct) / 5) * 5));
+        if (Math.abs(e.clientX - startX) >= 4 || Math.abs(nextWidthPct - startWidthPct) >= 2) {
+          widthChanged = true;
+          overlay.setAttribute("data-box-fit", "fixed");
+        }
         overlay.style.setProperty("--vie-w", `${nextWidthPct}%`);
         overlay.style.setProperty("--vie-scale", String(nextScalePct / 100));
         showLayoutHud(`📐 Cỡ sub: ${nextScalePct}% • Rộng tối đa: ${nextWidthPct}%`, true);
@@ -1654,17 +1936,25 @@
         overlay.classList.remove("vie-is-manipulating");
         try { cornerResizeEl.releasePointerCapture?.(e.pointerId); } catch {}
         hideLayoutHudSoon();
-        overlay._vieSettings = {
-          ...(overlay._vieSettings || {}),
+        const patch = {
           overlayWidth: nextWidthPct,
           subSize: String(nextScalePct),
           overlayScale: nextScalePct
         };
-        root.VieStorage?.setSettings?.({
-          overlayWidth: nextWidthPct,
-          subSize: String(nextScalePct),
-          overlayScale: nextScalePct
-        });
+        if (widthChanged) {
+          patch.subBoxFit = "fixed";
+          overlay.setAttribute("data-box-fit", "fixed");
+          const fitBtn = learnBar.querySelector(".vie-boxfit-btn");
+          if (fitBtn) {
+            fitBtn.textContent = "↔ Cố định";
+            fitBtn.classList.add("active");
+          }
+        }
+        overlay._vieSettings = {
+          ...(overlay._vieSettings || {}),
+          ...patch
+        };
+        root.VieStorage?.setSettings?.(patch);
       };
       cornerResizeEl.addEventListener("pointerup", endCornerResize);
       cornerResizeEl.addEventListener("pointercancel", endCornerResize);
@@ -1766,18 +2056,57 @@
 
   async function triggerVisualSceneOCR(video, overlay) {
     if (!overlay && video) {
-      overlay = video._vieOverlay || getOrCreateOverlay(video, root.VieStorage?.DEFAULT_SETTINGS || { enabled: true });
+      const curSettings = root.VieContent?.getCurrentSettings?.() || root.VieStorage?.DEFAULT_SETTINGS || { enabled: true };
+      overlay = video._vieOverlay || getOrCreateOverlay(video, curSettings);
     }
     if (!overlay) return;
-    const dictCard = overlay.querySelector(".vie-dict-card");
+    const dictCard = getDictCardForOverlay(overlay);
     if (!dictCard) return;
 
-    syncDictCardFlipDirection(overlay, dictCard);
+    let imageBase64 = "";
+    // 1. Vẽ canvas trực tiếp từ video element theo đúng tỷ lệ khung hình
+    try {
+      const rawW = Number(video?.videoWidth) || 0;
+      const rawH = Number(video?.videoHeight) || 0;
+      if (rawW > 0 && rawH > 0) {
+        const ratio = Math.min(1, 960 / Math.max(rawW, rawH));
+        const w = Math.max(1, Math.round(rawW * ratio));
+        const h = Math.max(1, Math.round(rawH * ratio));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(video, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+        imageBase64 = dataUrl.replace(/^data:image\/jpeg;base64,/, "");
+      }
+    } catch {
+      // CORS tainted canvas
+    }
+
+    // 2. Dự phòng chụp tab nếu canvas bị CORS: ẩn sạch overlay & card trước khi chụp
+    if (!imageBase64) {
+      try {
+        overlay.classList.add("vie-hidden");
+        dictCard.classList.add("vie-dict-hidden");
+        await new Promise((r) => setTimeout(r, 40));
+        const tabRes = await new Promise((resolve) => {
+          chrome.runtime.sendMessage({ type: "CAPTURE_VISIBLE_TAB" }, resolve);
+        });
+        if (tabRes?.ok && tabRes.imageBase64) {
+          imageBase64 = tabRes.imageBase64;
+        }
+      } catch {}
+    }
+
     overlay._isDictPinned = true;
     overlay.classList.remove("vie-hidden");
     overlay.classList.add("vie-dict-open");
     dictCard.classList.remove("vie-dict-hidden");
     dictCard.classList.add("vie-scene-expanded");
+    clampOpenOverlayHorizontal(overlay);
+    syncDictCardFlipDirection(overlay, dictCard);
+
     dictCard.innerHTML = `
       <div class="vie-dict-header">
         <div class="vie-dict-title">
@@ -1791,36 +2120,6 @@
     dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => {
       closeDictAndCoach(video, overlay, dictCard, true);
     });
-
-    let imageBase64 = "";
-    // 1. Vẽ canvas trực tiếp từ video element
-    try {
-      const w = Math.min(video.videoWidth || 960, 960);
-      const h = Math.min(video.videoHeight || 540, 540);
-      if (w > 0 && h > 0) {
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(video, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-        imageBase64 = dataUrl.replace(/^data:image\/jpeg;base64,/, "");
-      }
-    } catch {
-      // CORS tainted canvas
-    }
-
-    // 2. Dự phòng chụp tab nếu canvas bị CORS
-    if (!imageBase64) {
-      try {
-        const tabRes = await new Promise((resolve) => {
-          chrome.runtime.sendMessage({ type: "CAPTURE_VISIBLE_TAB" }, resolve);
-        });
-        if (tabRes?.ok && tabRes.imageBase64) {
-          imageBase64 = tabRes.imageBase64;
-        }
-      } catch {}
-    }
 
     if (!imageBase64) {
       dictCard.innerHTML = `
@@ -1850,6 +2149,7 @@
           <div class="vie-dict-meaning">${escapeHtml(errText)}</div>
         `;
         dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, true));
+        syncDictCardFlipDirection(overlay, dictCard);
         return;
       }
 
@@ -1864,6 +2164,7 @@
           </div>
         `;
         dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, true));
+        syncDictCardFlipDirection(overlay, dictCard);
         return;
       }
 
@@ -1889,6 +2190,7 @@
         ` : ""}
       `;
 
+      syncDictCardFlipDirection(overlay, dictCard);
       dictCard.querySelector(".vie-dict-speak")?.addEventListener("click", () => {
         if (res.orig) speakWord(res.orig);
       });
@@ -1919,22 +2221,29 @@
     }
 
     if (!overlay && video) overlay = video._vieOverlay;
-    if (!dictCard && overlay) dictCard = overlay.querySelector?.(".vie-dict-card");
+    if (!dictCard && overlay) dictCard = getDictCardForOverlay(overlay);
 
     const wasPausedByHover = Boolean(overlay?._pausedByHover || video?._vieOverlay?._pausedByHover);
 
+    if (dictCard) {
+      restoreDictCardToOverlay(overlay || dictCard._ownerOverlay, dictCard);
+      dictCard.classList?.add?.("vie-dict-hidden");
+      dictCard.classList?.remove?.("vie-scene-expanded");
+    }
     if (overlay) {
       overlay._isDictPinned = false;
       overlay.classList?.remove?.("vie-dict-open");
       overlay.querySelectorAll?.(".vie-word.vie-word-active")?.forEach((el) => el.classList.remove("vie-word-active"));
-    }
-    if (dictCard) {
-      dictCard.classList?.add?.("vie-dict-hidden");
-      dictCard.classList?.remove?.("vie-scene-expanded");
+      const hasOrig = Boolean(overlay.querySelector?.(".vie-orig")?.textContent?.trim());
+      const hasVi = Boolean(overlay.querySelector?.(".vie-vi")?.textContent?.trim());
+      if (!hasOrig && !hasVi) {
+        overlay.classList?.add?.("vie-hidden");
+      }
     }
 
     // Quét dọn toàn bộ card hoặc duplicate còn sót trên DOM
     document.querySelectorAll(".vie-dict-card").forEach((card) => {
+      restoreDictCardToOverlay(card._ownerOverlay, card);
       card.classList.add("vie-dict-hidden");
       card.classList.remove("vie-scene-expanded");
     });
@@ -1945,6 +2254,11 @@
         ov._isDictPinned = false;
         ov.classList.remove("vie-dict-open");
         ov.querySelectorAll(".vie-word.vie-word-active").forEach((el) => el.classList.remove("vie-word-active"));
+        const hasO = Boolean(ov.querySelector?.(".vie-orig")?.textContent?.trim());
+        const hasV = Boolean(ov.querySelector?.(".vie-vi")?.textContent?.trim());
+        if (!hasO && !hasV) {
+          ov.classList.add("vie-hidden");
+        }
       }
     });
 
@@ -1960,7 +2274,14 @@
   document.addEventListener(
     "pointerdown",
     (e) => {
-      if (e.target && (e.target.closest?.(".vie-overlay") || e.target.closest?.(".vie-toad-audio-btn") || e.target.closest?.(".vie-player-panel") || e.target.closest?.(".vie-player-ctrl-btn"))) {
+      if (
+        e.target &&
+        (e.target.closest?.(".vie-overlay") ||
+          e.target.closest?.(".vie-dict-card") ||
+          e.target.closest?.(".vie-toad-audio-btn") ||
+          e.target.closest?.(".vie-player-panel") ||
+          e.target.closest?.(".vie-player-ctrl-btn"))
+      ) {
         return;
       }
       document.querySelectorAll("video").forEach((vid) => {
@@ -1972,20 +2293,55 @@
     { passive: true }
   );
 
+  const handleDomFullscreenChange = () => {
+    if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+    document.querySelectorAll("video").forEach((video) => {
+      if (isUnlaidOutVideoInRealDom(video) || isDecorativeOrTinyVideo(video)) return;
+      const container = getContainer(video);
+      const ov = video._vieOverlay || container?.querySelector?.(":scope > .vie-overlay");
+      if (!container || !ov) return;
+      if (ov.parentElement !== container && typeof container.appendChild === "function") {
+        try { container.appendChild(ov); } catch {}
+      }
+      if (typeof ResizeObserver === "function" && !container._vieAspectObserver) {
+        try {
+          const ro = new ResizeObserver(() => {
+            const curOv = container.querySelector(":scope > .vie-overlay");
+            if (curOv && curOv._vieSettings) {
+              updateOverlayAspectDamping(curOv);
+              updateOverlayControlSafeZone(curOv);
+              applyOverlayVisualStyle(curOv, curOv._vieSettings);
+            }
+          });
+          ro.observe(container);
+          container._vieAspectObserver = ro;
+        } catch {}
+      }
+      const curSettings = ov._vieSettings || root.VieContent?.getCurrentSettings?.() || {};
+      applyOverlayVisualStyle(ov, curSettings);
+      if (ov.classList?.contains?.("vie-dict-open")) {
+        syncDictCardFlipDirection(ov, getDictCardForOverlay(ov), curSettings);
+      }
+    });
+  };
+  document.addEventListener("fullscreenchange", handleDomFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", handleDomFullscreenChange);
+
   function openWordLookup(video, overlay, dictCard, word, sentence, viText, wordSpan, sourceLangHint = "") {
     if (overlay) {
       overlay._isDictPinned = true;
       overlay.classList.add("vie-dict-open");
       overlay.querySelectorAll(".vie-word.vie-word-active").forEach((el) => el.classList.remove("vie-word-active"));
+      clampOpenOverlayHorizontal(overlay);
     }
     if (wordSpan) wordSpan.classList.add("vie-word-active");
 
-    syncDictCardFlipDirection(overlay, dictCard);
     const inferred = inferSpeechAndSourceLang(word, sentence);
     const sourceLang = sourceLangHint || inferred.sourceLang || "";
     dictCard._lastWordLookupState = { word, sentence, viText, wordSpan, sourceLang };
 
     dictCard.classList.remove("vie-dict-hidden", "vie-scene-expanded");
+    syncDictCardFlipDirection(overlay, dictCard);
     dictCard.innerHTML = `
       <div class="vie-dict-header">
         <div class="vie-dict-title">
@@ -2011,6 +2367,7 @@
           <div class="vie-dict-meaning">Không thể tra từ lúc này.</div>
         `;
         dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, true));
+        syncDictCardFlipDirection(overlay, dictCard);
         return;
       }
 
@@ -2163,6 +2520,8 @@
         </button>
       `;
 
+      syncDictCardFlipDirection(overlay, dictCard);
+
       dictCard.querySelectorAll(".vie-dict-mini-speak").forEach((btn) => {
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -2206,10 +2565,11 @@
     if (overlay) {
       overlay._isDictPinned = true;
       overlay.classList.add("vie-dict-open");
+      clampOpenOverlayHorizontal(overlay);
     }
-    syncDictCardFlipDirection(overlay, dictCard);
     dictCard.classList.remove("vie-dict-hidden");
     dictCard.classList.add("vie-scene-expanded");
+    syncDictCardFlipDirection(overlay, dictCard);
 
     const prevLookup = dictCard._lastWordLookupState;
     const backWord = focusWord || (prevLookup && prevLookup.sentence === sentence ? prevLookup.word : "");
@@ -2269,6 +2629,7 @@
           <div class="vie-dict-meaning">⚠️ ${escapeHtml(errMsg)}</div>
         `;
         bindBackAndClose();
+        syncDictCardFlipDirection(overlay, dictCard);
         return;
       }
 
@@ -2291,18 +2652,31 @@
         ${keyPoints.length > 0 ? `<div class="vie-scene-block"><div class="vie-scene-label">🔑 Điểm đáng nhớ:</div><ul class="vie-scene-keypoints">${keyPoints.map((kp) => `<li>${escapeHtml(kp)}</li>`).join("")}</ul></div>` : ""}
       `;
       bindBackAndClose();
+      syncDictCardFlipDirection(overlay, dictCard);
     });
   }
 
   // Floating Quick-Translate Tooltip / Selection Bubble for highlighted text
   let selectionBubbleEl = null;
 
+  function getSelectionBubbleHost() {
+    if (typeof document === "undefined") return null;
+    if (document.documentElement && typeof document.documentElement.appendChild === "function") {
+      return document.documentElement;
+    }
+    return document.body || null;
+  }
+
   function ensureSelectionBubble() {
-    if (selectionBubbleEl && document.body.contains(selectionBubbleEl)) return selectionBubbleEl;
+    const host = getSelectionBubbleHost();
+    const isAttached = selectionBubbleEl && host && (
+      typeof host.contains === "function" ? host.contains(selectionBubbleEl) : selectionBubbleEl.parentElement === host
+    );
+    if (isAttached) return selectionBubbleEl;
     selectionBubbleEl = document.createElement("div");
     selectionBubbleEl.id = "vie-selection-bubble";
     selectionBubbleEl.className = "vie-selection-bubble vie-bubble-hidden";
-    document.body.appendChild(selectionBubbleEl);
+    host?.appendChild?.(selectionBubbleEl);
     return selectionBubbleEl;
   }
 
@@ -2329,8 +2703,19 @@
     const maxTop = Math.max(minTop, scrollY + vh - pad);
     const safeTop = Math.max(minTop, Math.min(maxTop, anchorTop));
 
-    el.style.left = `${safeLeft}px`;
-    el.style.top = `${safeTop}px`;
+    let finalLeft = safeLeft;
+    let finalTop = safeTop;
+    try {
+      const op = el.offsetParent;
+      if (op && op !== document.documentElement && typeof op.getBoundingClientRect === "function") {
+        const opRect = op.getBoundingClientRect();
+        finalLeft -= (opRect.left + scrollX);
+        finalTop -= (opRect.top + scrollY);
+      }
+    } catch {}
+
+    el.style.left = `${finalLeft}px`;
+    el.style.top = `${finalTop}px`;
   }
 
   function showSelectionBubble(text, coords, onAction) {
@@ -2358,6 +2743,20 @@
     }
   }
 
+  function getDocLangFallback(sampleText) {
+    const docLang = (typeof document !== "undefined" && document.documentElement?.lang)
+      ? String(document.documentElement.lang).trim()
+      : "";
+    if (!docLang) return "";
+    const clean = cleanTextForSpeech(sampleText);
+    const hasNonLatin = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff\u0600-\u06ff\u0900-\u097f\u0370-\u03ff\u0590-\u05ff]/.test(clean);
+    if (hasNonLatin) {
+      const base = docLang.split(/[-_]/)[0].toLowerCase();
+      if (!/^(?:ja|zh|ko|th|ru|uk|ar|hi|bn|el|he)$/.test(base)) return "";
+    }
+    return docLang;
+  }
+
   function showQuickTranslatePopup(text, coords, result) {
     const el = ensureSelectionBubble();
     const transText = result?.vi || result?.meaning || "Đang dịch...";
@@ -2374,6 +2773,7 @@
     const isShortLookupable = SPACELESS_SCRIPT_RE.test(cleanSel)
       ? cleanSel.length <= 12
       : wordCount <= 4;
+    const isPendingTrans = transText.startsWith("⏳") || transText === "Đang dịch...";
     const showDictBtn = Boolean(result?.isSingleWord || isShortLookupable) && !transText.startsWith("⏳");
 
     el.innerHTML = `
@@ -2384,13 +2784,14 @@
             ${provLabel ? `<span class="vie-quick-provider">${escapeHtml(provLabel)}</span>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:4px;">
+            <button type="button" class="vie-quick-mini-btn vie-quick-save-hdr-btn" title="Lưu nhanh vào Sổ từ vựng">⭐</button>
             <button type="button" class="vie-quick-mini-btn vie-quick-speak" title="Nghe phát âm">🔊</button>
             <button type="button" class="vie-quick-mini-btn vie-quick-copy" title="Sao chép bản dịch">📋</button>
             <button type="button" class="vie-quick-close" title="Đóng">✕</button>
           </div>
         </div>
-        <div class="vie-quick-src">${escapeHtml(text)}</div>
-        <div class="vie-quick-trans">${escapeHtml(transText)}</div>
+        <div class="vie-quick-src" dir="auto">${escapeHtml(text)}</div>
+        <div class="vie-quick-trans" dir="auto">${escapeHtml(transText)}</div>
         ${showDictBtn ? `
           <div class="vie-quick-actions">
             <button type="button" class="vie-quick-dict-btn">📖 Tra từ điển chi tiết (Từ loại • Đa nghĩa • Mẫu câu)</button>
@@ -2407,9 +2808,27 @@
       hideSelectionBubble();
     });
 
+    el.querySelector(".vie-quick-save-hdr-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!cleanSel) return;
+      const hdrBtn = e.currentTarget;
+      const docLang = getDocLangFallback(cleanSel);
+      const { sourceLang } = inferSpeechAndSourceLang(cleanSel, cleanSel);
+      const effectiveLang = sourceLang || (docLang ? bcp47ToSourceLang(docLang, cleanSel) : "");
+      saveWordToVocab(
+        {
+          word: cleanSel,
+          meaning: isPendingTrans ? "" : transText,
+          sourceLang: effectiveLang,
+          sentence: cleanSel
+        },
+        hdrBtn
+      );
+    });
+
     el.querySelector(".vie-quick-speak")?.addEventListener("click", (e) => {
       e.stopPropagation();
-      speakWord(text);
+      speakWord(text, getDocLangFallback(text));
     });
 
     const copyBtn = el.querySelector(".vie-quick-copy");
@@ -2429,8 +2848,10 @@
       if (!dictBox) return;
       dictBtn.disabled = true;
       dictBtn.textContent = "⏳ Đang phân tích từ loại & đa nghĩa...";
+      const docLang = getDocLangFallback(cleanSel);
       const { sourceLang } = inferSpeechAndSourceLang(cleanSel, cleanSel);
-      chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word: cleanSel, sentence: cleanSel, sourceLang }, (res) => {
+      const effectiveSource = sourceLang || (docLang ? bcp47ToSourceLang(docLang, cleanSel) : "");
+      chrome.runtime.sendMessage({ type: "LOOKUP_WORD", word: cleanSel, sentence: cleanSel, sourceLang: effectiveSource }, (res) => {
         if (chrome.runtime.lastError || !res?.ok) {
           dictBtn.textContent = "📖 Thử lại";
           dictBtn.disabled = false;
@@ -2438,7 +2859,7 @@
         }
         dictBtn.style.display = "none";
         dictBox.style.display = "block";
-        const srcLang = res.sourceLang || res.lang || sourceLang || "";
+        const srcLang = res.sourceLang || res.lang || effectiveSource || "";
         const langBadge = srcLang
           ? (root.VieStorage?.LANGUAGE_SHORT_BADGES?.[srcLang] || srcLang.toUpperCase())
           : "";

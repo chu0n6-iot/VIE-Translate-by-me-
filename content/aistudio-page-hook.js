@@ -1,7 +1,9 @@
 // Chạy trong MAIN world trên https://aistudio.google.com/*
 // Tự động bắt sự kiện khi Google AI Studio copy API Key vào clipboard
 (function () {
-  const KEY_REGEX = /\b(AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z._-]{24,})\b/;
+  if (window.__vieAiStudioPageHookInstalled) return;
+  window.__vieAiStudioPageHookInstalled = true;
+  const KEY_REGEX = /(?<![0-9A-Za-z_-])(AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z._-]{24,})(?![0-9A-Za-z_-])/;
 
   function notifyKey(rawText, triggerSource) {
     if (!rawText || typeof rawText !== "string") return;

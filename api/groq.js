@@ -35,6 +35,18 @@
     cooldownGroqModels.set(`${apiKey}:${modelId}`, Date.now() + durationMs);
   }
 
+  function resetCooldowns(apiKey = "") {
+    const clean = String(apiKey || "").trim();
+    if (!clean) {
+      cooldownGroqModels.clear();
+      return;
+    }
+    const prefix = `${clean}:`;
+    for (const k of cooldownGroqModels.keys()) {
+      if (k.startsWith(prefix)) cooldownGroqModels.delete(k);
+    }
+  }
+
   function scoreGroqModel(modelId) {
     const m = (modelId || "").toLowerCase();
     if (m.includes("whisper") || m.includes("guard") || m.includes("vision") || m.includes("distil")) {
@@ -375,7 +387,8 @@
     previousLines = [],
     glossary = [],
     translationStyle = "natural",
-    pronounStyle = "auto"
+    pronounStyle = "auto",
+    seriesPronouns = ""
   }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const cleanKey = (apiKey || "").trim();
@@ -415,11 +428,15 @@
     const prevHint = Array.isArray(previousLines) && previousLines.length
       ? `\nPrevious lines: ${previousLines.slice(-4).join(" | ")}`
       : "";
+    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
+    const seriesPronounHint = String(seriesPronouns || "").trim()
+      ? `\nSeries pronoun lock (MUST enforce consistently): ${String(seriesPronouns).trim()}`
+      : "";
 
     const prompt = `Analyze this manga/comic page and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
 Return ONLY valid JSON:
 {"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
-Coordinates (x,y,w,h) must be percentages (0-100) tightly enclosing each bubble. Style: ${translationStyle}, pronoun: ${pronounStyle}.${prevHint}${glossaryHint}`;
+Coordinates (x,y,w,h) must be percentages (0-100) tightly enclosing each bubble. Style: ${translationStyle}, pronoun: ${effectivePronoun}.${seriesPronounHint}${prevHint}${glossaryHint}`;
 
     let lastErr = null;
     for (const m of candidates.slice(0, 3)) {
@@ -467,6 +484,7 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly enclosing each bubble.
 
   root.VieGroq = {
     FALLBACK_GROQ_MODELS,
+    resetCooldowns,
     discoverGroqModels,
     callGroqChat,
     translateWithGroqAuto,

@@ -350,7 +350,10 @@
           })()
         ]);
 
-        const changedFiles = Array.isArray(treeChangedFiles) ? treeChangedFiles : [];
+        const treeVerified = Array.isArray(treeChangedFiles);
+        const changedFiles = treeVerified
+          ? treeChangedFiles
+          : (Array.isArray(state.changedFiles) ? state.changedFiles : []);
         const evalRes = evaluateUpdateAgainstTree(
           remoteVersion,
           localVersion,
@@ -362,14 +365,14 @@
         const nextState = {
           ...state,
           lastCheckedAt: Date.now(),
-          etag,
+          etag: treeVerified ? etag : (state.etag || ""),
           remoteCommitSha,
           remoteShortSha,
           remoteVersion: remoteVersion || state.remoteVersion || localVersion,
           commitMessage,
           commitDate,
           commitUrl,
-          treeSha,
+          treeSha: treeVerified ? treeSha : (state.treeSha || ""),
           changedFiles,
           knownSyncedRemoteSha: evalRes.knownSyncedRemoteSha,
           hasUpdate: evalRes.hasUpdate

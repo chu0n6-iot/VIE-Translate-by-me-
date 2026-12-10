@@ -11,7 +11,7 @@
 
   <!-- TRANSLATE TOAD HERO HEADER -->
   <div class="toad-hero">
-    <div id="toadAvatarWrap" class="toad-avatar-wrap">
+    <div id="toadAvatarWrap" class="toad-avatar-wrap" tabindex="0" role="button" aria-label="Bấm vào Cóc để nghe tâm sự điện ảnh">
       <img src="../assets/translate-toad.png" alt="Translate Toad" class="toad-avatar">
     </div>
     <div class="toad-info">
@@ -65,6 +65,11 @@
   </div>
 
   <!-- STUDIO QUICK ACTION BAR & ENGINE HEALTH -->
+  <div id="mobileTabTargetRow" class="mobile-tab-target-row" style="display:none;">
+    <label for="mobileTargetTabSelect">🎯 Tab đích:</label>
+    <select id="mobileTargetTabSelect"></select>
+    <button type="button" id="refreshTargetTabsBtn" class="btn-toggle-key" title="Làm mới danh sách tab">↻</button>
+  </div>
   <div class="quick-action-bar">
     <button type="button" id="quickWebTranslateBtn" class="quick-act-btn" title="Dịch song ngữ toàn bộ bài báo/trang web đang mở (Alt+T)">🌐 Dịch trang</button>
     <button type="button" id="quickChatTranslateBtn" class="quick-act-btn" title="Dịch song ngữ bong bóng chat trên ChatGPT, Discord, Messenger, Telegram...">💬 Dịch chat</button>
@@ -75,15 +80,25 @@
   </div>
   <div id="engineHealthBar" class="engine-health-bar">
     <span id="engineHealthText">⚡ Sẵn sàng • Cache: 0</span>
-    <button type="button" id="resetCooldownBtn" class="reset-cooldown-btn" style="display:none;" title="Xóa thời gian chờ cho các key bị giới hạn 429">↺ Reset Cooldown</button>
+    <div style="display:flex;align-items:center;gap:4px;">
+      <button type="button" id="togglePoolHealthBtn" class="pool-health-toggle" title="Xem ma trận trạng thái các API Key trong Pool" aria-expanded="false">🔑 Pool</button>
+      <button type="button" id="resetCooldownBtn" class="reset-cooldown-btn" style="display:none;" title="Xóa thời gian chờ cho các key bị giới hạn 429">↺ Reset Cooldown</button>
+    </div>
+  </div>
+  <div id="poolHealthPanel" class="pool-health-panel" style="display:none;">
+    <div class="pool-health-header">
+      <span class="pool-health-title">🔑 Engine Pool Health Matrix</span>
+      <button type="button" id="testAllPoolKeysBtn" class="pool-test-all-btn">🧪 Test All Pool Keys</button>
+    </div>
+    <div id="poolHealthList" class="pool-health-list"></div>
   </div>
 
   <!-- 3-TAB BAR -->
-  <div class="nav-tabs">
-    <button type="button" class="tab-btn active" data-tab="tab-api">Kết nối</button>
-    <button type="button" class="tab-btn" data-tab="tab-lang">Ngôn ngữ</button>
-    <button type="button" class="tab-btn" data-tab="tab-style">Giao diện</button>
-    <button type="button" class="tab-btn" data-tab="tab-vocab">Từ vựng <span id="vocabCountBadge"></span></button>
+  <div class="nav-tabs" role="tablist">
+    <button type="button" class="tab-btn active" data-tab="tab-api" role="tab" aria-selected="true">Kết nối</button>
+    <button type="button" class="tab-btn" data-tab="tab-lang" role="tab" aria-selected="false">Ngôn ngữ</button>
+    <button type="button" class="tab-btn" data-tab="tab-style" role="tab" aria-selected="false">Giao diện</button>
+    <button type="button" class="tab-btn" data-tab="tab-vocab" role="tab" aria-selected="false">Từ vựng <span id="vocabCountBadge"></span></button>
   </div>
 
   <!-- TAB 1: AI & API KEY -->
@@ -428,6 +443,7 @@
   <div id="tab-style" class="tab-pane">
     <div id="previewStage" class="preview-stage" title="Giữ &amp; kéo hộp phụ đề trong khung xem trước để chỉnh nhanh vị trí!">
       <span class="preview-stage-label">Xem trước (Kéo thử được!)</span>
+      <div class="preview-safe-zone" aria-hidden="true"><span>▶ ━━━━━ ⚙ ⛶</span></div>
       <div id="previewBox" class="preview-sub-box" style="cursor:grab;">
         <div id="previewOrig" class="preview-orig">Replace the bottles again</div>
         <div id="previewVi" class="preview-vi">Thay thế các chai một lần nữa</div>

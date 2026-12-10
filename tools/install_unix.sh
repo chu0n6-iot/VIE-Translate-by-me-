@@ -36,10 +36,14 @@ fi
 SRC_ROOT="$(dirname "$MANIFEST_PATH")"
 cp -R "${SRC_ROOT}/." "$TARGET_DIR/"
 
+for obsolete in "popup/enhanced.html" "popup/language-options.js"; do
+  rm -f "${TARGET_DIR}/${obsolete}"
+done
+
 rm -rf "$TMP_ZIP" "$TMP_EXTRACT"
 
 if command -v python3 >/dev/null 2>&1 && [ -f "${TARGET_DIR}/tools/auto_updater.py" ]; then
-  nohup python3 "${TARGET_DIR}/tools/auto_updater.py" --dir "$TARGET_DIR" >/dev/null 2>&1 &
+  nohup python3 "${TARGET_DIR}/tools/auto_updater.py" --dir "$TARGET_DIR" --replace >/dev/null 2>&1 &
   echo "[✓] Started background GitHub Auto-Sync Bridge on 127.0.0.1:18765"
 fi
 

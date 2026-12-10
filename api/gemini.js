@@ -47,6 +47,18 @@
     cooldownGeminiModels.set(`${apiKey}:${modelId}`, Date.now() + durationMs);
   }
 
+  function resetCooldowns(apiKey = "") {
+    const clean = String(apiKey || "").trim();
+    if (!clean) {
+      cooldownGeminiModels.clear();
+      return;
+    }
+    const prefix = `${clean}:`;
+    for (const k of cooldownGeminiModels.keys()) {
+      if (k.startsWith(prefix)) cooldownGeminiModels.delete(k);
+    }
+  }
+
   function looksLikeRefusal(text) {
     const s = (text || "").trim();
     if (!s) return true;
@@ -66,6 +78,7 @@
   function isInvalidKeyError(err) {
     return Boolean(
       err &&
+        !err.isBillingRequired &&
         (err.status === 401 ||
           /API_KEY_INVALID|API key not valid|invalid api key/i.test(err.message || ""))
     );
@@ -169,6 +182,7 @@
 
     let lastError = null;
     let quotaError = null;
+    let billingError = null;
     for (const ep of endpoints) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -207,10 +221,11 @@
       } catch (err) {
         clearTimeout(timer);
         if (err?.isQuotaExceeded && !quotaError) quotaError = err;
+        if (err?.isBillingRequired && !billingError) billingError = err;
         lastError = err;
       }
     }
-    throw quotaError || lastError || new Error("Gemini API call failed.");
+    throw quotaError || billingError || lastError || new Error("Gemini API call failed.");
   }
 
   async function translateWithGeminiAuto({
@@ -285,6 +300,7 @@
     const MAX_ATTEMPTS = 3;
     let attempts = 0;
     let lastErr = null;
+    let billingErr = null;
     for (const m of ordered) {
       if (isModelInCooldown(apiKey, m)) continue;
       if (attempts >= MAX_ATTEMPTS) break;
@@ -292,7 +308,7 @@
 
       const isGemma = m.toLowerCase().startsWith("gemma");
       const modelGenConfig = { ...generationConfig };
-      if (!isGemma && /gemini-2\.5/i.test(m)) {
+      if (!isGemma && /gemini-(?:2\.[5-9]|[3-9])/i.test(m)) {
         modelGenConfig.thinkingConfig = { thinkingBudget: 0 };
       }
 
@@ -328,6 +344,7 @@
         return { vi: cleanFn(out), modelUsed: m };
       } catch (err) {
         lastErr = err;
+        if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) {
           break;
         }
@@ -339,7 +356,7 @@
         markModelCooldown(apiKey, m, isQuotaOrBilling ? 3600000 : 120000);
       }
     }
-    if (lastErr) throw lastErr;
+    if (billingErr || lastErr) throw billingErr || lastErr;
     const cd = new Error("All Gemini models are cooling down (quota).");
     cd.isQuotaExceeded = true;
     throw cd;
@@ -450,6 +467,7 @@
     const userText = `Transcribe and translate all spoken segments with timestamps (in seconds) to ${targetLang}. Return JSON ONLY: {"segments":[{"start":0,"end":2.5,"orig":"...","vi":"..."}]}`;
 
     let lastErr = null;
+    let billingErr = null;
     for (const m of candidates) {
       if (isModelInCooldown(geminiKey, m)) continue;
       const isGemma = String(m || "").toLowerCase().startsWith("gemma");
@@ -504,6 +522,7 @@
         return { segments };
       } catch (err) {
         lastErr = err;
+        if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
         const isQuotaOrBilling =
           err?.isQuotaExceeded ||
@@ -513,7 +532,7 @@
         markModelCooldown(geminiKey, m, isQuotaOrBilling ? 3600000 : 120000);
       }
     }
-    if (lastErr) throw lastErr;
+    if (billingErr || lastErr) throw billingErr || lastErr;
     return { segments: [] };
   }
 
@@ -541,7 +560,7 @@
       };
       if (!isGemma) {
         genConfig.responseMimeType = "application/json";
-        if (/gemini-2\.5/i.test(m)) {
+        if (/gemini-(?:2\.[5-9]|[3-9])/i.test(m)) {
           genConfig.thinkingConfig = { thinkingBudget: 0 };
         }
       }
@@ -598,7 +617,7 @@
       };
       if (!isGemma) {
         genConfig.responseMimeType = "application/json";
-        if (/gemini-2\.5/i.test(m)) {
+        if (/gemini-(?:2\.[5-9]|[3-9])/i.test(m)) {
           genConfig.thinkingConfig = { thinkingBudget: 0 };
         }
       }
@@ -726,7 +745,7 @@
     const cfg = { temperature, maxOutputTokens };
     if (!isGemma) {
       cfg.responseMimeType = "application/json";
-      if (/gemini-2\.5/i.test(modelId || "")) {
+      if (/gemini-(?:2\.[5-9]|[3-9])/i.test(modelId || "")) {
         cfg.thinkingConfig = { thinkingBudget: 0 };
       }
     }
@@ -752,7 +771,7 @@
     return ordered;
   }
 
-  async function translateMangaRegions({ imageBase64, mimeType = "image/jpeg", regions = [], previousLines = [], apiKey, preferredModel = "auto", targetLang = "vi", translationStyle = "natural", pronounStyle = "auto", glossary = [] }) {
+  async function translateMangaRegions({ imageBase64, mimeType = "image/jpeg", regions = [], previousLines = [], apiKey, preferredModel = "auto", targetLang = "vi", translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", glossary = [] }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const regionInput = regions.map((r, i) => ({
       index: i,
@@ -765,6 +784,10 @@
       .slice(0, 30)
       .map((g) => `"${g.src}" -> "${g.target}"`)
       .join("\n");
+    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
+    const seriesPronounRule = String(seriesPronouns || "").trim()
+      ? `\n- BẮT BUỘC giữ cố định xưng hô của bộ truyện này: "${String(seriesPronouns).trim()}"`
+      : "";
     const prompt = `Bạn là biên tập viên truyện tranh (Manga/Manhwa/Comic) chuyên nghiệp.
 Nhiệm vụ: dịch và hiệu đính các lời thoại từ ảnh trang truyện sang ngôn ngữ "${targetLang}".
 
@@ -772,14 +795,14 @@ QUY TẮC CHẤT LƯỢNG CAO:
 - Quan sát trực tiếp nét mặt, giới tính, tuổi tác, tư thế và bối cảnh nhân vật trong từng khung tranh.
 - Phục hồi text OCR bị thiếu nét, dính ký tự, furigana hoặc đọc nhầm chữ dọc (tategaki).
 - Dịch tự nhiên, giàu cảm xúc, đúng văn phong truyện tranh Việt Nam, TUYỆT ĐỐI không dịch word-by-word cứng nhắc.
-- Xưng hô nhất quán theo quan hệ nhân vật (tao-mày, tớ-cậu, anh-em, tôi-cô/anh, ta-ngươi, huynh-đệ...); giữ hậu tố văn hóa (senpai, sensei, san, kun, chan, oppa, hyung) nếu hợp ngữ cảnh.
+- Xưng hô nhất quán theo quan hệ nhân vật (tao-mày, tớ-cậu, anh-em, tôi-cô/anh, ta-ngươi, huynh-đệ...); giữ hậu tố văn hóa (senpai, sensei, san, kun, chan, oppa, hyung) nếu hợp ngữ cảnh.${seriesPronounRule}
 - Lời thoại phải NGẮN GỌN, SÚC TÍCH để vừa khít trong bong bóng thoại.
 - Với SFX (hiệu ứng âm thanh): dịch thành từ tượng thanh/tượng hình tiếng Việt ngắn gọn giàu biểu cảm (VD: RẦM!, VÙ!, XOẸT!, THÌNH THỊCH..., CƯỜI KHÚC KHÍCH).
 - Ngữ cảnh 3-5 thoại liền trước để nối mạch truyện & giữ xưng hô:
 ${previousLines.length ? previousLines.slice(-5).map((x, i) => `${i + 1}. ${x}`).join("\n") : "(Chưa có)"}
 - Thuật ngữ bắt buộc (Glossary):
 ${glossaryText || "(Không có)"}
-- Phong cách dịch: ${translationStyle} | Kiểu xưng hô: ${pronounStyle}
+- Phong cách dịch: ${translationStyle} | Kiểu xưng hô: ${effectivePronoun}
 
 OCR/regions đầu vào:
 ${JSON.stringify(regionInput)}
@@ -788,6 +811,7 @@ Trả về DUY NHẤT JSON hợp lệ (không markdown):
 {"regions":[{"index":0,"text":"bản dịch tự nhiên ngắn gọn","type":"dialogue|thought|sfx|narration","font":"normal|italic|bold|brush"}]}`;
     const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
     let lastErr = null;
+    let billingErr = null;
     for (const m of candidates.slice(0, 5)) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
@@ -807,21 +831,26 @@ Trả về DUY NHẤT JSON hợp lệ (không markdown):
         return { ok: true, regions: parsed.regions, modelUsed: m };
       } catch (err) {
         lastErr = err;
+        if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
         const isQuotaOrBilling = err.isQuotaExceeded || isBillingRequiredError(err) || /quota|429/i.test(err.message || "");
         markModelCooldown(apiKey, m, isQuotaOrBilling ? 3600000 : 120000);
       }
     }
-    throw lastErr || new Error("Không thể dịch manga bằng Gemini.");
+    throw billingErr || lastErr || new Error("Không thể dịch manga bằng Gemini.");
   }
 
-  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto" }) {
+  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const glossaryHint = Array.isArray(glossary) && glossary.length
       ? `\nMandatory glossary:\n${glossary.filter((g) => g && g.enabled !== false && g.src && g.target).slice(0, 20).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
       : "";
     const prevHint = Array.isArray(previousLines) && previousLines.length
       ? `\nPrevious bubbles for pronoun/context continuity:\n${previousLines.slice(-4).join(" | ")}`
+      : "";
+    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
+    const seriesPronounHint = String(seriesPronouns || "").trim()
+      ? `\nSeries pronoun lock (MUST enforce consistently): ${String(seriesPronouns).trim()}`
       : "";
     const prompt = `You are a professional Manga / Manhwa / Webtoon / Comic OCR & Translation specialist.
 Analyze this comic page carefully and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
@@ -834,9 +863,10 @@ CRITICAL DETECTION & TRANSLATION RULES:
 3. Sort "regions" in true comic reading order: "rtl" (right-to-left, top-to-bottom) for Japanese/Chinese manga, or "ltr" (left-to-right, top-to-bottom) for English comics & Korean/vertical webtoons.
 4. Read vertical Japanese/Chinese columns (tategaki) from right to left accurately; ignore tiny furigana, watermarks, scanlation credits, page numbers, and pure art.
 5. Set "bgTone" to "dark" for white-on-black/inverted bubbles, "light" for black-on-white bubbles, and "transparent" for floating SFX over artwork.
-6. For "translation", ALWAYS produce natural, expressive, CONCISE ${targetLang} comic dialogue matching the character's visual emotion, age, and relationship (style=${translationStyle}, pronoun=${pronounStyle}). Keep lines short enough to fit neatly inside the bubble. Translate SFX into punchy ${targetLang} sound effects.${prevHint}${glossaryHint}`;
+6. For "translation", ALWAYS produce natural, expressive, CONCISE ${targetLang} comic dialogue matching the character's visual emotion, age, and relationship (style=${translationStyle}, pronoun=${effectivePronoun}). Keep lines short enough to fit neatly inside the bubble. Translate SFX into punchy ${targetLang} sound effects.${seriesPronounHint}${prevHint}${glossaryHint}`;
     const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
     let lastErr = null;
+    let billingErr = null;
     for (const m of candidates.slice(0, 5)) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
@@ -862,6 +892,7 @@ CRITICAL DETECTION & TRANSLATION RULES:
         };
       } catch (err) {
         lastErr = err;
+        if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
         const isQuota =
           err.isQuotaExceeded ||
@@ -871,7 +902,7 @@ CRITICAL DETECTION & TRANSLATION RULES:
         markModelCooldown(apiKey, m, isQuota ? 3600000 : 120000);
       }
     }
-    throw lastErr || new Error("Không thể OCR trang truyện lúc này.");
+    throw billingErr || lastErr || new Error("Không thể OCR trang truyện lúc này.");
   }
 
   async function scanAndTranslateVisualText({ imageBase64, mimeType = "image/jpeg", apiKey, videoTitle = "", targetLang = "vi" }) {
@@ -894,32 +925,27 @@ Trả về JSON duy nhất (không bọc code block markdown):
   "nuance": "giải thích ngắn gọn ý nghĩa bối cảnh của đoạn chữ này đối với tình tiết câu chuyện"
 }`;
 
-    const body = {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              inlineData: {
-                mimeType: mimeType || "image/jpeg",
-                data: imageBase64
-              }
-            },
-            { text: prompt }
-          ]
-        }
-      ],
-      generationConfig: {
-        temperature: 0.1,
-        maxOutputTokens: 1400,
-        responseMimeType: "application/json"
-      }
-    };
-
     const candidates = await discoverGeminiModels(apiKey);
     for (const m of candidates) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
+        const body = {
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: mimeType || "image/jpeg",
+                    data: imageBase64
+                  }
+                },
+                { text: prompt }
+              ]
+            }
+          ],
+          generationConfig: buildMangaGenerationConfig(m, 0.1, 1400)
+        };
         const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 9000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
@@ -936,6 +962,7 @@ Trả về JSON duy nhất (không bọc code block markdown):
 
   root.VieGemini = {
     FALLBACK_GEMINI_MODELS,
+    resetCooldowns,
     discoverGeminiModels,
     callGeminiEndpoint,
     translateWithGeminiAuto,

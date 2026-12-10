@@ -109,8 +109,14 @@ function Sync-ExtensionFolder {
 
   if ((Test-Path $gitDir) -and $gitExe) {
     try {
+      if ((Test-Path (Join-Path $gitDir "rebase-merge")) -or (Test-Path (Join-Path $gitDir "rebase-apply"))) {
+        & git -C $Dir rebase --abort 2>$null | Out-Null
+      }
       $oldSha = (& git -C $Dir rev-parse HEAD 2>$null).Trim()
       & git -C $Dir fetch origin $Branch 2>$null | Out-Null
+      if ($LASTEXITCODE -ne 0) {
+        return @{ ok = $false; mode = "git"; error = "Git fetch failed" }
+      }
       $targetSha = (& git -C $Dir rev-parse "origin/$Branch" 2>$null).Trim()
       if ($oldSha -and $targetSha -and ($oldSha -eq $targetSha)) {
         return @{ ok = $true; updated = $false; mode = "git"; oldSha = $oldSha; newSha = $targetSha }
@@ -118,13 +124,21 @@ function Sync-ExtensionFolder {
       & git -C $Dir merge --ff-only "origin/$Branch" 2>$null | Out-Null
       if ($LASTEXITCODE -ne 0) {
         & git -C $Dir pull --rebase --autostash origin $Branch 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+          & git -C $Dir rebase --abort 2>$null | Out-Null
+          return @{ ok = $false; updated = $false; mode = "git"; conflict = $true; oldSha = $oldSha; newSha = $oldSha; error = "Git pull/rebase conflict; rebase aborted cleanly" }
+        }
       }
       $newSha = (& git -C $Dir rev-parse HEAD 2>$null).Trim()
       if ($newSha) {
         Set-Content -Path $shaFile -Value $newSha -Encoding UTF8 -NoNewline -ErrorAction SilentlyContinue
         return @{ ok = $true; updated = ($newSha -ne $oldSha); mode = "git"; oldSha = $oldSha; newSha = $newSha }
       }
-    } catch {}
+      return @{ ok = $false; mode = "git"; error = "Git sync failed" }
+    } catch {
+      & git -C $Dir rebase --abort 2>$null | Out-Null
+      return @{ ok = $false; mode = "git"; error = $_.Exception.Message }
+    }
   }
 
   $remoteSha = ""
@@ -209,25 +223,49 @@ if ($Daemon) {
         $method = $parts[0]
         $path = if ($parts.Length -gt 1) { $parts[1] } else { "/" }
         $origin = ""
+        $hostHdr = ""
+        $contentLen = 0
         $hasHeader = $false
         while ($true) {
           $line = $reader.ReadLine()
           if ([string]::IsNullOrEmpty($line)) { break }
           if ($line -match "^Origin:\s*(.+)$") { $origin = $Matches[1].Trim() }
+          if ($line -match "^Host:\s*(.+)$") { $hostHdr = $Matches[1].Trim().ToLower() }
+          if ($line -match "^Content-Length:\s*(\d+)$") { $contentLen = [int]$Matches[1] }
           if ($line -match "^X-VIE-Updater:\s*1$") { $hasHeader = $true }
         }
+        if ($contentLen -gt 0) {
+          $toDrain = [Math]::Min($contentLen, 65536)
+          $drainBuf = New-Object char[] 4096
+          $drained = 0
+          while ($drained -lt $toDrain) {
+            $chunk = $reader.Read($drainBuf, 0, [Math]::Min(4096, $toDrain - $drained))
+            if ($chunk -le 0) { break }
+            $drained += $chunk
+          }
+        }
+        $allowedHost = $hostHdr -in @("127.0.0.1", "127.0.0.1:$Port", "localhost", "localhost:$Port")
         $allowedOrigin = (-not $origin) -or $origin.StartsWith("chrome-extension://") -or $origin.StartsWith("moz-extension://")
+        $isTrustedCaller = $hasHeader -or $origin.StartsWith("chrome-extension://") -or $origin.StartsWith("moz-extension://")
         $status = "200 OK"
         $respObj = @{ ok = $true }
-        if (-not $allowedOrigin) {
+        if (-not $allowedHost) {
+          $status = "403 Forbidden"
+          $respObj = @{ ok = $false; error = "Forbidden host" }
+        } elseif (-not $allowedOrigin) {
           $status = "403 Forbidden"
           $respObj = @{ ok = $false; error = "Forbidden origin" }
         } elseif ($method -eq "OPTIONS") {
           $respObj = @{ ok = $true }
         } elseif ($method -eq "GET" -and $path.StartsWith("/health")) {
-          $shaFile = Join-Path $ExtDir ".vie_synced_sha"
-          $curSha = if (Test-Path $shaFile) { (Get-Content $shaFile -Raw -ErrorAction SilentlyContinue).Trim() } else { "" }
-          $respObj = @{ ok = $true; service = "vie-translate-ps-updater"; repoDir = $ExtDir; localSha = $curSha }
+          if (-not $isTrustedCaller) {
+            $status = "403 Forbidden"
+            $respObj = @{ ok = $false; error = "Missing X-VIE-Updater header or extension Origin" }
+          } else {
+            $shaFile = Join-Path $ExtDir ".vie_synced_sha"
+            $curSha = if (Test-Path $shaFile) { (Get-Content $shaFile -Raw -ErrorAction SilentlyContinue).Trim() } else { "" }
+            $respObj = @{ ok = $true; service = "vie-translate-ps-updater"; repoDir = $ExtDir; localSha = $curSha }
+          }
         } elseif ($method -eq "POST" -and $path.StartsWith("/pull-update")) {
           if (-not $hasHeader) {
             $status = "403 Forbidden"
@@ -285,7 +323,7 @@ $vbsContent = @"
 Set WshShell = CreateObject("WScript.Shell")
 WshShell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""$escapedPs1"" -Daemon -TargetDir ""$escapedDir""", 0, False
 "@
-Set-Content -Path $StartupVbs -Value $vbsContent -Encoding ASCII
+Set-Content -Path $StartupVbs -Value $vbsContent -Encoding Unicode
 
 Write-Host "[3/3] Dang khoi dong dich vu Auto-Sync tren 127.0.0.1:$Port..." -ForegroundColor Cyan
 Stop-ExistingBridge

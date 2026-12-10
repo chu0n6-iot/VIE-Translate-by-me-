@@ -159,8 +159,8 @@
       return { apiKey: actualKey, baseUrl: customBase, zeroKey: isZeroKeyBaseUrl(customBase) };
     }
 
-    // 2. Preset prefix format: mistral:xxx, cohere:xxx, sambanova:xxx, siliconflow:sk-xxx, deepseek:sk-xxx, pollinations:pk_xxx
-    const colonMatch = raw.match(/^([a-z_]{3,16}):(.*)$/i);
+    // 2. Preset prefix format: hf:xxx, mistral:xxx, cohere:xxx, sambanova:xxx, siliconflow:sk-xxx, deepseek:sk-xxx, pollinations:pk_xxx
+    const colonMatch = raw.match(/^([a-z_]{2,16}):(.*)$/i);
     if (colonMatch) {
       const alias = colonMatch[1].toLowerCase();
       const presetKey = alias === "openai" ? "openai_official" : alias === "hf" ? "huggingface" : alias;
@@ -220,8 +220,19 @@
     cooldownModels.set(`${cacheKey}:${modelId}`, Date.now() + durationMs);
   }
 
-  function resetCooldowns() {
-    cooldownModels.clear();
+  function resetCooldowns(apiKey = "") {
+    const raw = String(apiKey || "").trim();
+    if (!raw) {
+      cooldownModels.clear();
+      return;
+    }
+    const resolved = resolveKeyAndBase(raw, "");
+    const clean = resolved.apiKey || raw;
+    for (const k of cooldownModels.keys()) {
+      if (k.includes(`:${clean}:`) || k.includes(`:${raw}:`)) {
+        cooldownModels.delete(k);
+      }
+    }
   }
 
   function scoreOpenAIModel(modelId, baseUrl = "") {
@@ -596,7 +607,7 @@
     return /vision|[-_.]vl\b|gemma-3|gpt-4o|gpt-4\.1|gpt-4\.5|gemini|claude-3|pixtral|llava|minicpm|llama-4|llama-3\.2-(11b|90b)/i.test(m);
   }
 
-  async function scanMangaPageWithOpenAI({ imageBase64, mimeType = "image/jpeg", baseUrl, apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto" }) {
+  async function scanMangaPageWithOpenAI({ imageBase64, mimeType = "image/jpeg", baseUrl, apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const resolved = resolveKeyAndBase(apiKey, baseUrl);
     const base = resolved.baseUrl;
@@ -626,10 +637,14 @@
     const prevHint = Array.isArray(previousLines) && previousLines.length
       ? `\nPrevious lines: ${previousLines.slice(-4).join(" | ")}`
       : "";
+    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
+    const seriesPronounHint = String(seriesPronouns || "").trim()
+      ? `\nSeries pronoun lock (MUST enforce consistently): ${String(seriesPronouns).trim()}`
+      : "";
     const prompt = `Analyze this manga/comic/webtoon page and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
 Return ONLY valid JSON:
 {"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
-Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. Style: ${translationStyle}, pronoun: ${pronounStyle}.${prevHint}${glossaryHint}`;
+Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. Style: ${translationStyle}, pronoun: ${effectivePronoun}.${seriesPronounHint}${prevHint}${glossaryHint}`;
 
     let lastErr = null;
     for (const m of visionCandidates.slice(0, 3)) {
