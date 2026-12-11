@@ -8,11 +8,9 @@
   <b>Manifest V3</b> • <b>v2.0.0</b> • <b>64/64 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
 </p>
 
+https://github.com/user-attachments/assets/a45985cd-95e7-4dca-8ab7-852fa7034036
+
 <p align="center">
-  <video src="assets/promo.mp4" controls width="780">
-    <a href="assets/promo.mp4">🎬 Xem Video Quảng Cáo VIE-Translate (MP4 có nhạc nền)</a>
-  </video>
-  <br>
   <sub>🎬 <b>Video giới thiệu nhanh (20s — có nhạc nền):</b> Công dụng thực tế &amp; cách dùng trong đời sống • <a href="assets/promo.mp4">Mở / Tải trực tiếp <code>assets/promo.mp4</code></a></sub>
 </p>
 
