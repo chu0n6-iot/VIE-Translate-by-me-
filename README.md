@@ -8,6 +8,12 @@
   <b>Manifest V3</b> • <b>v2.0.0</b> • <b>64/64 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
 </p>
 
+<p align="center">
+  <img src="assets/promo.gif" alt="Video giới thiệu công dụng và cách sử dụng thực tế VIE-Translate" width="780">
+  <br>
+  <sub>🎬 <b>Video giới thiệu nhanh (20s):</b> Công dụng thực tế &amp; cách dùng trong đời sống • <a href="assets/promo.mp4">Xem / Tải bản video HD (.mp4)</a></sub>
+</p>
+
 Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch phụ đề video song ngữ ngay trên trình phát, dịch trang web &amp; khung chat trực tiếp, dịch truyện tranh (OCR), tra từ điển ngữ cảnh 29 ngôn ngữ và ôn tập Flashcard SRS — hỗ trợ **Free Cloud AI 0-Key (Pollinations + 5 Cổng Google + On-Device AI)**, **6 Local AI Server**, và **15+ Cloud AI miễn phí tự động xoay vòng**.
 
 ---
