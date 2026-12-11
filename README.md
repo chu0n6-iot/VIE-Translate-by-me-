@@ -9,9 +9,11 @@
 </p>
 
 <p align="center">
-  <img src="assets/promo.gif" alt="Video giới thiệu công dụng và cách sử dụng thực tế VIE-Translate" width="780">
+  <video src="assets/promo.mp4" controls width="780">
+    <a href="assets/promo.mp4">🎬 Xem Video Quảng Cáo VIE-Translate (MP4 có nhạc nền)</a>
+  </video>
   <br>
-  <sub>🎬 <b>Video giới thiệu nhanh (20s):</b> Công dụng thực tế &amp; cách dùng trong đời sống • <a href="assets/promo.mp4">Xem / Tải bản video HD (.mp4)</a></sub>
+  <sub>🎬 <b>Video giới thiệu nhanh (20s — có nhạc nền):</b> Công dụng thực tế &amp; cách dùng trong đời sống • <a href="assets/promo.mp4">Mở / Tải trực tiếp <code>assets/promo.mp4</code></a></sub>
 </p>
 
 Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch phụ đề video song ngữ ngay trên trình phát, dịch trang web &amp; khung chat trực tiếp, dịch truyện tranh (OCR), tra từ điển ngữ cảnh 29 ngôn ngữ và ôn tập Flashcard SRS — hỗ trợ **Free Cloud AI 0-Key (Pollinations + 5 Cổng Google + On-Device AI)**, **6 Local AI Server**, và **15+ Cloud AI miễn phí tự động xoay vòng**.
@@ -152,6 +154,14 @@ VIE-Translate-by-me-/
     ├── run_tests.js         # Bộ kiểm tra tự động toàn diện (64/64 tests)
     └── test_bench.html      # Trang test tương tác trực quan
 ```
+
+---
+
+## 🎞️ Xem nhanh (GIF)
+
+<p align="center">
+  <img src="assets/promo.gif" alt="Demo nhanh VIE-Translate" width="720">
+</p>
 
 ---
 
