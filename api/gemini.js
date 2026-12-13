@@ -103,12 +103,16 @@
       return -9999;
     }
     let score = 100;
-    // Ưu tiên cao nhất các model flash-lite có quota 1500 RPD (tránh các model bị Google giới hạn 20 RPD)
-    if (m.includes("2.5-flash-lite")) score += 2600;
+    // Ưu tiên cao nhất các model flash-lite / thế hệ mới có quota cao (tránh các model bị Google giới hạn 20 RPD)
+    if (/gemini-[4-9](?:\.\d+)?.*flash-lite/.test(m)) score += 2700;
+    else if (/gemini-[4-9](?:\.\d+)?.*flash/.test(m)) score += 2650;
+    else if (/gemini-[4-9](?:\.\d+)?.*hydrogen/.test(m)) score += 2630;
+    else if (m.includes("2.5-flash-lite")) score += 2600;
     else if (m.includes("3.1-flash-lite") || m.includes("3.1-flash")) score += 2580;
     else if (m.includes("3-flash") || m.includes("3.0-flash")) score += 2550;
     else if (m.includes("2.0-flash-lite")) score += 2400;
     else if (m.includes("flash-lite-latest")) score += 2300;
+    else if (/gemini-[4-9](?:\.\d+)?/.test(m)) score += 2200;
     else if (m.includes("2.0-flash")) score += 2000;
     else if (m.includes("2.5-flash")) score += 1900;
     else if (m.includes("flash-latest")) score += 1800;
@@ -976,6 +980,7 @@ Trả về JSON duy nhất (không bọc code block markdown):
     translateMangaRegions,
     looksLikeRefusal,
     isBillingRequiredError,
+    scoreGeminiModel,
     orderGeminiCandidates
   };
 })(typeof self !== "undefined" ? self : this);

@@ -6740,6 +6740,58 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 66 (Round 2 API, Storage, Ops & Popup) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 66 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 67. Test ưu tiên Gemini 4 / Hydrogen & thinkingBudget:0 ---
+console.log("6️⃣7️⃣ Kiểm tra ưu tiên model Gemini 4 (flash-lite, flash, hydrogen) & thinkingBudget:0...");
+await (async () => {
+  const calls67 = [];
+  const mockFetch67 = async (url, opts) => {
+    calls67.push({ url, opts });
+    if (url.includes("/v1beta/models?")) {
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: {
+          models: [
+            { name: "models/gemini-2.0-flash" },
+            { name: "models/gemini-2.5-flash-lite" },
+            { name: "models/gemini-4-hydrogen" },
+            { name: "models/gemini-4-flash" },
+            { name: "models/gemini-4-flash-lite" },
+            { name: "models/gemini-4-tts" }
+          ]
+        }
+      });
+    }
+    return makeMockResponse({
+      ok: true,
+      status: 200,
+      jsonData: {
+        candidates: [{ content: { parts: [{ text: "Xin chào Gemini 4!" }] } }]
+      }
+    });
+  };
+  const ctx67 = createSandbox({ fetch: mockFetch67 });
+  loadModule(ctx67, "utils/storage.js");
+  loadModule(ctx67, "api/gemini.js");
+
+  const models67 = await ctx67.VieGemini.discoverGeminiModels("AIzaGemini4Test");
+  assert.strictEqual(models67[0], "gemini-4-flash-lite", "gemini-4-flash-lite phải đứng đầu!");
+  assert.strictEqual(models67[1], "gemini-4-flash", "gemini-4-flash phải đứng thứ 2!");
+  assert.strictEqual(models67[2], "gemini-4-hydrogen", "gemini-4-hydrogen phải đứng thứ 3 (trước 2.5-flash-lite)!");
+  assert.strictEqual(models67.includes("gemini-4-tts"), false, "Model -tts phải bị loại!");
+
+  const res67 = await ctx67.VieGemini.translateWithGeminiAuto({
+    text: "Hello Gemini 4",
+    apiKey: "AIzaGemini4Test",
+    preferredModel: "gemini-4-hydrogen",
+    targetLang: "vi"
+  });
+  assert.strictEqual(res67.vi, "Xin chào Gemini 4!", "Phải dịch thành công bằng gemini-4-hydrogen!");
+  const req67 = JSON.parse(calls67.find((c) => c.url.includes("gemini-4-hydrogen:generateContent")).opts.body);
+  assert.strictEqual(req67.generationConfig?.thinkingConfig?.thinkingBudget, 0, "Gemini 4 phải gắn thinkingBudget: 0!");
+  console.log("   ✅ Đã kiểm tra xong Test 67 (Gemini 4 / Hydrogen priority & thinkingBudget:0) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 67 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
