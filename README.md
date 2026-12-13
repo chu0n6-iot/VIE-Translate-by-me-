@@ -8,7 +8,7 @@
   <b>Manifest V3</b> • <b>v2.0.0</b> • <b>64/64 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
 </p>
 
-https://github.com/user-attachments/assets/a45985cd-95e7-4dca-8ab7-852fa7034036
+https://github.com/user-attachments/assets/c2c910e1-9efd-45b8-9319-3f838ca2774d
 
 <p align="center">
   <sub>🎬 <b>Video giới thiệu (30s — có nhạc nền):</b> Công dụng thực tế, kiến trúc Extension, ứng dụng GitHub &amp; tác giả • <a href="assets/promo.mp4">Mở / Tải trực tiếp <code>assets/promo.mp4</code></a></sub>
