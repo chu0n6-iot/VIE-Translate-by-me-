@@ -11,7 +11,7 @@
 https://github.com/user-attachments/assets/a45985cd-95e7-4dca-8ab7-852fa7034036
 
 <p align="center">
-  <sub>🎬 <b>Video giới thiệu nhanh (20s — có nhạc nền):</b> Công dụng thực tế &amp; cách dùng trong đời sống • <a href="assets/promo.mp4">Mở / Tải trực tiếp <code>assets/promo.mp4</code></a></sub>
+  <sub>🎬 <b>Video giới thiệu (30s — có nhạc nền):</b> Công dụng thực tế, kiến trúc Extension, ứng dụng GitHub &amp; tác giả • <a href="assets/promo.mp4">Mở / Tải trực tiếp <code>assets/promo.mp4</code></a></sub>
 </p>
 
 Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch phụ đề video song ngữ ngay trên trình phát, dịch trang web &amp; khung chat trực tiếp, dịch truyện tranh (OCR), tra từ điển ngữ cảnh 29 ngôn ngữ và ôn tập Flashcard SRS — hỗ trợ **Free Cloud AI 0-Key (Pollinations + 5 Cổng Google + On-Device AI)**, **6 Local AI Server**, và **15+ Cloud AI miễn phí tự động xoay vòng**.
