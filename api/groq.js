@@ -226,6 +226,9 @@
         return { vi: cleanFn(out), modelUsed: m };
       } catch (err) {
         lastErr = err;
+        if (lastWorkingGroqModelByKey.get(apiKey) === m) {
+          lastWorkingGroqModelByKey.delete(apiKey);
+        }
         if (err?.status === 401 || err?.status === 403) {
           break;
         }

@@ -352,6 +352,7 @@ async function resolveSecondaryTranslation(cleanText, secondaryLang, targetLang)
 
 const KEY_COOLDOWN_MS = 15 * 60 * 1000;
 const KEY_LONG_COOLDOWN_MS = 60 * 60 * 1000;
+const TRANSIENT_KEY_COOLDOWN_MS = 90 * 1000;
 const FREE_AI_COOLDOWN_MS = 45 * 1000;
 let saveCooldownTimer = null;
 
@@ -391,7 +392,15 @@ function isBillingError(err) {
 
 function isQuotaError(err) {
   return !!(err && (err.isQuotaExceeded || err.status === 429 || err.status === 402 ||
-    /quota|resource_exhausted|rate_limit|free_limit|exceeded your current quota|insufficient_quota|insufficient balance|payment required|credit limit|429|402/i.test(err.message || "")));
+    /quota|resource_exhausted|rate_limit|free_limit|exceeded your current quota|insufficient_quota|insufficient balance|payment required|credit limit|too many requests|429|402/i.test(err.message || "")));
+}
+
+function isSilentQuotaOrTransientError(err) {
+  if (!err) return false;
+  if (isQuotaError(err)) return true;
+  if (err.status === 408 || err.status === 500 || err.status === 502 || err.status === 503 || err.status === 504) return true;
+  if (err.isTimeout || err.isNetworkError || err.name === "AbortError") return true;
+  return /overloaded|capacity|temporarily unavailable|empty or refused output|translation too long or empty|timeout/i.test(err.message || "");
 }
 
 function isAuthError(err) {
@@ -413,11 +422,14 @@ function describeKeyErrorReason(err) {
 function markKeyCooldown(key, err) {
   const clean = (key || "").trim();
   if (!clean) return;
+  const isHardQuotaOrAuth = isQuotaError(err) || isBillingError(err) || isAuthError(err);
   const duration = clean === "pollinations_free" || clean === "free_no_key"
     ? FREE_AI_COOLDOWN_MS
     : (isBillingError(err) || isAuthError(err) || err?.status === 402)
     ? KEY_LONG_COOLDOWN_MS
-    : KEY_COOLDOWN_MS;
+    : isHardQuotaOrAuth
+    ? KEY_COOLDOWN_MS
+    : TRANSIENT_KEY_COOLDOWN_MS;
   keyCooldown.set(clean, Date.now() + duration);
   keyCooldownReason.set(clean, describeKeyErrorReason(err));
   schedulePersistKeyCooldowns();
@@ -722,7 +734,7 @@ async function withKeyPool(settings, rawKey, fn) {
       const isZeroTransient =
         isZeroToken &&
         (err?.status >= 500 || err?.isTimeout || err?.isNetworkError || err?.name === "AbortError");
-      if (isQuotaError(err) || isBillingError(err) || isAuthError(err) || isZeroTransient) {
+      if (isQuotaError(err) || isBillingError(err) || isAuthError(err) || isSilentQuotaOrTransientError(err) || isZeroTransient) {
         quotaHits++;
         markKeyCooldown(key, err);
       }
@@ -1471,7 +1483,7 @@ async function handleTranscribeMediaSegments(msg, tabId) {
           } catch (err) {
             lastErr = err;
             failedGroq.push(gk);
-            if (isQuotaError(err) || isBillingError(err) || isAuthError(err)) markKeyCooldown(gk, err);
+            if (isQuotaError(err) || isBillingError(err) || isAuthError(err) || isSilentQuotaOrTransientError(err)) markKeyCooldown(gk, err);
           }
         }
       }
@@ -1496,7 +1508,7 @@ async function handleTranscribeMediaSegments(msg, tabId) {
             } catch (err) {
               lastErr = err;
               failedGem.push(gemKey);
-              if (isQuotaError(err) || isBillingError(err) || isAuthError(err)) markKeyCooldown(gemKey, err);
+              if (isQuotaError(err) || isBillingError(err) || isAuthError(err) || isSilentQuotaOrTransientError(err)) markKeyCooldown(gemKey, err);
             }
           }
         } else if (!lastErr) {

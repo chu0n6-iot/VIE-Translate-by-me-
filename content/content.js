@@ -663,13 +663,14 @@
     }
 
     const now = Date.now();
-    const elapsed = now - state.lastSendAt;
+    const elapsed = state.lastSendAt ? (now - state.lastSendAt) : 9999;
     const THROTTLE_MS = 60;
 
     const doTranslate = () => {
       state.lastSendAt = Date.now();
       const currentSeq = ++state.reqSeq;
       let gotFinalFromPreview = false;
+      let gotPreviewForSeq = false;
 
       // Fast preview stream (0ms instant preview — or instant 0ms final AI if already cached in background)
       if (settings.provider !== "gtx") {
@@ -697,6 +698,7 @@
               renderSubtitles(video, cleanText, previewRes.vi, previewRes.sub2 || "", false, false);
             }
           } else if (currentSeq > (state.lastRenderedSeq || 0) && currentSeq > (state.lastFinalRenderedSeq || 0)) {
+            gotPreviewForSeq = true;
             state.lastRenderedSeq = currentSeq;
             renderSubtitles(video, cleanText, previewRes.vi, previewRes.sub2 || "", true, false);
           }
@@ -723,6 +725,7 @@
             state.lastFinalRenderedSeq = currentSeq;
             renderSubtitles(video, cleanText, res.vi, res.sub2 || "", false, false);
           } else if (
+            !gotPreviewForSeq &&
             currentSeq === state.reqSeq &&
             currentSeq >= (state.lastRenderedSeq || 0) &&
             currentSeq >= (state.lastFinalRenderedSeq || 0)
@@ -1033,6 +1036,7 @@
           const prevOrig = st.currentOrigText || st.lastText || "";
           st.lastText = "";
           st.lastCueText = "";
+          st.lastSendAt = 0;
           st.reqSeq = (st.reqSeq || 0) + 1;
           st.lastRenderedSeq = 0;
           st.lastFinalRenderedSeq = 0;

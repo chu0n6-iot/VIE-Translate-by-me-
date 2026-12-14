@@ -294,7 +294,7 @@
       temperature: 0.2,
       maxOutputTokens: isBatch ? 1536 : 320
     };
-    const timeoutMs = isBatch ? 9000 : 5000;
+    const timeoutMs = isBatch ? 8000 : 4200;
 
     const cleanFn = root.VieStorage?.cleanTranslatedOutput || ((s) => (s || "").trim());
     const parseBatchFn =
@@ -348,6 +348,9 @@
         return { vi: cleanFn(out), modelUsed: m };
       } catch (err) {
         lastErr = err;
+        if (lastWorkingModelByKey.get(apiKey) === m) {
+          lastWorkingModelByKey.delete(apiKey);
+        }
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) {
           break;
@@ -526,6 +529,9 @@
         return { segments };
       } catch (err) {
         lastErr = err;
+        if (lastWorkingModelByKey.get(apiKey) === m) {
+          lastWorkingModelByKey.delete(apiKey);
+        }
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
         const isQuotaOrBilling =
@@ -835,6 +841,9 @@ Trả về DUY NHẤT JSON hợp lệ (không markdown):
         return { ok: true, regions: parsed.regions, modelUsed: m };
       } catch (err) {
         lastErr = err;
+        if (lastWorkingModelByKey.get(apiKey) === m) {
+          lastWorkingModelByKey.delete(apiKey);
+        }
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
         const isQuotaOrBilling = err.isQuotaExceeded || isBillingRequiredError(err) || /quota|429/i.test(err.message || "");
@@ -896,6 +905,9 @@ CRITICAL DETECTION & TRANSLATION RULES:
         };
       } catch (err) {
         lastErr = err;
+        if (lastWorkingModelByKey.get(apiKey) === m) {
+          lastWorkingModelByKey.delete(apiKey);
+        }
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
         const isQuota =

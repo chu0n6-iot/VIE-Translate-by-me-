@@ -6900,6 +6900,122 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 68 (Tự ẩn phụ đề sau 5s im lặng & hiện lại khi có thoại mới) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 68 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 69. Test Silent Quota/503 Failover, Key Rotation & Preview Preservation ---
+console.log("6️⃣9️⃣ Kiểm tra đổi model/key tức thì khi hết quota ngầm (503/empty) & giữ nguyên preview tiếng Việt khi AI lỗi...");
+await (async () => {
+  // 69A: background.js withKeyPool rotates immediately on 503/empty & puts dead key in 90s cooldown
+  const storage69 = {
+    provider: "gemini",
+    apiKey: "AIzaSilentFailKey001",
+    geminiApiKey: "AIzaSilentFailKey001",
+    backupKeys: "AIzaHealthyKey002",
+    targetLang: "vi",
+    fallbackToFree: true
+  };
+  let calls69 = [];
+  const ctx69 = createSandbox({
+    chrome: {
+      runtime: { id: "t69", onMessage: { addListener: () => {} }, onInstalled: { addListener: () => {} } },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } },
+      storage: {
+        local: {
+          get: (d, cb) => cb({ ...d, ...storage69 }),
+          set: (u, cb) => { Object.assign(storage69, u); if (cb) cb(); }
+        },
+        onChanged: { addListener: () => {} }
+      }
+    },
+    fetch: async (url) => {
+      calls69.push(url);
+      if (url.includes("AIzaSilentFailKey001")) {
+        return makeMockResponse({ ok: false, status: 503, textData: "Service Unavailable" });
+      }
+      if (url.includes("generativelanguage.googleapis.com/v1beta/models?")) {
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: { models: [{ name: "models/gemini-2.5-flash-lite" }] }
+        });
+      }
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: { candidates: [{ content: { parts: [{ text: "Xin chào anh bạn!" }] } }] }
+      });
+    },
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctx69, p.replace(/^\//, "")))
+  });
+  loadModule(ctx69, "background/background.js");
+  await new Promise((r) => setTimeout(r, 20));
+
+  const res69 = await ctx69.handleTranslate("Hello buddy!", "Action Movie", 1, false);
+  assert.strictEqual(res69.vi, "Xin chào anh bạn!", "Phải tự xoay ngay sang key khỏe AIzaHealthyKey002 khi key đầu lỗi ngầm 503!");
+  assert.strictEqual(storage69.geminiApiKey, "AIzaHealthyKey002", "Phải tự thăng cấp key khỏe làm key chính!");
+
+  // 69B: content.js preserves Vietnamese preview when final AI translation fails
+  const rendered69 = [];
+  const overlay69 = {
+    classList: { add: () => {}, remove: () => {}, contains: () => false },
+    dataset: {},
+    querySelector: () => ({ style: {}, classList: { toggle: () => {} } }),
+    matches: () => false
+  };
+  const video69 = { paused: false, ended: false, _vieOverlay: overlay69, addEventListener: () => {} };
+  const st69 = { subMuted: false, lastSendAt: 0, reqSeq: 0, lastRenderedSeq: 0, lastFinalRenderedSeq: 0 };
+
+  const ctx69c = createSandbox({
+    addEventListener: () => {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    chrome: {
+      runtime: {
+        id: "t69c",
+        sendMessage: (msg, cb) => {
+          if (msg.fastPreviewOnly) {
+            cb({ vi: "Tôi không đùa đâu.", provider: "gtx", isFinalAi: false });
+          } else {
+            cb({ vi: "", error: "All models cooling down" });
+          }
+        },
+        onMessage: { addListener: () => {} }
+      },
+      storage: { local: { get: (d, cb) => cb({ ...d, enabled: true, provider: "gemini" }), set: () => {} }, onChanged: { addListener: () => {} } }
+    },
+    document: { readyState: "complete", getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {}, body: { appendChild: () => {} } }
+  });
+  ctx69c.VieStorage = {
+    DEFAULT_SETTINGS: { enabled: true, dualSub: true, provider: "gemini", targetLang: "vi", secondaryLang: "orig" },
+    getSettings: async () => ({ enabled: true, dualSub: true, provider: "gemini", targetLang: "vi", secondaryLang: "orig" }),
+    onChanged: () => {},
+    getCacheKey: (t) => t,
+    isAiMetaOrPromptLeak: () => false
+  };
+  ctx69c.VieDOM = {
+    applySettingsToDOM: () => {},
+    getOrCreateOverlay: () => overlay69,
+    hideOverlay: () => {},
+    formatSubtitleDecorations: (o, v) => ({ formattedOrig: o, formattedVi: v }),
+    renderInteractiveWords: () => {},
+    renderStableViText: (_el, txt) => rendered69.push(txt)
+  };
+  ctx69c.VieCaptions = {
+    getVideoState: () => st69,
+    normalizeSubtitleText: (t) => String(t || "").trim(),
+    getVideoTitle: () => "Movie",
+    recordLiveHistoryCue: () => {},
+    updateOverlaySyncUI: () => {},
+    ensureInit: () => {},
+    attachVideo: () => {}
+  };
+  loadModule(ctx69c, "content/content.js");
+  await new Promise((r) => setImmediate(r));
+
+  ctx69c.VieContent.onCaptionReceived(video69, "I'm not kidding.", true);
+  assert.strictEqual(rendered69.length, 1, "Chỉ render 1 lần bản preview tiếng Việt, không bị ghi đè lại bằng tiếng Anh gốc!");
+  assert.strictEqual(rendered69[0], "Tôi không đùa đâu.", "Phải giữ nguyên bản dịch preview tiếng Việt khi AI lỗi!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 69 (Failover 503/empty tức thì & giữ preview tiếng Việt) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 69 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
