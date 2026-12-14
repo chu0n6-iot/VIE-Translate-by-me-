@@ -7016,6 +7016,63 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 69 (Failover 503/empty tức thì & giữ preview tiếng Việt) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 69 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 70. Test Manga Bubble Non-Overlapping De-confliction & Bundled Anime Ace BB Fonts ---
+console.log("7️⃣0️⃣ Kiểm tra chống đè khung dịch Manga (resolveBubbleOverlaps) & bộ font Anime Ace BB...");
+await (async () => {
+  const ctx70 = createSandbox({
+    addEventListener: () => {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    chrome: {
+      runtime: { id: "t70", getURL: (p) => `chrome-extension://t70/${p}`, onMessage: { addListener: () => {} } },
+      storage: { local: { get: (d, cb) => cb({ ...d }), set: () => {} }, onChanged: { addListener: () => {} } }
+    },
+    document: {
+      readyState: "complete",
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      body: { appendChild: () => {} }
+    },
+    location: { hostname: "example.com", href: "https://example.com" }
+  });
+  ctx70.VieStorage = {
+    DEFAULT_SETTINGS: { enabled: true, targetLang: "vi" },
+    getSettings: async () => ({ enabled: true, targetLang: "vi" }),
+    onChanged: () => {}
+  };
+  loadModule(ctx70, "content/manga.js");
+  await new Promise((r) => setImmediate(r));
+
+  // Two overlapping bubbles like in Blue Lock screenshot
+  const items = [
+    { info: { x: 100, y: 120, w: 220, h: 200, isTransparentSfx: false }, record: { vi: "Đó là lý do..." } },
+    { info: { x: 250, y: 80, w: 220, h: 180, isTransparentSfx: false }, record: { vi: "Dù là đường chuyền..." } }
+  ];
+  ctx70.VieManga.resolveBubbleOverlaps(items);
+  const a = items[0].info;
+  const b = items[1].info;
+  const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  assert.ok(overlapX <= 0 || overlapY <= 0, `Hai khung dịch truyện không được nằm đè lên nhau (overlapX=${overlapX}, overlapY=${overlapY})!`);
+  assert.ok(a.w >= 24 && b.w >= 24 && a.h >= 22 && b.h >= 22, "Kích thước khung sau tách phải đảm bảo đọc được!");
+
+  // Verify bundled Anime Ace BB + Patrick Hand fonts exist and are listed in manifest.json
+  const repoRoot = path.join(__dirname, "..");
+  const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifest.json"), "utf8"));
+  const war = manifest.web_accessible_resources?.[0]?.resources || [];
+  for (const f of [
+    "assets/fonts/animeace2_reg.ttf",
+    "assets/fonts/animeace2_bld.ttf",
+    "assets/fonts/animeace2_ital.ttf",
+    "assets/fonts/PatrickHand-Regular.ttf"
+  ]) {
+    assert.ok(war.includes(f), `manifest.json phải khai báo ${f} trong web_accessible_resources!`);
+    assert.ok(fs.existsSync(path.join(repoRoot, f)), `File font ${f} phải tồn tại trên đĩa!`);
+  }
+
+  console.log("   ✅ Đã kiểm tra xong Test 70 (Chống đè khung dịch Manga & font Anime Ace BB) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 70 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();

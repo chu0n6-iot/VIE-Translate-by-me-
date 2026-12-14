@@ -1559,28 +1559,104 @@
     ctx.closePath();
   }
 
+  let comicFontsPromise = null;
+  function ensureMangaComicFontsLoaded() {
+    if (comicFontsPromise) return comicFontsPromise;
+    comicFontsPromise = (async () => {
+      if (typeof FontFace !== "function" || typeof document === "undefined" || !document.fonts?.add) return;
+      if (typeof chrome === "undefined" || typeof chrome.runtime?.getURL !== "function") return;
+      const specs = [
+        { family: "Anime Ace BB", file: "assets/fonts/animeace2_reg.ttf", weight: "400", style: "normal" },
+        { family: "Anime Ace BB", file: "assets/fonts/animeace2_bld.ttf", weight: "700", style: "normal" },
+        { family: "Anime Ace BB", file: "assets/fonts/animeace2_ital.ttf", weight: "400", style: "italic" },
+        { family: "Anime Ace BB", file: "assets/fonts/animeace2_ital.ttf", weight: "700", style: "italic" },
+        { family: "VieComicVN", file: "assets/fonts/PatrickHand-Regular.ttf", weight: "400", style: "normal" },
+        { family: "VieComicVN", file: "assets/fonts/PatrickHand-Regular.ttf", weight: "700", style: "normal" }
+      ];
+      await Promise.all(
+        specs.map(async (s) => {
+          try {
+            const url = chrome.runtime.getURL(s.file);
+            if (!url) return;
+            const ff = new FontFace(s.family, `url("${url}")`, { weight: s.weight, style: s.style });
+            const loaded = await ff.load();
+            document.fonts.add(loaded);
+          } catch {}
+        })
+      );
+    })();
+    return comicFontsPromise;
+  }
+
   function pickComicFont(record) {
-    // Keep Anime Ace in preference list while prioritizing fonts with full Vietnamese diacritic glyphs
+    // Prioritize Vietnamese-complete Anime Ace if installed, then bundled Anime Ace BB + VieComicVN (Patrick Hand)
     const preferredFonts =
       record.font === "brush" || record.type === "sfx"
-        ? ["Impact", "SVN-Anime Ace", "Comic Sans MS", "CC Wild Words", "Anime Ace 3", "Segoe UI", "Arial"]
-        : record.font === "italic" || record.type === "thought"
-        ? ["Segoe UI", "Noto Sans", "Comic Sans MS", "Arial"]
-        : ["SVN-Anime Ace", "UVN Anime Ace", "Comic Sans MS", "Segoe UI", "Anime Ace 3", "Anime Ace 2", "Anime Ace", "CC Wild Words", "Arial"];
+        ? ["Impact", "SVN-Anime Ace", "Anime Ace BB", "VieComicVN", "Comic Sans MS", "CC Wild Words", "Segoe UI", "Arial"]
+        : ["SVN-Anime Ace", "UVN Anime Ace", "Anime Ace BB", "VieComicVN", "Comic Sans MS", "Segoe UI", "Arial"];
 
     return (
       preferredFonts.find(
         (name) =>
+          name === "Anime Ace BB" ||
+          name === "VieComicVN" ||
           (typeof document.fonts?.check === "function" && document.fonts.check(`16px "${name}"`)) ||
           name === "Arial"
-      ) || "Arial"
+      ) || "Anime Ace BB"
     );
   }
 
-  function paintSingleBubbleRecord(ctx, info, record, displayScale = 1) {
+  function resolveBubbleOverlaps(items) {
+    if (!Array.isArray(items) || items.length < 2) return items;
+    const minW = 24;
+    const minH = 22;
+    const gap = 3;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < items.length; i++) {
+        const a = items[i].info;
+        if (!a || a.isTransparentSfx) continue;
+        for (let j = i + 1; j < items.length; j++) {
+          const b = items[j].info;
+          if (!b || b.isTransparentSfx) continue;
+          const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+          const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+          if (ox <= 2 || oy <= 2) continue;
+
+          if (ox <= oy) {
+            const acx = a.x + a.w / 2;
+            const bcx = b.x + b.w / 2;
+            const left = acx <= bcx ? a : b;
+            const right = acx <= bcx ? b : a;
+            const midX = (Math.max(left.x, right.x) + Math.min(left.x + left.w, right.x + right.w)) / 2;
+            const newLeftW = Math.max(minW, Math.round(midX - gap / 2 - left.x));
+            const rightEnd = right.x + right.w;
+            const newRightX = Math.min(rightEnd - minW, Math.round(midX + gap / 2));
+            left.w = newLeftW;
+            right.x = newRightX;
+            right.w = Math.max(minW, rightEnd - newRightX);
+          } else {
+            const acy = a.y + a.h / 2;
+            const bcy = b.y + b.h / 2;
+            const top = acy <= bcy ? a : b;
+            const bottom = acy <= bcy ? b : a;
+            const midY = (Math.max(top.y, bottom.y) + Math.min(top.y + top.h, bottom.y + bottom.h)) / 2;
+            const newTopH = Math.max(minH, Math.round(midY - gap / 2 - top.y));
+            const bottomEnd = bottom.y + bottom.h;
+            const newBottomY = Math.min(bottomEnd - minH, Math.round(midY + gap / 2));
+            top.h = newTopH;
+            bottom.y = newBottomY;
+            bottom.h = Math.max(minH, bottomEnd - newBottomY);
+          }
+        }
+      }
+    }
+    return items;
+  }
+
+  function paintBubbleBackground(ctx, info, record) {
     const text = String(record.vi || "").replace(/\r/g, "").trim();
     if (!text) return;
-    const { x, y, w, h, bgColor, isDark, textColor, isTransparentSfx } = info;
+    const { x, y, w, h, bgColor, isTransparentSfx } = info;
     if (w < 8 || h < 8) return;
 
     const isRect = record.type === "narration" || record.shape === "rect";
@@ -1591,20 +1667,32 @@
       : Math.min(w, h) * 0.24;
 
     if (isTransparentSfx) {
-      // Non-destructive translucent pill for floating SFX so original artwork stays visible
       ctx.save();
       ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
       drawRoundedMask(ctx, x, y, w, h, cornerRadius);
       ctx.fill();
       ctx.restore();
     } else {
-      // Clean interior bubble inpainting: tighter corner radius (0.24 vs 0.36) avoids leaving original ink corners visible
       ctx.save();
       ctx.fillStyle = `rgb(${bgColor.join(",")})`;
-      drawRoundedMask(ctx, x - 2, y - 2, w + 4, h + 4, cornerRadius);
+      drawRoundedMask(ctx, x - 1, y - 1, w + 2, h + 2, cornerRadius);
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  function paintBubbleText(ctx, info, record, displayScale = 1) {
+    const text = String(record.vi || "").replace(/\r/g, "").trim();
+    if (!text) return;
+    const { x, y, w, h, isDark, textColor, isTransparentSfx } = info;
+    if (w < 8 || h < 8) return;
+
+    const isRect = record.type === "narration" || record.shape === "rect";
+    const cornerRadius = isTransparentSfx
+      ? Math.min(14, Math.min(w, h) * 0.24)
+      : isRect
+      ? Math.min(8, Math.min(w, h) * 0.12)
+      : Math.min(w, h) * 0.24;
 
     const isNarrow = w < 140 * displayScale || h < 180 * displayScale;
     const minFont = isNarrow
@@ -1628,7 +1716,7 @@
     ctx.textBaseline = "middle";
 
     const wrapText = (size) => {
-      ctx.font = `${style} ${weight} ${size}px "${fontName}", "Segoe UI", Arial, sans-serif`;
+      ctx.font = `${style} ${weight} ${size}px "${fontName}", "VieComicVN", "Comic Sans MS", "Segoe UI", Arial, sans-serif`;
       const paragraphs = text.split(/\n+/);
       const lines = [];
       for (const para of paragraphs) {
@@ -1701,6 +1789,7 @@
     if (!records.length) return;
     const layer = ensureLayer(img);
     if (!layer) return;
+    await ensureMangaComicFontsLoaded().catch(() => {});
 
     // Decode source image first so CSS background-image <div> pages get accurate natural dimensions
     let source = null;
@@ -1737,6 +1826,7 @@
     const ctx = canvas.getContext("2d");
     const displayScale = Math.max(1, canvas.width / Math.max(1, rect?.width || canvas.width));
 
+    const items = [];
     records.forEach((record) => {
       const text = String(record.vi || "").replace(/\r/g, "").trim();
       if (!text) return;
@@ -1754,8 +1844,14 @@
             isTransparentSfx: record.type === "sfx" || record.bgTone === "transparent"
           };
 
-      paintSingleBubbleRecord(ctx, info, record, displayScale);
+      items.push({ record, info });
     });
+
+    resolveBubbleOverlaps(items);
+    // Pass 1: paint all bubble backgrounds first so no background ever erases a neighbor's text
+    items.forEach(({ info, record }) => paintBubbleBackground(ctx, info, record));
+    // Pass 2: paint all texts cleanly on top
+    items.forEach(({ info, record }) => paintBubbleText(ctx, info, record, displayScale));
 
     layer.querySelectorAll(".vie-manga-inpaint-canvas").forEach((el) => el.remove());
     layer.appendChild(canvas);
@@ -3240,6 +3336,7 @@
       sortImagesByViewportProximity,
       translateMangaOcr,
       analyzeRegionPixels,
+      resolveBubbleOverlaps,
       paintTranslatedPage,
       evaluateMangaQuality
     };

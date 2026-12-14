@@ -65,7 +65,11 @@
     {
       "resources": [
         "assets/translate-toad.png",
-        "assets/icon48.png"
+        "assets/icon48.png",
+        "assets/fonts/animeace2_reg.ttf",
+        "assets/fonts/animeace2_bld.ttf",
+        "assets/fonts/animeace2_ital.ttf",
+        "assets/fonts/PatrickHand-Regular.ttf"
       ],
       "matches": ["<all_urls>"]
     }
