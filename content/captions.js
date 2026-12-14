@@ -326,6 +326,8 @@
       st.hasTimedCueActive = false;
       if (st.mseFollowupTimer) { clearTimeout(st.mseFollowupTimer); st.mseFollowupTimer = null; }
       if (st.hideTimer) { clearTimeout(st.hideTimer); st.hideTimer = null; }
+      if (st.silentAutoHideTimer) { clearTimeout(st.silentAutoHideTimer); st.silentAutoHideTimer = null; }
+      st.autoHiddenForSilence = false;
       if (st.throttleTimer) { clearTimeout(st.throttleTimer); st.throttleTimer = null; }
       if (st.aiRefineTimer) { clearTimeout(st.aiRefineTimer); st.aiRefineTimer = null; }
       if (v._vieOverlay) {

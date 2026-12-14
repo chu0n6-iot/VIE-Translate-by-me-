@@ -314,6 +314,47 @@
     }
   }
 
+  const SILENT_SUB_AUTO_HIDE_MS = 5000;
+
+  function clearSilentAutoHideTimer(st) {
+    if (st?.silentAutoHideTimer) {
+      clearTimeout(st.silentAutoHideTimer);
+      st.silentAutoHideTimer = null;
+    }
+  }
+
+  function scheduleSilentAutoHide(video, delayMs = SILENT_SUB_AUTO_HIDE_MS) {
+    const st = root.VieCaptions?.getVideoState?.(video);
+    if (!st) return;
+    clearSilentAutoHideTimer(st);
+    st.silentAutoHideTimer = setTimeout(() => {
+      st.silentAutoHideTimer = null;
+      if (!isCurrentGen() || !settings.enabled) return;
+      if (!video || video.paused || video.ended) {
+        if (video && !video.ended && !video._vieSilentPlayHooked) {
+          video._vieSilentPlayHooked = true;
+          const onResume = () => {
+            video._vieSilentPlayHooked = false;
+            if (!video.paused && !video.ended) scheduleSilentAutoHide(video, SILENT_SUB_AUTO_HIDE_MS);
+          };
+          video.addEventListener?.("play", onResume, { once: true });
+        }
+        return;
+      }
+      const ov = video._vieOverlay;
+      if (!ov || ov.classList?.contains?.("vie-hidden")) return;
+      const dictOpen = ov.classList?.contains?.("vie-dict-open");
+      let isHovering = false;
+      try { isHovering = typeof ov.matches === "function" && ov.matches(":hover"); } catch {}
+      if (dictOpen || isHovering) {
+        scheduleSilentAutoHide(video, 2000);
+        return;
+      }
+      st.autoHiddenForSilence = true;
+      root.VieDOM?.hideOverlay?.(video);
+    }, delayMs);
+  }
+
   function renderSubtitles(video, origText, viText, sub2Text = "", isPreview = false, isError = false) {
     if (!settings.enabled) return;
     const overlay = root.VieDOM?.getOrCreateOverlay(video, settings);
@@ -368,6 +409,10 @@
 
     root.VieCaptions?.updateOverlaySyncUI?.(video);
     overlay.classList.remove("vie-hidden");
+    if (st) st.autoHiddenForSilence = false;
+    if (cleanOrigRaw || cleanViRaw) {
+      scheduleSilentAutoHide(video, SILENT_SUB_AUTO_HIDE_MS);
+    }
     if (settings.customSubPos || overlay.dataset?.customDragged === "1") {
       root.VieDOM?.applyOverlayVisualStyle?.(overlay, settings);
     }
@@ -552,6 +597,7 @@
         state.aiRefineTimer = null;
       }
       state.aiRefinePendingSince = 0;
+      clearSilentAutoHideTimer(state);
       if (state.hideTimer) clearTimeout(state.hideTimer);
       state.hideTimer = setTimeout(() => {
         state.hideTimer = null;
@@ -1075,6 +1121,8 @@
             clearTimeout(state.hideTimer);
             state.hideTimer = null;
           }
+          clearSilentAutoHideTimer(state);
+          state.autoHiddenForSilence = false;
           if (state.throttleTimer) {
             clearTimeout(state.throttleTimer);
             state.throttleTimer = null;

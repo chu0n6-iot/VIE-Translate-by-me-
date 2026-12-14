@@ -6792,6 +6792,114 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 67 (Gemini 4 / Hydrogen priority & thinkingBudget:0) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 67 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 68. Test Silent Subtitle Auto-Hide after 5s & Resume on Next Dialogue ---
+console.log("6️⃣8️⃣ Kiểm tra tự động tạm ẩn phụ đề sau 5 giây không có thoại mới & hiện lại khi có hội thoại...");
+await (async () => {
+  const scheduled = [];
+  let nextTimerId = 1;
+  const fakeSetTimeout = (fn, ms) => {
+    const id = nextTimerId++;
+    scheduled.push({ id, fn, ms, cleared: false });
+    return id;
+  };
+  const fakeClearTimeout = (id) => {
+    const item = scheduled.find((s) => s.id === id);
+    if (item) item.cleared = true;
+  };
+
+  let hideCalls = 0;
+  const classSet = new Set(["vie-hidden"]);
+  const overlayMock = {
+    classList: {
+      add: (c) => classSet.add(c),
+      remove: (c) => classSet.delete(c),
+      contains: (c) => classSet.has(c)
+    },
+    dataset: {},
+    querySelector: (sel) => (sel === ".vie-orig" || sel === ".vie-vi" ? { style: {}, classList: { toggle: () => {} } } : null),
+    matches: () => false
+  };
+  const videoMock = {
+    paused: false,
+    ended: false,
+    _vieOverlay: overlayMock,
+    addEventListener: () => {}
+  };
+  const stMock = { subMuted: false };
+
+  const ctx68 = createSandbox({
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    addEventListener: () => {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    chrome: {
+      runtime: { id: "test-id", sendMessage: () => {}, onMessage: { addListener: () => {} } },
+      storage: { local: { get: (d, cb) => cb({ ...d, enabled: true, dualSub: true }), set: () => {} }, onChanged: { addListener: () => {} } }
+    },
+    document: {
+      readyState: "complete",
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      body: { appendChild: () => {} }
+    },
+    window: { addEventListener: () => {}, innerWidth: 1280, location: { hostname: "www.youtube.com" } }
+  });
+  ctx68.VieStorage = {
+    DEFAULT_SETTINGS: { enabled: true, dualSub: true, targetLang: "vi", secondaryLang: "orig" },
+    getSettings: async () => ({ enabled: true, dualSub: true, targetLang: "vi", secondaryLang: "orig" }),
+    onChanged: () => {},
+    getCacheKey: (t) => t,
+    isAiMetaOrPromptLeak: () => false
+  };
+  ctx68.VieDOM = {
+    applySettingsToDOM: () => {},
+    getOrCreateOverlay: () => overlayMock,
+    hideOverlay: () => { hideCalls++; classSet.add("vie-hidden"); },
+    formatSubtitleDecorations: (o, v) => ({ formattedOrig: o, formattedVi: v }),
+    renderInteractiveWords: () => {},
+    renderStableViText: () => {}
+  };
+  ctx68.VieCaptions = {
+    getVideoState: () => stMock,
+    normalizeSubtitleText: (t) => String(t || "").trim(),
+    recordLiveHistoryCue: () => {},
+    updateOverlaySyncUI: () => {},
+    ensureInit: () => {},
+    attachVideo: () => {}
+  };
+
+  loadModule(ctx68, "content/content.js");
+  await new Promise((r) => setImmediate(r));
+
+  // 1. Render subtitle while playing -> schedules 5000ms auto-hide
+  ctx68.VieContent.renderSubtitles(videoMock, "I'm not going to let you get away with this.", "Tôi sẽ không để bạn thoát khỏi chuyện này đâu.");
+  assert.strictEqual(classSet.has("vie-hidden"), false, "Phụ đề phải hiển thị ngay khi có thoại!");
+  const timer5s = scheduled.filter((s) => !s.cleared && s.ms === 5000).pop();
+  assert.ok(timer5s, "Phải đặt bộ đếm 5000ms tự ẩn phụ đề khi im lặng!");
+
+  // 2. If paused when 5s fires -> must NOT hide
+  videoMock.paused = true;
+  timer5s.fn();
+  assert.strictEqual(hideCalls, 0, "Không được ẩn phụ đề khi người dùng đang tạm dừng video!");
+  videoMock.paused = false;
+
+  // 3. Re-render while playing & let 5s fire -> hides overlay
+  ctx68.VieContent.renderSubtitles(videoMock, "I'm not going to let you get away with this.", "Tôi sẽ không để bạn thoát khỏi chuyện này đâu.");
+  const timer5sPlay = scheduled.filter((s) => !s.cleared && s.ms === 5000).pop();
+  timer5sPlay.fn();
+  assert.strictEqual(hideCalls, 1, "Phải tạm ẩn phụ đề sau 5 giây không có lời thoại tiếp theo!");
+  assert.strictEqual(classSet.has("vie-hidden"), true, "Overlay phải có class vie-hidden khi tạm ẩn!");
+  assert.strictEqual(stMock.autoHiddenForSilence, true, "Cờ autoHiddenForSilence phải bật!");
+
+  // 4. Next dialogue arrives -> shows again & clears autoHiddenForSilence
+  ctx68.VieContent.renderSubtitles(videoMock, "Are you okay?", "Bạn ổn chứ?");
+  assert.strictEqual(classSet.has("vie-hidden"), false, "Phải hiện lại phụ đề ngay khi có hội thoại trở lại!");
+  assert.strictEqual(stMock.autoHiddenForSilence, false, "Cờ autoHiddenForSilence phải tắt khi có thoại mới!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 68 (Tự ẩn phụ đề sau 5s im lặng & hiện lại khi có thoại mới) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 68 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();
