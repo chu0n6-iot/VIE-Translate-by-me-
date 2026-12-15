@@ -65,6 +65,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const toadStreakVal = document.getElementById("toadStreakVal");
   const engineHealthText = document.getElementById("engineHealthText");
   const resetCooldownBtn = document.getElementById("resetCooldownBtn");
+  const poolResetCooldownBtn = document.getElementById("poolResetCooldownBtn");
   const togglePoolHealthBtn = document.getElementById("togglePoolHealthBtn");
   const poolHealthPanel = document.getElementById("poolHealthPanel");
   const poolHealthList = document.getElementById("poolHealthList");
@@ -790,7 +791,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     return `${m}:${String(rem).padStart(2, "0")}`;
   }
 
-  function renderPoolHealthMatrix(poolHealth, testResults = null) {
+  function renderPoolHealthMatrix(poolHealth, testResults = null, exhaustedModelPools = []) {
     if (!poolHealthList) return;
     const items = Array.isArray(poolHealth) ? poolHealth : [];
     const testMap = new Map();
@@ -803,11 +804,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       poolHealthList.innerHTML = `<div style="color:#94a3b8;font-size:10.5px;">Chưa có API Key nào trong Pool (đang chạy chế độ 0-Key hoặc chưa nhập Key).</div>`;
       return;
     }
-    poolHealthList.innerHTML = items
+    const rowsHtml = items
       .map((item) => {
         const tested = testMap.get(item.masked);
+        const cdSec = Number(item.cooldownSec) || 0;
+        const modelCds = Array.isArray(item.modelCooldowns) ? item.modelCooldowns : [];
         let badgeClass = "is-ok";
-        let badgeText = "Active";
+        let badgeText = "✓ Active";
         if (tested) {
           if (tested.ok) {
             badgeClass = "is-ok";
@@ -816,21 +819,36 @@ document.addEventListener("DOMContentLoaded", async () => {
             badgeClass = "is-err";
             badgeText = `✗ ${tested.status || "ERR"}${tested.error ? ` (${String(tested.error).slice(0, 28)})` : ""}`;
           }
-        } else if (!item.active) {
+        } else if (cdSec > 0) {
           const isHardErr = /401|403|billing|invalid|permission/i.test(String(item.reason || ""));
           badgeClass = isHardErr ? "is-err" : "is-cool";
           badgeText = isHardErr
             ? `${item.reason || "403/Billing"}`
-            : `Cooldown ${formatCooldownTimer(item.cooldownSec)}`;
+            : `Cooldown ${formatCooldownTimer(cdSec)}`;
+        } else if (item.active) {
+          badgeClass = modelCds.length > 0 ? "is-cool" : "is-ok";
+          badgeText = modelCds.length > 0 ? `✓ Active (${modelCds.length} model chờ)` : "✓ Active";
+        } else {
+          badgeClass = modelCds.length > 0 ? "is-cool" : "is-standby";
+          badgeText = modelCds.length > 0 ? `● Standby (${modelCds.length} model chờ)` : "● Standby";
         }
         const provLabel = escapeHtml(item.label || item.provider || "");
+        const modelTitle = modelCds.length
+          ? `Model đang cooldown: ${modelCds.map((m) => `${m.model} (${formatCooldownTimer(m.cooldownSec)})`).join(", ")}`
+          : "";
         return `
-          <div class="pool-health-item">
+          <div class="pool-health-item" ${modelTitle ? `title="${escapeHtml(modelTitle)}"` : ""}>
             <span class="pool-health-key" title="${escapeHtml(item.masked || "")}">${provLabel ? `<b>${provLabel}</b> ` : ""}${escapeHtml(item.masked || "")}</span>
             <span class="pool-health-badge ${badgeClass}">${escapeHtml(badgeText)}</span>
           </div>`;
       })
       .join("");
+    const exhaustedNote = Array.isArray(exhaustedModelPools) && exhaustedModelPools.length
+      ? `<div class="pool-health-models-note">⚡ Model đã tự chuyển do hết Pool: ${exhaustedModelPools
+          .map((m) => `${escapeHtml(m.model)} (${formatCooldownTimer(m.cooldownSec)})`)
+          .join(", ")}</div>`
+      : "";
+    poolHealthList.innerHTML = rowsHtml + exhaustedNote;
   }
 
   function refreshEngineHealth() {
@@ -846,15 +864,16 @@ document.addEventListener("DOMContentLoaded", async () => {
           ? `${friendlyName} (${st.lastModel})`
           : friendlyName;
       engineHealthText.textContent = `⚡ ${lastInfo} • Đã dịch: ${st.totalTranslated || 0} • Cache: ${res.cacheSize || 0}`;
+      const hasAnyCooldown = (Number(res.cooldownKeysCount) || 0) > 0 || (Number(res.cooldownModelsCount) || 0) > 0;
       if (resetCooldownBtn) {
-        resetCooldownBtn.style.display = res.cooldownKeysCount > 0 ? "inline-flex" : "none";
+        resetCooldownBtn.style.display = hasAnyCooldown ? "inline-flex" : "none";
       }
       if (togglePoolHealthBtn && Array.isArray(res.poolHealth)) {
         const total = res.poolHealth.length;
-        const down = res.poolHealth.filter((x) => !x.active).length;
+        const down = res.poolHealth.filter((x) => (Number(x.cooldownSec) || 0) > 0).length;
         togglePoolHealthBtn.textContent = total > 0 ? (down > 0 ? `🔑 Pool (${total - down}/${total})` : `🔑 Pool (${total})`) : "🔑 Pool";
       }
-      renderPoolHealthMatrix(res.poolHealth || []);
+      renderPoolHealthMatrix(res.poolHealth || [], null, res.exhaustedModelPools || []);
     });
   }
   refreshEngineHealth();
@@ -882,9 +901,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       const okCount = results.filter((r) => r.ok).length;
       chrome.runtime.sendMessage({ type: "GET_ENGINE_STATS" }, (statsRes) => {
         if (!chrome.runtime.lastError && statsRes?.ok) {
-          renderPoolHealthMatrix(statsRes.poolHealth || [], results);
+          renderPoolHealthMatrix(statsRes.poolHealth || [], results, statsRes.exhaustedModelPools || []);
+          const hasAnyCd = (Number(statsRes.cooldownKeysCount) || 0) > 0 || (Number(statsRes.cooldownModelsCount) || 0) > 0;
           if (resetCooldownBtn) {
-            resetCooldownBtn.style.display = statsRes.cooldownKeysCount > 0 ? "inline-flex" : "none";
+            resetCooldownBtn.style.display = hasAnyCd ? "inline-flex" : "none";
           }
         }
       });
@@ -892,12 +912,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
-  resetCooldownBtn?.addEventListener("click", () => {
-    chrome.runtime.sendMessage({ type: "RESET_COOLDOWNS" }, () => {
-      triggerMicroToast("↺ Đã làm mới hàng đợi API Key!");
+  function handleResetAllCooldowns(btnEl = null) {
+    if (btnEl) btnEl.disabled = true;
+    chrome.runtime.sendMessage({ type: "RESET_COOLDOWNS" }, (res) => {
+      if (btnEl) btnEl.disabled = false;
+      if (chrome.runtime.lastError || !res?.ok) {
+        triggerMicroToast("⚠ Không thể reset cooldown lúc này");
+        return;
+      }
+      window.VieSfx?.croak?.();
+      triggerMicroToast("↺ Đã reset toàn bộ cooldown Key & Model API!");
       refreshEngineHealth();
     });
-  });
+  }
+
+  resetCooldownBtn?.addEventListener("click", () => handleResetAllCooldowns(resetCooldownBtn));
+  poolResetCooldownBtn?.addEventListener("click", () => handleResetAllCooldowns(poolResetCooldownBtn));
 
   function isRestrictedTabUrl(url) {
     const tabUrl = String(url || "").trim();

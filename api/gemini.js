@@ -7,15 +7,18 @@
   "use strict";
 
   const FALLBACK_GEMINI_MODELS = [
+    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
     "gemini-2.5-flash-lite",
     "gemini-3.1-flash-lite-preview",
-    "gemini-2.0-flash-lite",
-    "gemini-2.0-flash",
     "gemini-2.5-flash",
     "gemini-flash-lite-latest",
     "gemini-flash-latest",
+    "gemma-4-31b-it",
+    "gemma-4-26b-a4b-it",
     "gemma-3-27b-it",
-    "gemma-3-12b-it"
+    "gemini-2.0-flash-lite"
   ];
 
   const GEMINI_SAFETY_SETTINGS = [
@@ -47,16 +50,43 @@
     cooldownGeminiModels.set(`${apiKey}:${modelId}`, Date.now() + durationMs);
   }
 
+  function getCooldownStatus(apiKey = "") {
+    const clean = String(apiKey || "").trim();
+    const prefix = clean ? `${clean}:` : "";
+    const now = Date.now();
+    const models = [];
+    for (const [k, until] of cooldownGeminiModels.entries()) {
+      if (!until || until <= now) {
+        cooldownGeminiModels.delete(k);
+        continue;
+      }
+      if (prefix && !k.startsWith(prefix)) continue;
+      const sepIdx = k.lastIndexOf(":");
+      const kPart = sepIdx > 0 ? k.slice(0, sepIdx) : "";
+      const model = sepIdx > 0 ? k.slice(sepIdx + 1) : k;
+      models.push({
+        key: kPart,
+        model,
+        cooldownSec: Math.max(1, Math.ceil((until - now) / 1000))
+      });
+    }
+    return { count: models.length, models };
+  }
+
   function resetCooldowns(apiKey = "") {
     const clean = String(apiKey || "").trim();
     if (!clean) {
       cooldownGeminiModels.clear();
+      lastWorkingModelByKey.clear();
+      workingEndpointByKey.clear();
       return;
     }
     const prefix = `${clean}:`;
     for (const k of cooldownGeminiModels.keys()) {
       if (k.startsWith(prefix)) cooldownGeminiModels.delete(k);
     }
+    lastWorkingModelByKey.delete(clean);
+    workingEndpointByKey.delete(clean);
   }
 
   function looksLikeRefusal(text) {
@@ -95,18 +125,22 @@
       m.includes("-image") ||
       m.includes("imagen") ||
       m.includes("veo") ||
+      m.includes("lyria") ||
       m.includes("learnlm") ||
       m.includes("aqa") ||
       m.includes("robotics") ||
-      m.includes("audio-dialog")
+      m.includes("audio-dialog") ||
+      m.includes("-live")
     ) {
       return -9999;
     }
     let score = 100;
-    // Ưu tiên cao nhất các model flash-lite / thế hệ mới có quota cao (tránh các model bị Google giới hạn 20 RPD)
+    // Ưu tiên cao nhất các model flash-lite / thế hệ mới có quota cao (Gemini 4 / 3.5-3.8 / 2.5 Flash-Lite)
     if (/gemini-[4-9](?:\.\d+)?.*flash-lite/.test(m)) score += 2700;
     else if (/gemini-[4-9](?:\.\d+)?.*flash/.test(m)) score += 2650;
     else if (/gemini-[4-9](?:\.\d+)?.*hydrogen/.test(m)) score += 2630;
+    else if (/gemini-3\.[5-9].*flash-lite/.test(m)) score += 2620;
+    else if (/gemini-3\.[5-9].*flash/.test(m)) score += 2610;
     else if (m.includes("2.5-flash-lite")) score += 2600;
     else if (m.includes("3.1-flash-lite") || m.includes("3.1-flash")) score += 2580;
     else if (m.includes("3-flash") || m.includes("3.0-flash")) score += 2550;
@@ -116,6 +150,9 @@
     else if (m.includes("2.0-flash")) score += 2000;
     else if (m.includes("2.5-flash")) score += 1900;
     else if (m.includes("flash-latest")) score += 1800;
+    else if (m.includes("gemma-4-31b")) score += 1700;
+    else if (m.includes("gemma-4-26b")) score += 1650;
+    else if (m.includes("gemma-4")) score += 1600;
     else if (m.includes("gemma-3-27b")) score += 1500;
     else if (m.includes("gemma-3-12b")) score += 1400;
     else if (m.includes("flash")) score += 1000;
@@ -242,6 +279,7 @@
     history = [],
     apiKey,
     preferredModel = "auto",
+    excludeModels = null,
     targetLang = "vi",
     translationStyle = "natural",
     pronounStyle = "auto",
@@ -270,16 +308,19 @@
           isBatch: Array.isArray(texts) && texts.length > 0
         };
 
+    const excludedSet = excludeModels instanceof Set
+      ? excludeModels
+      : new Set(Array.isArray(excludeModels) ? excludeModels : []);
     const candidates = await discoverGeminiModels(apiKey);
     const ordered = [];
     const stickyModel = lastWorkingModelByKey.get(apiKey);
-    if (preferredModel && preferredModel !== "auto" && candidates.includes(preferredModel)) {
+    if (preferredModel && preferredModel !== "auto" && candidates.includes(preferredModel) && !excludedSet.has(preferredModel)) {
       ordered.push(preferredModel);
-    } else if (stickyModel && candidates.includes(stickyModel) && !isModelInCooldown(apiKey, stickyModel)) {
+    } else if (stickyModel && candidates.includes(stickyModel) && !excludedSet.has(stickyModel) && !isModelInCooldown(apiKey, stickyModel)) {
       ordered.push(stickyModel);
     }
     for (const m of candidates) {
-      if (!ordered.includes(m)) ordered.push(m);
+      if (!ordered.includes(m) && !excludedSet.has(m)) ordered.push(m);
     }
 
     const baseContents = [
@@ -301,10 +342,13 @@
       root.VieStorage?.parseBatchTranslations ||
       ((raw) => raw.split("\n").map((l) => l.replace(/^\d+[\.\)]\s*/, "").trim()).filter(Boolean));
 
-    const MAX_ATTEMPTS = 3;
+    const MAX_ATTEMPTS = 5;
     let attempts = 0;
     let lastErr = null;
     let billingErr = null;
+    const exhaustedModels = [];
+    const initialModel =
+      (preferredModel && preferredModel !== "auto" ? preferredModel : stickyModel) || ordered[0] || "";
     for (const m of ordered) {
       if (isModelInCooldown(apiKey, m)) continue;
       if (attempts >= MAX_ATTEMPTS) break;
@@ -341,11 +385,17 @@
           throw new Error("Gemini returned empty or refused output.");
         }
         lastWorkingModelByKey.set(apiKey, m);
+        const switchedFromModel =
+          (exhaustedModels.length > 0 || (preferredModel && preferredModel !== "auto" && m !== preferredModel)) &&
+          initialModel &&
+          initialModel !== m
+            ? initialModel
+            : "";
         if (isBatch) {
           const lines = parseBatchFn(out, texts.length);
-          return { translations: lines, modelUsed: m };
+          return { translations: lines, modelUsed: m, switchedFromModel, exhaustedModels };
         }
-        return { vi: cleanFn(out), modelUsed: m };
+        return { vi: cleanFn(out), modelUsed: m, switchedFromModel, exhaustedModels };
       } catch (err) {
         lastErr = err;
         if (lastWorkingModelByKey.get(apiKey) === m) {
@@ -360,12 +410,21 @@
           isBillingRequiredError(err) ||
           err.status === 429 ||
           /quota|resource_exhausted|429/i.test(err.message || "");
+        if (isQuotaOrBilling || err.status === 503) {
+          if (!exhaustedModels.includes(m)) exhaustedModels.push(m);
+        }
         markModelCooldown(apiKey, m, isQuotaOrBilling ? 3600000 : 120000);
       }
     }
-    if (billingErr || lastErr) throw billingErr || lastErr;
+    if (billingErr || lastErr) {
+      const outErr = billingErr || lastErr;
+      if (exhaustedModels.length) outErr.exhaustedModels = exhaustedModels;
+      throw outErr;
+    }
     const cd = new Error("All Gemini models are cooling down (quota).");
     cd.isQuotaExceeded = true;
+    cd.allModelsCoolingDown = true;
+    if (exhaustedModels.length) cd.exhaustedModels = exhaustedModels;
     throw cd;
   }
 
@@ -529,8 +588,8 @@
         return { segments };
       } catch (err) {
         lastErr = err;
-        if (lastWorkingModelByKey.get(apiKey) === m) {
-          lastWorkingModelByKey.delete(apiKey);
+        if (lastWorkingModelByKey.get(geminiKey) === m) {
+          lastWorkingModelByKey.delete(geminiKey);
         }
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
@@ -978,6 +1037,7 @@ Trả về JSON duy nhất (không bọc code block markdown):
 
   root.VieGemini = {
     FALLBACK_GEMINI_MODELS,
+    getCooldownStatus,
     resetCooldowns,
     discoverGeminiModels,
     callGeminiEndpoint,

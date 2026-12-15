@@ -7,12 +7,13 @@
   "use strict";
 
   const FALLBACK_GROQ_MODELS = [
+    "openai/gpt-oss-120b",
     "llama-3.3-70b-versatile",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3-32b",
     "llama-3.1-8b-instant",
     "meta-llama/llama-4-scout-17b-16e-instruct",
-    "meta-llama/llama-4-maverick-17b-128e-instruct",
-    "qwen/qwen3-32b",
-    "gemma2-9b-it"
+    "meta-llama/llama-4-maverick-17b-128e-instruct"
   ];
 
   const discoveredGroqModelsByKey = new Map();
@@ -35,30 +36,68 @@
     cooldownGroqModels.set(`${apiKey}:${modelId}`, Date.now() + durationMs);
   }
 
+  function getCooldownStatus(apiKey = "") {
+    const clean = String(apiKey || "").trim();
+    const prefix = clean ? `${clean}:` : "";
+    const now = Date.now();
+    const models = [];
+    for (const [k, until] of cooldownGroqModels.entries()) {
+      if (!until || until <= now) {
+        cooldownGroqModels.delete(k);
+        continue;
+      }
+      if (prefix && !k.startsWith(prefix)) continue;
+      const sepIdx = k.lastIndexOf(":");
+      const kPart = sepIdx > 0 ? k.slice(0, sepIdx) : "";
+      const model = sepIdx > 0 ? k.slice(sepIdx + 1) : k;
+      models.push({
+        key: kPart,
+        model,
+        cooldownSec: Math.max(1, Math.ceil((until - now) / 1000))
+      });
+    }
+    return { count: models.length, models };
+  }
+
   function resetCooldowns(apiKey = "") {
     const clean = String(apiKey || "").trim();
     if (!clean) {
       cooldownGroqModels.clear();
+      lastWorkingGroqModelByKey.clear();
       return;
     }
     const prefix = `${clean}:`;
     for (const k of cooldownGroqModels.keys()) {
       if (k.startsWith(prefix)) cooldownGroqModels.delete(k);
     }
+    lastWorkingGroqModelByKey.delete(clean);
   }
 
   function scoreGroqModel(modelId) {
     const m = (modelId || "").toLowerCase();
-    if (m.includes("whisper") || m.includes("guard") || m.includes("vision") || m.includes("distil")) {
+    if (
+      m.includes("whisper") ||
+      m.includes("guard") ||
+      m.includes("vision") ||
+      m.includes("distil") ||
+      m.includes("orpheus") ||
+      m.includes("-tts") ||
+      m.includes("compound")
+    ) {
       return -9999;
     }
     let score = 0;
-    if (m.includes("llama-3.3-70b")) score += 2000;
+    if (m.includes("gpt-oss-120b")) score += 2150;
+    else if (m.includes("qwen3.8") || m.includes("qwen-3.8")) score += 2080;
+    else if (m.includes("llama-3.3-70b")) score += 2000;
+    else if (m.includes("gpt-oss-20b")) score += 1920;
     else if (m.includes("llama-3.1-70b")) score += 1800;
     else if (m.includes("llama-4-maverick")) score += 1750;
     else if (m.includes("llama-4-scout")) score += 1650;
-    else if (m.includes("qwen3")) score += 1500;
+    else if (m.includes("qwen3") || m.includes("qwen-3")) score += 1550;
     else if (m.includes("llama-3.1-8b")) score += 1400;
+    else if (m.includes("gemma-4")) score += 1350;
+    else if (m.includes("kimi")) score += 1300;
     else if (m.includes("gemma2-9b")) score += 1100;
     return score;
   }
@@ -146,6 +185,7 @@
     history = [],
     apiKey,
     preferredModel = "auto",
+    excludeModels = null,
     targetLang = "vi",
     translationStyle = "natural",
     pronounStyle = "auto",
@@ -174,16 +214,19 @@
           isBatch: Array.isArray(texts) && texts.length > 0
         };
 
+    const excludedSet = excludeModels instanceof Set
+      ? excludeModels
+      : new Set(Array.isArray(excludeModels) ? excludeModels : []);
     const candidates = await discoverGroqModels(apiKey);
     const ordered = [];
     const stickyModel = lastWorkingGroqModelByKey.get(apiKey);
-    if (preferredModel && preferredModel !== "auto" && candidates.includes(preferredModel)) {
+    if (preferredModel && preferredModel !== "auto" && candidates.includes(preferredModel) && !excludedSet.has(preferredModel)) {
       ordered.push(preferredModel);
-    } else if (stickyModel && candidates.includes(stickyModel) && !isModelInCooldown(apiKey, stickyModel)) {
+    } else if (stickyModel && candidates.includes(stickyModel) && !excludedSet.has(stickyModel) && !isModelInCooldown(apiKey, stickyModel)) {
       ordered.push(stickyModel);
     }
     for (const m of candidates) {
-      if (!ordered.includes(m)) ordered.push(m);
+      if (!ordered.includes(m) && !excludedSet.has(m)) ordered.push(m);
     }
 
     const historyMessages = history.slice(-6).map((h) => [
@@ -198,9 +241,12 @@
     const maxTokens = isBatch ? 1536 : 320;
     const timeoutMs = isBatch ? 8500 : 5000;
 
-    const MAX_ATTEMPTS = 3;
+    const MAX_ATTEMPTS = 5;
     let attempts = 0;
     let lastErr = null;
+    const exhaustedModels = [];
+    const initialModel =
+      (preferredModel && preferredModel !== "auto" ? preferredModel : stickyModel) || ordered[0] || "";
     for (const m of ordered) {
       if (isModelInCooldown(apiKey, m)) continue;
       if (attempts >= MAX_ATTEMPTS) break;
@@ -219,11 +265,17 @@
           throw new Error("Groq returned empty or refused output.");
         }
         lastWorkingGroqModelByKey.set(apiKey, m);
+        const switchedFromModel =
+          (exhaustedModels.length > 0 || (preferredModel && preferredModel !== "auto" && m !== preferredModel)) &&
+          initialModel &&
+          initialModel !== m
+            ? initialModel
+            : "";
         if (isBatch) {
           const lines = parseBatchFn(out, texts.length);
-          return { translations: lines, modelUsed: m };
+          return { translations: lines, modelUsed: m, switchedFromModel, exhaustedModels };
         }
-        return { vi: cleanFn(out), modelUsed: m };
+        return { vi: cleanFn(out), modelUsed: m, switchedFromModel, exhaustedModels };
       } catch (err) {
         lastErr = err;
         if (lastWorkingGroqModelByKey.get(apiKey) === m) {
@@ -233,12 +285,20 @@
           break;
         }
         const isQuota = err?.isQuotaExceeded || err?.status === 429 || /rate_limit|quota|429/i.test(err?.message || "");
+        if (isQuota || err?.status === 503) {
+          if (!exhaustedModels.includes(m)) exhaustedModels.push(m);
+        }
         markModelCooldown(apiKey, m, isQuota ? 600000 : 120000);
       }
     }
-    if (lastErr) throw lastErr;
+    if (lastErr) {
+      if (exhaustedModels.length) lastErr.exhaustedModels = exhaustedModels;
+      throw lastErr;
+    }
     const cd = new Error("All Groq models are cooling down (rate_limit).");
     cd.isQuotaExceeded = true;
+    cd.allModelsCoolingDown = true;
+    if (exhaustedModels.length) cd.exhaustedModels = exhaustedModels;
     throw cd;
   }
 
@@ -487,6 +547,7 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly enclosing each bubble.
 
   root.VieGroq = {
     FALLBACK_GROQ_MODELS,
+    getCooldownStatus,
     resetCooldowns,
     discoverGroqModels,
     callGroqChat,

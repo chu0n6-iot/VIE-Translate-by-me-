@@ -2755,7 +2755,7 @@
     return [];
   }
 
-  function toggleQuickSubMute(video, toggleBtnEl = null) {
+  function toggleQuickSubMute(video) {
     if (!video) return false;
     const st = getVideoState(video);
     st.subMuted = !st.subMuted;
@@ -2772,26 +2772,12 @@
 
     syncVideoNativeCcVisibility(video);
 
-    const toggleBtn =
-      toggleBtnEl ||
-      st.subToggleBtnEl ||
-      queryScopedButtons(container, "vie-quick-sub-toggle")[0] ||
-      null;
-
     if (st.subMuted) {
       root.VieDOM?.playUiSound?.("toggle_off");
-      if (toggleBtn) {
-        toggleBtn.classList.add("vie-sub-off");
-        toggleBtn.innerHTML = `<span>🙈 Sub: TẮT</span>`;
-      }
       root.VieDOM?.hideOverlay(video);
       showSyncToast(video, "🙈 Đã tạm ẩn phụ đề trên video");
     } else {
       root.VieDOM?.playUiSound?.("toggle_on");
-      if (toggleBtn) {
-        toggleBtn.classList.remove("vie-sub-off");
-        toggleBtn.innerHTML = `<span>👁️ Sub: BẬT</span>`;
-      }
       st.lastCueText = "";
       st.lastText = "";
       st.lastRenderedSeq = 0;
@@ -2827,108 +2813,19 @@
       document.body;
     if (!container) return;
 
-    let btn = state.toadBtnEl;
-    const btnAttached = btn && (btn.isConnected === true || (btn.isConnected === undefined && btn.parentElement));
-    if (btnAttached) {
-      if (btn.parentElement !== container) {
-        container.appendChild(btn);
-      }
-    } else {
-      btn = queryScopedButtons(container, "vie-toad-audio-btn")[0] || null;
-      if (btn) {
-        if (btn.parentElement !== container) {
-          container.appendChild(btn);
-        }
-      } else {
-        btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "vie-toad-audio-btn";
-        btn.title = "Translate Toad AI: Tự tìm Lyrics hoặc nghe âm thanh khi video không có CC (Facebook, TikTok, YouTube...)";
-        const iconUrl = typeof chrome !== "undefined" && chrome.runtime?.getURL ? chrome.runtime.getURL("assets/icon48.png") : "";
-        btn.innerHTML = `${iconUrl ? `<img src="${iconUrl}" alt="Toad">` : ""}<span>AI Nghe & Dịch</span>`;
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          e.preventDefault();
-          const now = Date.now();
-          if (btn._lastClick && now - btn._lastClick < 400) return;
-          btn._lastClick = now;
-          startVideoAudioCapture(video);
-        });
-        container.appendChild(btn);
-      }
-      state.toadBtnEl = btn;
-    }
-
-    // Nút bật/tắt phụ đề 1-chạm ngay trên video, bật lại vẫn bắt kịp nhịp phim tức thì
-    let toggleBtn = state.subToggleBtnEl;
-    const toggleAttached = toggleBtn && (toggleBtn.isConnected === true || (toggleBtn.isConnected === undefined && toggleBtn.parentElement));
-    if (toggleAttached) {
-      if (toggleBtn.parentElement !== container) {
-        container.appendChild(toggleBtn);
-      }
-    } else {
-      toggleBtn = queryScopedButtons(container, "vie-quick-sub-toggle")[0] || null;
-      if (toggleBtn) {
-        if (toggleBtn.parentElement !== container) {
-          container.appendChild(toggleBtn);
-        }
-      } else {
-        toggleBtn = document.createElement("button");
-        toggleBtn.type = "button";
-        toggleBtn.className = "vie-quick-sub-toggle";
-        toggleBtn.title = "Bấm 1 phát để Bật / Tắt ngay phụ đề trên video (Bật lại vẫn khớp đúng nhịp phim!)";
-        toggleBtn.innerHTML = `<span>👁️ Sub: BẬT</span>`;
-        toggleBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          e.preventDefault();
-          toggleQuickSubMute(video, toggleBtn);
-        });
-        container.appendChild(toggleBtn);
-      }
-      state.subToggleBtnEl = toggleBtn;
-    }
-
-    // Prune các nút duplicate chỉ trong chính container của video này
-    queryScopedButtons(container, "vie-toad-audio-btn").forEach((b) => {
-      if (b !== btn) b.remove?.();
-    });
-    queryScopedButtons(container, "vie-quick-sub-toggle").forEach((b) => {
-      if (b !== toggleBtn) b.remove?.();
-    });
+    // Xoá bỏ hoàn toàn 2 khung tròn góc video cũ (Sub: BẬT & AI Nghe/Đang dịch phụ đề)
+    // vì đã có thanh công cụ gọn nhẹ ViePlayerToolbar bên cạnh / trên thanh điều khiển video.
+    queryScopedButtons(container, "vie-toad-audio-btn").forEach((b) => b.remove?.());
+    queryScopedButtons(container, "vie-quick-sub-toggle").forEach((b) => b.remove?.());
+    state.toadBtnEl = null;
+    state.subToggleBtnEl = null;
 
     root.ViePlayerToolbar?.mountForVideo?.(video);
     updateToadButtonUI(video);
   }
 
-  function updateToadButtonUI(video, mode = "idle") {
+  function updateToadButtonUI(video, _mode = "idle") {
     if (!video) return;
-    const state = getVideoState(video);
-    const container =
-      (root.VieDOM?.getContainer && root.VieDOM.getContainer(video)) ||
-      video.parentElement ||
-      null;
-    const btn = state.toadBtnEl || queryScopedButtons(container, "vie-toad-audio-btn")[0] || null;
-    if (btn) {
-      const span = btn.querySelector?.("span") || btn;
-      if (span) {
-        if (state.mediaTranscribeInFlight) {
-          btn.classList?.add?.("vie-audio-active");
-          span.textContent = "⏳ Đang tạo Sub AI...";
-        } else if (mode === "listening" || state.userWantsAudioCapture || state.audioCaptureActive) {
-          btn.classList?.add?.("vie-audio-active");
-          span.textContent = "🎙️ Đang nghe & dịch...";
-        } else if (state.syncedCues?.length > 0) {
-          btn.classList?.remove?.("vie-audio-active");
-          span.textContent = "✨ Sub AI đồng bộ";
-        } else if ((isYouTube() && ytCueState.cues.length > 0) || state.hasReceivedAnySubtitle) {
-          btn.classList?.remove?.("vie-audio-active");
-          span.textContent = (isYouTube() && ytCueState.isLyrics) ? "🎵 Lời bài hát (0 Token)" : "✨ Tự động dịch (CC)";
-        } else {
-          btn.classList?.remove?.("vie-audio-active");
-          span.textContent = "AI Nghe & Dịch";
-        }
-      }
-    }
     root.ViePlayerToolbar?.syncVideoUI?.(video);
   }
 

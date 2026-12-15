@@ -195,58 +195,180 @@
   }
 
   let uiAudioCtx = null;
+  let uiMasterGain = null;
+  let uiSfxEnabled = true;
+  let uiLastSoundAt = 0;
+
+  try {
+    if (root.VieStorage?.getSettings) {
+      root.VieStorage.getSettings().then((s) => {
+        if (typeof s?.sfxEnabled === "boolean") uiSfxEnabled = s.sfxEnabled;
+      }).catch(() => {});
+    }
+    root.VieStorage?.onChanged?.((changes) => {
+      if ("sfxEnabled" in changes) {
+        uiSfxEnabled = changes.sfxEnabled?.newValue !== false;
+      }
+    });
+  } catch {}
+
+  function synthUiCroak(ac, out, t0, {
+    baseFreq = 132,
+    peakFreq = 198,
+    endFreq = 120,
+    formantStart = 380,
+    formantPeak = 900,
+    formantEnd = 340,
+    duration = 0.11,
+    volume = 0.068,
+    vibratoHz = 38
+  } = {}) {
+    const carrier = ac.createOscillator();
+    const subOsc = ac.createOscillator();
+    const lfo = ac.createOscillator();
+    const lfoGain = ac.createGain();
+    const formant = ac.createBiquadFilter();
+    const warmth = ac.createBiquadFilter();
+    const env = ac.createGain();
+    const subGain = ac.createGain();
+
+    carrier.type = "sawtooth";
+    carrier.frequency.setValueAtTime(baseFreq, t0);
+    carrier.frequency.exponentialRampToValueAtTime(peakFreq, t0 + duration * 0.42);
+    carrier.frequency.exponentialRampToValueAtTime(endFreq, t0 + duration);
+
+    subOsc.type = "triangle";
+    subOsc.frequency.setValueAtTime(baseFreq * 0.5, t0);
+    subOsc.frequency.exponentialRampToValueAtTime(endFreq * 0.52, t0 + duration);
+
+    lfo.type = "sine";
+    lfo.frequency.setValueAtTime(vibratoHz, t0);
+    lfoGain.gain.setValueAtTime(17, t0);
+    lfo.connect(lfoGain);
+    lfoGain.connect(carrier.frequency);
+
+    formant.type = "bandpass";
+    formant.Q.setValueAtTime(3.8, t0);
+    formant.frequency.setValueAtTime(formantStart, t0);
+    formant.frequency.exponentialRampToValueAtTime(formantPeak, t0 + duration * 0.45);
+    formant.frequency.exponentialRampToValueAtTime(formantEnd, t0 + duration);
+
+    warmth.type = "lowpass";
+    warmth.frequency.setValueAtTime(1500, t0);
+
+    subGain.gain.setValueAtTime(0.3, t0);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(volume, t0 + 0.016);
+    env.gain.exponentialRampToValueAtTime(volume * 0.7, t0 + duration * 0.58);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+
+    carrier.connect(formant);
+    subOsc.connect(subGain).connect(formant);
+    formant.connect(warmth).connect(env).connect(out);
+
+    carrier.start(t0);
+    subOsc.start(t0);
+    lfo.start(t0);
+    const stopAt = t0 + duration + 0.02;
+    carrier.stop(stopAt);
+    subOsc.stop(stopAt);
+    lfo.stop(stopAt);
+  }
+
   function playUiSound(type = "pop") {
     try {
+      if (!uiSfxEnabled) return;
+      const nowMs = Date.now();
+      if (nowMs - uiLastSoundAt < 26) return;
+      uiLastSoundAt = nowMs;
+
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
-      uiAudioCtx = uiAudioCtx || new AudioCtx();
+      if (!uiAudioCtx) {
+        uiAudioCtx = new AudioCtx();
+        uiMasterGain = uiAudioCtx.createGain();
+        uiMasterGain.gain.value = 0.82;
+        uiMasterGain.connect(uiAudioCtx.destination);
+      }
       if (uiAudioCtx.state === "suspended") uiAudioCtx.resume().catch(() => {});
-      const now = uiAudioCtx.currentTime;
-      const osc = uiAudioCtx.createOscillator();
-      const gain = uiAudioCtx.createGain();
-      osc.connect(gain);
-      gain.connect(uiAudioCtx.destination);
+      const ac = uiAudioCtx;
+      const out = uiMasterGain || ac.destination;
+      const now = ac.currentTime + 0.003;
+
+      if (type === "frog") {
+        synthUiCroak(ac, out, now, {
+          baseFreq: 118, peakFreq: 162, endFreq: 106,
+          formantStart: 320, formantPeak: 740, formantEnd: 290,
+          duration: 0.11, volume: 0.072, vibratoHz: 34
+        });
+        synthUiCroak(ac, out, now + 0.13, {
+          baseFreq: 138, peakFreq: 212, endFreq: 124,
+          formantStart: 400, formantPeak: 960, formantEnd: 350,
+          duration: 0.14, volume: 0.082, vibratoHz: 42
+        });
+        return;
+      }
+
+      if (type === "croak" || type === "ribbit") {
+        const jitter = 0.96 + Math.random() * 0.08;
+        synthUiCroak(ac, out, now, {
+          baseFreq: 134 * jitter, peakFreq: 200 * jitter, endFreq: 122 * jitter,
+          formantStart: 390, formantPeak: 910, formantEnd: 350,
+          duration: 0.105, volume: 0.068, vibratoHz: 39
+        });
+        return;
+      }
+
+      if (type === "toggle_on") {
+        synthUiCroak(ac, out, now, {
+          baseFreq: 148, peakFreq: 222, endFreq: 162,
+          formantStart: 450, formantPeak: 950, formantEnd: 510,
+          duration: 0.088, volume: 0.056, vibratoHz: 44
+        });
+        return;
+      }
+
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      const filt = ac.createBiquadFilter();
+      filt.type = "lowpass";
+      filt.frequency.setValueAtTime(2200, now);
+      osc.connect(filt).connect(gain).connect(out);
 
       if (type === "pop" || type === "word") {
+        const pitch = (type === "word" ? 560 : 500) * (0.97 + Math.random() * 0.06);
         osc.type = "sine";
-        osc.frequency.setValueAtTime(450, now);
-        osc.frequency.exponentialRampToValueAtTime(850, now + 0.05);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.045, now + 0.008);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+        osc.frequency.setValueAtTime(pitch * 0.82, now);
+        osc.frequency.exponentialRampToValueAtTime(pitch * 1.48, now + 0.044);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.046, now + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.056);
         osc.start(now);
-        osc.stop(now + 0.065);
-      } else if (type === "toggle_on") {
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(460, now);
-        osc.frequency.exponentialRampToValueAtTime(760, now + 0.07);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.04, now + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
-        osc.start(now);
-        osc.stop(now + 0.085);
+        osc.stop(now + 0.062);
       } else if (type === "toggle_off") {
         osc.type = "triangle";
-        osc.frequency.setValueAtTime(720, now);
-        osc.frequency.exponentialRampToValueAtTime(420, now + 0.07);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.035, now + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(270, now + 0.068);
+        filt.frequency.setValueAtTime(1100, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.04, now + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
         osc.start(now);
-        osc.stop(now + 0.085);
+        osc.stop(now + 0.082);
       } else if (type === "tick") {
         osc.type = "sine";
-        osc.frequency.setValueAtTime(950, now);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.03, now + 0.004);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
+        osc.frequency.setValueAtTime(780, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.024);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.028, now + 0.003);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
         osc.start(now);
-        osc.stop(now + 0.035);
-      } else if (type === "chime") {
+        osc.stop(now + 0.032);
+      } else if (type === "chime" || type === "success") {
         osc.type = "sine";
         osc.frequency.setValueAtTime(587.33, now);
         osc.frequency.setValueAtTime(880, now + 0.06);
-        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.setValueAtTime(0.0001, now);
         gain.gain.linearRampToValueAtTime(0.04, now + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
         osc.start(now);

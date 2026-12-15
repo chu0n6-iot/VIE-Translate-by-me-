@@ -83,8 +83,24 @@
     modelSel.add(new Option("(tự chọn model tốt nhất / :free)", ""));
     models.forEach((m) => {
       let label = m;
-      if (m.endsWith(":free") || m.toLowerCase().endsWith("-free") || m === "openai-fast") label += " 🆓";
-      else if (m.includes("deepseek-chat") || m.includes("aya-expanse")) label += " ⭐";
+      if (
+        m === "openrouter/free" ||
+        m.endsWith(":free") ||
+        m.toLowerCase().endsWith("-free") ||
+        m === "openai-fast" ||
+        m === "glm-4.5-flash" ||
+        m === "glm-4-flash"
+      ) {
+        label += " 🆓";
+      } else if (
+        m.includes("gemma-4") ||
+        m.includes("gpt-oss-120b") ||
+        m.includes("deepseek-chat") ||
+        m.includes("aya-expanse") ||
+        m.includes("command-a")
+      ) {
+        label += " ⭐";
+      }
       modelSel.add(new Option(label, m));
     });
     modelSel.value = models.includes(selected) ? selected : "";

@@ -88,7 +88,10 @@
   <div id="poolHealthPanel" class="pool-health-panel" style="display:none;">
     <div class="pool-health-header">
       <span class="pool-health-title">🔑 Engine Pool Health Matrix</span>
-      <button type="button" id="testAllPoolKeysBtn" class="pool-test-all-btn">🧪 Test All Pool Keys</button>
+      <div style="display:flex;align-items:center;gap:4px;">
+        <button type="button" id="poolResetCooldownBtn" class="pool-test-all-btn" title="Xóa toàn bộ cooldown trên các Key &amp; Model API để gọi lại ngay">↺ Reset</button>
+        <button type="button" id="testAllPoolKeysBtn" class="pool-test-all-btn">🧪 Test All Pool Keys</button>
+      </div>
     </div>
     <div id="poolHealthList" class="pool-health-list"></div>
   </div>
@@ -112,9 +115,9 @@
           <option value="ollama">🏠 Local AI – Ollama / LM Studio / Jan / llama.cpp (0 Key • Trên máy)</option>
         </optgroup>
         <optgroup label="🔑 Có lấy Key Miễn Phí (Thông minh &amp; Mở rộng Limit cực lớn)">
-          <option value="gemini">✨ Google Gemini (Key Free AI Studio • Dịch sát ngữ cảnh + Nghe &amp; OCR)</option>
-          <option value="groq">🚀 Groq Cloud LPU (Key Free • Tốc độ siêu nhanh + Whisper)</option>
-          <option value="openai">🌐 14+ Cloud AI: OpenRouter / GitHub / Cerebras / Mistral / NVIDIA / Cohere...</option>
+          <option value="gemini">✨ Google Gemini (Key Free AI Studio • Gemini 4 / 3.5 Flash-Lite + Nghe &amp; OCR)</option>
+          <option value="groq">🚀 Groq Cloud LPU (Key Free • GPT-OSS 120B / Llama 3.3 / Qwen 3 + Whisper)</option>
+          <option value="openai">🌐 16+ Cloud AI: OpenRouter / Cloudflare / NVIDIA / Mistral / Cerebras / Cohere...</option>
         </optgroup>
       </select>
     </div>
@@ -139,22 +142,24 @@
     </div>
 
     <div id="openaiSection" style="display:none">
-      <label for="openaiBaseUrl">Chọn nhà cung cấp Cloud AI (14 cổng có Free Tier / 0-Key):</label>
+      <label for="openaiBaseUrl">Chọn nhà cung cấp Cloud AI (Cập nhật 2026 — Free Tier / 0-Key):</label>
       <div class="openai-presets">
         <button type="button" class="openai-preset-btn active" data-preset="openrouter" data-url="https://openrouter.ai/api/v1">OpenRouter (:free)</button>
         <button type="button" class="openai-preset-btn" data-preset="pollinations" data-url="https://text.pollinations.ai/openai">🌸 Pollinations (0 Key)</button>
-        <button type="button" class="openai-preset-btn" data-preset="github" data-url="https://models.inference.ai.azure.com">🐙 GitHub Free</button>
-        <button type="button" class="openai-preset-btn" data-preset="cerebras" data-url="https://api.cerebras.ai/v1">⚡ Cerebras 1M/ngày</button>
-        <button type="button" class="openai-preset-btn" data-preset="mistral" data-url="https://api.mistral.ai/v1">🇫🇷 Mistral 1B/tháng</button>
-        <button type="button" class="openai-preset-btn" data-preset="nvidia" data-url="https://integrate.api.nvidia.com/v1">🟢 NVIDIA NIM</button>
-        <button type="button" class="openai-preset-btn" data-preset="sambanova" data-url="https://api.sambanova.ai/v1">🚀 SambaNova</button>
-        <button type="button" class="openai-preset-btn" data-preset="huggingface" data-url="https://router.huggingface.co/v1">🤗 HuggingFace</button>
+        <button type="button" class="openai-preset-btn" data-preset="cloudflare" data-url="https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1">☁️ Cloudflare 10K/ngày</button>
+        <button type="button" class="openai-preset-btn" data-preset="nvidia" data-url="https://integrate.api.nvidia.com/v1">🟢 NVIDIA NIM Free</button>
+        <button type="button" class="openai-preset-btn" data-preset="mistral" data-url="https://api.mistral.ai/v1">🇫🇷 Mistral Free</button>
+        <button type="button" class="openai-preset-btn" data-preset="cerebras" data-url="https://api.cerebras.ai/v1">⚡ Cerebras 3000t/s</button>
+        <button type="button" class="openai-preset-btn" data-preset="sambanova" data-url="https://api.sambanova.ai/v1">🚀 SambaNova Free</button>
         <button type="button" class="openai-preset-btn" data-preset="cohere" data-url="https://api.cohere.com/compatibility/v1">🧠 Cohere Việt</button>
+        <button type="button" class="openai-preset-btn" data-preset="zai" data-url="https://api.z.ai/api/paas/v4">🐉 Z.ai GLM Free</button>
         <button type="button" class="openai-preset-btn" data-preset="siliconflow" data-url="https://api.siliconflow.cn/v1">💎 SiliconFlow</button>
-        <button type="button" class="openai-preset-btn" data-preset="together" data-url="https://api.together.xyz/v1">🔥 Together -Free</button>
+        <button type="button" class="openai-preset-btn" data-preset="huggingface" data-url="https://router.huggingface.co/v1">🤗 HuggingFace</button>
+        <button type="button" class="openai-preset-btn" data-preset="together" data-url="https://api.together.xyz/v1">🔥 Together AI</button>
         <button type="button" class="openai-preset-btn" data-preset="fireworks" data-url="https://api.fireworks.ai/inference/v1">🎆 Fireworks</button>
         <button type="button" class="openai-preset-btn" data-preset="deepseek" data-url="https://api.deepseek.com/v1">🐋 DeepSeek</button>
-        <button type="button" class="openai-preset-btn" data-preset="xai" data-url="https://api.x.ai/v1">✖️ xAI Grok</button>
+        <button type="button" class="openai-preset-btn" data-preset="xai" data-url="https://api.x.ai/v1">✖️ xAI Grok 4.7</button>
+        <button type="button" class="openai-preset-btn" data-preset="openai_official" data-url="https://api.openai.com/v1">🤖 OpenAI GPT-5</button>
       </div>
       <input type="text" id="openaiBaseUrl" value="https://openrouter.ai/api/v1" spellcheck="false" placeholder="https://openrouter.ai/api/v1" />
       <div class="label-row">
@@ -170,7 +175,7 @@
       <button type="button" id="openaiTestBtn" class="btn-change-key" style="margin-top:6px;">🔄 Kiểm tra kết nối &amp; nạp model</button>
       <div id="openaiStatus" class="ollama-hint"></div>
       <div id="openaiPresetNote" class="ollama-hint">
-        💡 <b>OpenRouter (:free):</b> Miễn phí 25+ model <code>:free</code> (Llama 3.3 70B, Gemma 3 27B, Qwen 3, DeepSeek Free) tại <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>.
+        💡 <b>OpenRouter (:free):</b> Miễn phí 15+ model <code>:free</code> &amp; <code>openrouter/free</code> (Gemma 4 31B, Nemotron 3.5, GLM 5.3, Llama 3.3 70B) tại <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>.
       </div>
     </div>
 
@@ -190,8 +195,8 @@
       <button type="button" id="ollamaTestBtn" class="btn-change-key">🔄 Kiểm tra &amp; tải danh sách model</button>
       <div id="ollamaStatus" class="ollama-hint"></div>
       <div class="ollama-hint">
-        💡 <b>Khuyên dùng:</b> <code>qwen2.5:3b</code> (siêu nhẹ ~2GB VRAM, dịch tiếng Việt cực chuẩn, tốc độ 50+ token/s) hoặc <code>qwen2.5:7b</code> (điện ảnh).<br />
-        • <b>Ollama:</b> Cài <a href="https://ollama.com" target="_blank" rel="noopener">ollama.com</a> ➔ chạy <code>ollama pull qwen2.5:3b</code>. Nếu bị chặn CORS: chạy <code>set OLLAMA_ORIGINS=*</code>.<br />
+        💡 <b>Khuyên dùng:</b> <code>qwen3:4b</code> / <code>gemma4:e4b</code> / <code>qwen2.5:3b</code> (siêu nhẹ, dịch tiếng Việt cực chuẩn, tốc độ 50+ token/s) hoặc <code>qwen3:8b</code> (điện ảnh).<br />
+        • <b>Ollama:</b> Cài <a href="https://ollama.com" target="_blank" rel="noopener">ollama.com</a> ➔ chạy <code>ollama pull qwen3:4b</code>. Nếu bị chặn CORS: chạy <code>set OLLAMA_ORIGINS=*</code>.<br />
         • <b>LM Studio / Jan / KoboldCpp:</b> Tải model GGUF ➔ bấm "Start Server" (bật sẵn CORS, dịch vô tận 0 tốn quota).
       </div>
     </div>
@@ -251,7 +256,7 @@
             </a>
           </div>
           <div class="key-input-group">
-            <input type="password" id="apiKey" placeholder="Dán key vào đây (AIza... / gsk_... / sk-or-... / csk-... / ghp_...)" autocomplete="off">
+            <input type="password" id="apiKey" placeholder="Dán key vào đây (AIza... / gsk_... / sk-or-... / nvapi-... / csk-...)" autocomplete="off">
             <button type="button" id="toggleKeyBtn" class="btn-toggle-key">Hiện</button>
           </div>
         </div>
@@ -272,32 +277,32 @@
     </div>
 
     <details class="backup-keys">
-      <summary>🔄 Kho Key Dự Phòng Đa Hãng (Tự xoay vòng 14+ AI khi hết lượt)</summary>
-      <textarea id="backupKeys" rows="3" placeholder="Mỗi dòng 1 key của BẤT KỲ hãng nào: AIza... (Gemini), gsk_... (Groq), sk-or-... (OpenRouter), csk-... (Cerebras), ghp_... (GitHub), nvapi-... (NVIDIA), hf_... (HuggingFace), hoặc mistral:KEY, cohere:KEY, sambanova:KEY, siliconflow:KEY"></textarea>
+      <summary>🔄 Kho Key Dự Phòng Đa Hãng (Tự xoay vòng 16+ AI &amp; tự chuyển model khi hết Pool)</summary>
+      <textarea id="backupKeys" rows="3" placeholder="Mỗi dòng 1 key của BẤT KỲ hãng nào: AIza... (Gemini), gsk_... (Groq), sk-or-... (OpenRouter), nvapi-... (NVIDIA), csk-... (Cerebras), cf:ACCOUNT_ID|TOKEN (Cloudflare), hoặc mistral:KEY, cohere:KEY, sambanova:KEY, zai:KEY, siliconflow:KEY"></textarea>
       <div class="ollama-hint" style="font-size:11px;margin-top:4px;">
-        ✨ Cóc tự nhận diện đầu mã key để gọi đúng server! Hãng này chạm 429 ➔ tự nhảy sang hãng tiếp theo trong 0.1 giây.
+        ✨ Cóc tự nhận diện đầu mã key để gọi đúng server! Model hết Pool ➔ tự nhảy model mới hoặc đổi hãng trong 0.1 giây.
       </div>
     </details>
 
     <details id="aiDirectoryGuide" class="ai-directory-box">
-      <summary>🎁 Danh sách AI Không Cần Key &amp; Lấy Key Free (Mở rộng 100.000+ câu/ngày)</summary>
-      <div class="ai-dir-section-title">🆓 1. Nhóm KHÔNG CẦN KEY (Dùng ngay lập tức)</div>
+      <summary>🎁 Danh sách API Key Miễn Phí Mới Nhất 2026 (Không cần thẻ • 100.000+ câu/ngày)</summary>
+      <div class="ai-dir-section-title">🆓 1. Nhóm KHÔNG CẦN KEY (Chạy ngay lập tức)</div>
       <div class="ai-dir-list">
         <div>• <b>Pollinations Cloud LLM:</b> Chọn <i>Free Cloud AI Đa Tầng</i> (dịch LLM không cần tài khoản).</div>
         <div>• <b>Google Neural 5-Mirror Pool:</b> Tự xoay vòng 5 máy chủ Google + <i>Chrome On-Device Translator</i> chống nghẽn 429.</div>
         <div>• <b>6 Local AI trên máy:</b> <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a>, <a href="https://lmstudio.ai" target="_blank" rel="noopener">LM Studio</a>, <a href="https://jan.ai" target="_blank" rel="noopener">Jan.ai</a>, <code>llama.cpp</code>, <code>KoboldCpp</code>, <code>vLLM</code> + <code>Whisper</code> (vô cực, 0 tốn mạng).</div>
       </div>
-      <div class="ai-dir-section-title">🔑 2. Nhóm LẤY KEY MIỄN PHÍ (Không cần thẻ tín dụng — Dán gộp vào Kho Key Dự Phòng)</div>
+      <div class="ai-dir-section-title">🔑 2. Nhóm LẤY API KEY MIỄN PHÍ 2026 (Dán gộp vào Kho Key Dự Phòng)</div>
       <div class="ai-dir-list">
-        <div>• <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> (<code>AIza...</code>) — Gemini 2.5 Flash-Lite, 1.500 req/ngày + Nghe &amp; OCR truyện.</div>
-        <div>• <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq Cloud</a> (<code>gsk_...</code>) — Llama 3.3 70B &amp; Whisper siêu tốc (~14.400 req/ngày).</div>
-        <div>• <a href="https://cloud.cerebras.ai/" target="_blank" rel="noopener">Cerebras Free</a> (<code>csk-...</code>) — <b>1.000.000 token/ngày</b> miễn phí, tốc độ 2.500 tok/s.</div>
-        <div>• <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener">Mistral Experiment</a> (ghi <code>mistral:KEY</code>) — <b>1 tỷ token/tháng</b> miễn phí!</div>
-        <div>• <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter</a> (<code>sk-or-...</code>) — 25+ model <code>:free</code> (Gemma 3 27B, Qwen 3, DeepSeek V3).</div>
-        <div>• <a href="https://github.com/settings/tokens" target="_blank" rel="noopener">GitHub Models</a> (<code>ghp_...</code> / <code>github_pat_...</code>) — Miễn phí GPT-4.1-mini, GPT-4o-mini cho mọi tài khoản GitHub.</div>
-        <div>• <a href="https://build.nvidia.com/explore/discover" target="_blank" rel="noopener">NVIDIA NIM</a> (<code>nvapi-...</code>) — Tặng 1.000–5.000 credit miễn phí chạy Llama/Gemma/Qwen lớn.</div>
-        <div>• <a href="https://dashboard.cohere.com/api-keys" target="_blank" rel="noopener">Cohere Aya</a> (ghi <code>cohere:KEY</code>) — 1.000 req/tháng, model Aya Expanse 32B cực giỏi Tiếng Việt.</div>
-        <div>• <a href="https://cloud.sambanova.ai/apis" target="_blank" rel="noopener">SambaNova</a> (<code>sambanova:KEY</code>), <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">HuggingFace</a> (<code>hf_...</code>), <a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener">SiliconFlow</a> (<code>siliconflow:KEY</code> — Free Qwen2.5-7B/GLM-4-9B), <a href="https://enter.pollinations.ai" target="_blank" rel="noopener">Pollinations Key</a> (<code>pk_...</code>).</div>
+        <div>• <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> (<code>AIza...</code>) — <b>Gemini 4 Hydrogen, Gemini 3.5 Flash-Lite, 2.5 Flash-Lite, Gemma 4</b> + Nghe &amp; OCR truyện miễn phí.</div>
+        <div>• <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq Cloud</a> (<code>gsk_...</code>) — <b>GPT-OSS 120B / 20B, Qwen 3, Llama 3.3 70B</b> &amp; Whisper LPU siêu tốc (không cần thẻ).</div>
+        <div>• <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter Free</a> (<code>sk-or-...</code>) — <b>openrouter/free &amp; 15+ model <code>:free</code></b> (Gemma 4 31B, Nemotron 3.5 VL, GLM 5.3, Llama 3.3).</div>
+        <div>• <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">Cloudflare Workers AI</a> (<code>cf:ACCOUNT_ID|TOKEN</code>) — <b>10.000 Neurons/ngày miễn phí vĩnh viễn</b> (~50+ model mở).</div>
+        <div>• <a href="https://build.nvidia.com/explore/discover" target="_blank" rel="noopener">NVIDIA NIM</a> (<code>nvapi-...</code>) — <b>100+ model mở miễn phí</b> (~1.000–5.000 credit, ~40 req/phút: Gemma 4, GPT-OSS 120B).</div>
+        <div>• <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener">Mistral Experiment</a> (<code>mistral:KEY</code>) — Gói miễn phí không cần thẻ (xác minh SĐT), dịch Anh/Pháp/Việt cực mượt.</div>
+        <div>• <a href="https://dashboard.cohere.com/api-keys" target="_blank" rel="noopener">Cohere Trial</a> (<code>cohere:KEY</code>) — <b>1.000 req/tháng miễn phí</b> (Command A &amp; Aya Expanse 32B cực giỏi Tiếng Việt).</div>
+        <div>• <a href="https://cloud.sambanova.ai/apis" target="_blank" rel="noopener">SambaNova</a> (<code>sambanova:KEY</code> — Free GPT-OSS 120B / Gemma 4), <a href="https://z.ai/manage-apikey/apikey-list" target="_blank" rel="noopener">Z.ai GLM</a> (<code>zai:KEY</code> — Free GLM-4.5-Flash), <a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener">SiliconFlow</a> (<code>siliconflow:KEY</code> — Free Qwen3-8B), <a href="https://cloud.cerebras.ai/" target="_blank" rel="noopener">Cerebras</a> (<code>csk-...</code> — $5 Free Trial 3.000 tok/s), <a href="https://enter.pollinations.ai" target="_blank" rel="noopener">Pollinations Key</a> (<code>pk_...</code>).</div>
+        <div style="opacity:0.78;font-size:10.5px;margin-top:2px;">ℹ️ Cập nhật 2026: <i>GitHub Models</i> đã ngừng dịch vụ từ 30/07/2026; hãy ưu tiên 7 cổng miễn phí phía trên.</div>
       </div>
     </details>
 

@@ -21,6 +21,7 @@ const inFlight = new Map();
 const contextByTab = new Map();
 const keyCooldown = new Map();
 const keyCooldownReason = new Map();
+const modelPoolCooldown = new Map();
 
 const engineStats = {
   totalTranslated: 0,
@@ -28,6 +29,8 @@ const engineStats = {
   aiCalls: 0,
   gtxFallbacks: 0,
   keyRotations: 0,
+  modelSwitches: 0,
+  lastModelSwitch: null,
   lastRotatedAt: 0,
   lastRotatedProvider: "",
   lastProvider: "",
@@ -44,22 +47,22 @@ function persistEngineStats() {
   } catch {}
 }
 
-// Khôi phục cache, key cooldown & engineStats từ storage khi Service Worker khởi động lại
+// Khôi phục cache, key cooldown, model pool cooldown & engineStats từ storage khi Service Worker khởi động lại
 let saveCacheTimer = null;
 const bootHydrationPromise = Promise.all([
   new Promise((resolve) => {
     try {
       if (!chrome?.storage?.local?.get) return resolve();
       chrome.storage.local.get(
-        { translationCache: [], vieKeyCooldowns: {}, vieKeyCooldownReasons: {} },
+        { translationCache: [], vieKeyCooldowns: {}, vieKeyCooldownReasons: {}, vieModelPoolCooldowns: {} },
         (stored) => {
           if (Array.isArray(stored?.translationCache)) {
             for (const [k, v] of stored.translationCache) {
               if (k && v && !cache.has(k)) cache.set(k, v);
             }
           }
+          const now = Date.now();
           if (stored?.vieKeyCooldowns && typeof stored.vieKeyCooldowns === "object") {
-            const now = Date.now();
             const reasons =
               stored?.vieKeyCooldownReasons && typeof stored.vieKeyCooldownReasons === "object"
                 ? stored.vieKeyCooldownReasons
@@ -70,6 +73,13 @@ const bootHydrationPromise = Promise.all([
                 if (typeof reasons[k] === "string" && reasons[k]) {
                   keyCooldownReason.set(k, reasons[k]);
                 }
+              }
+            }
+          }
+          if (stored?.vieModelPoolCooldowns && typeof stored.vieModelPoolCooldowns === "object") {
+            for (const [mk, until] of Object.entries(stored.vieModelPoolCooldowns)) {
+              if (mk && typeof until === "number" && until > now && !modelPoolCooldown.has(mk)) {
+                modelPoolCooldown.set(mk, until);
               }
             }
           }
@@ -354,7 +364,15 @@ const KEY_COOLDOWN_MS = 15 * 60 * 1000;
 const KEY_LONG_COOLDOWN_MS = 60 * 60 * 1000;
 const TRANSIENT_KEY_COOLDOWN_MS = 90 * 1000;
 const FREE_AI_COOLDOWN_MS = 45 * 1000;
+const MODEL_POOL_COOLDOWN_MS = 15 * 60 * 1000;
 let saveCooldownTimer = null;
+
+function cancelPendingCooldownPersist() {
+  if (saveCooldownTimer) {
+    clearTimeout(saveCooldownTimer);
+    saveCooldownTimer = null;
+  }
+}
 
 function schedulePersistKeyCooldowns() {
   if (saveCooldownTimer) return;
@@ -364,6 +382,7 @@ function schedulePersistKeyCooldowns() {
       const now = Date.now();
       const obj = {};
       const reasonObj = {};
+      const modelObj = {};
       for (const [k, until] of keyCooldown.entries()) {
         if (k && until > now) {
           obj[k] = until;
@@ -374,9 +393,187 @@ function schedulePersistKeyCooldowns() {
           keyCooldownReason.delete(k);
         }
       }
-      chrome.storage?.local?.set?.({ vieKeyCooldowns: obj, vieKeyCooldownReasons: reasonObj });
+      for (const [mk, until] of modelPoolCooldown.entries()) {
+        if (mk && until > now) {
+          modelObj[mk] = until;
+        } else {
+          modelPoolCooldown.delete(mk);
+        }
+      }
+      chrome.storage?.local?.set?.({
+        vieKeyCooldowns: obj,
+        vieKeyCooldownReasons: reasonObj,
+        vieModelPoolCooldowns: modelObj
+      });
     } catch {}
   }, 400);
+}
+
+function getExhaustedModelsForProvider(provider) {
+  const prov = String(provider || "").trim();
+  const out = new Set();
+  if (!prov) return out;
+  const prefix = `${prov}:`;
+  const now = Date.now();
+  for (const [mk, until] of modelPoolCooldown.entries()) {
+    if (!until || until <= now) {
+      modelPoolCooldown.delete(mk);
+      continue;
+    }
+    if (mk.startsWith(prefix)) {
+      out.add(mk.slice(prefix.length));
+    }
+  }
+  return out;
+}
+
+function markModelPoolExhausted(provider, modelId, durationMs = MODEL_POOL_COOLDOWN_MS) {
+  const prov = String(provider || "").trim();
+  const mod = String(modelId || "").trim();
+  if (!prov || !mod || mod === "auto") return;
+  modelPoolCooldown.set(`${prov}:${mod}`, Date.now() + durationMs);
+  schedulePersistKeyCooldowns();
+}
+
+function clearModelPoolCooldown(provider = "", modelId = "") {
+  const prov = String(provider || "").trim();
+  const mod = String(modelId || "").trim();
+  if (!prov && !mod) {
+    modelPoolCooldown.clear();
+    return;
+  }
+  for (const mk of modelPoolCooldown.keys()) {
+    if (prov && mod) {
+      if (mk === `${prov}:${mod}`) modelPoolCooldown.delete(mk);
+    } else if (prov) {
+      if (mk.startsWith(`${prov}:`)) modelPoolCooldown.delete(mk);
+    } else if (mod) {
+      if (mk.endsWith(`:${mod}`)) modelPoolCooldown.delete(mk);
+    }
+  }
+}
+
+function collectModelCooldownsForKey(key, baseProvider) {
+  const clean = String(key || "").trim();
+  if (!clean) return [];
+  if (baseProvider === "gemini" && typeof self.VieGemini?.getCooldownStatus === "function") {
+    return self.VieGemini.getCooldownStatus(clean).models || [];
+  }
+  if (baseProvider === "groq" && typeof self.VieGroq?.getCooldownStatus === "function") {
+    return self.VieGroq.getCooldownStatus(clean).models || [];
+  }
+  if ((baseProvider === "openai" || baseProvider === "free_ai") && typeof self.VieOpenAI?.getCooldownStatus === "function") {
+    return self.VieOpenAI.getCooldownStatus(clean).models || [];
+  }
+  return [];
+}
+
+function getTotalModelCooldownCount() {
+  const now = Date.now();
+  let poolModels = 0;
+  for (const [mk, until] of modelPoolCooldown.entries()) {
+    if (!until || until <= now) modelPoolCooldown.delete(mk);
+    else poolModels++;
+  }
+  const gemCount = Number(self.VieGemini?.getCooldownStatus?.()?.count) || 0;
+  const groqCount = Number(self.VieGroq?.getCooldownStatus?.()?.count) || 0;
+  const oaiCount = Number(self.VieOpenAI?.getCooldownStatus?.()?.count) || 0;
+  const gtxCount = Number(self.VieGTX?.getCooldownCount?.()) || 0;
+  return gemCount + groqCount + oaiCount + gtxCount + poolModels;
+}
+
+function getExhaustedModelPoolsList() {
+  const now = Date.now();
+  const list = [];
+  for (const [mk, until] of modelPoolCooldown.entries()) {
+    if (!until || until <= now) {
+      modelPoolCooldown.delete(mk);
+      continue;
+    }
+    const idx = mk.indexOf(":");
+    list.push({
+      provider: idx > 0 ? mk.slice(0, idx) : "",
+      model: idx > 0 ? mk.slice(idx + 1) : mk,
+      cooldownSec: Math.max(1, Math.ceil((until - now) / 1000))
+    });
+  }
+  return list;
+}
+
+// Kiểm tra xem một model đã hết pool trên TẤT CẢ các key thuộc provider đó hay chưa
+function syncExhaustedModelsAcrossPool(settings, provider, exhaustedModels = []) {
+  if (!Array.isArray(exhaustedModels) || !exhaustedModels.length || !provider) return [];
+  const allProvKeys = buildKeyPool(
+    settings,
+    settings?.apiKey || settings?.geminiApiKey || settings?.groqApiKey || settings?.openaiApiKey || ""
+  ).filter((k) => getKeyProvider(k, settings) === provider);
+  const newlyExhausted = [];
+  const now = Date.now();
+  for (const mod of exhaustedModels) {
+    if (!mod || mod === "auto") continue;
+    if (allProvKeys.length <= 1) {
+      markModelPoolExhausted(provider, mod);
+      newlyExhausted.push(mod);
+      continue;
+    }
+    // Check if EVERY non-cooling key for this provider now has `mod` in cooldown
+    const everyKeyExhaustedForModel = allProvKeys.every((k) => {
+      if ((keyCooldown.get(k) || 0) > now) return true;
+      const cds = collectModelCooldownsForKey(k, provider);
+      return cds.some((c) => c.model === mod);
+    });
+    if (everyKeyExhaustedForModel) {
+      markModelPoolExhausted(provider, mod);
+      newlyExhausted.push(mod);
+    }
+  }
+  return newlyExhausted;
+}
+
+function commitAutoModelSwitch(settings, { fromModel = "", toModel = "", fromProvider = "", toProvider = "", reason = "pool_exhausted" } = {}) {
+  const nextModel = String(toModel || "").trim();
+  const prevModel = String(fromModel || "").trim();
+  const nextProv = String(toProvider || settings?.provider || "").trim();
+  const prevProv = String(fromProvider || settings?.provider || "").trim();
+  const crossProvider = Boolean(prevProv && nextProv && prevProv !== nextProv);
+  if (!nextModel && !crossProvider) return null;
+  if (!crossProvider && (!prevModel || prevModel === nextModel)) return null;
+
+  const switchInfo = {
+    from: prevModel || prevProv,
+    to: nextModel || nextProv,
+    fromProvider: prevProv,
+    provider: nextProv,
+    crossProvider,
+    reason,
+    at: Date.now()
+  };
+
+  engineStats.modelSwitches = (Number(engineStats.modelSwitches) || 0) + 1;
+  engineStats.lastModelSwitch = switchInfo;
+  if (nextModel && nextProv !== "gtx") engineStats.lastModel = nextModel;
+  persistEngineStats();
+
+  // Tự động cập nhật model đang dùng trong storage nếu model cũ bị ghim và đã hết pool
+  if (nextModel && nextProv !== "gtx" && nextProv !== "free_ai") {
+    const patch = { detectedModel: nextModel };
+    if (nextProv === "openai" && settings?.openaiModel && settings.openaiModel !== "auto" && settings.openaiModel === prevModel) {
+      patch.openaiModel = nextModel;
+    } else if (
+      (nextProv === "gemini" || nextProv === "groq") &&
+      settings?.model &&
+      settings.model !== "auto" &&
+      settings.model === prevModel
+    ) {
+      patch.model = nextModel;
+    }
+    try {
+      const p = self.VieStorage?.setSettings?.(patch);
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {}
+  }
+
+  return switchInfo;
 }
 
 const BILLING_REQUIRED_HELP =
@@ -723,6 +920,9 @@ async function withKeyPool(settings, rawKey, fn) {
     const prov = getKeyProvider(key, settings);
     try {
       const res = await fn(key, prov);
+      if (Array.isArray(res?.exhaustedModels) && res.exhaustedModels.length) {
+        syncExhaustedModelsAcrossPool(settings, prov, res.exhaustedModels);
+      }
       if (failedKeys.length > 0 || (primaryKey && key !== primaryKey)) {
         promoteWorkingKey(settings, key, prov, failedKeys);
       }
@@ -730,11 +930,21 @@ async function withKeyPool(settings, rawKey, fn) {
     } catch (err) {
       lastErr = err;
       failedKeys.push(key);
+      if (Array.isArray(err?.exhaustedModels) && err.exhaustedModels.length) {
+        syncExhaustedModelsAcrossPool(settings, prov, err.exhaustedModels);
+      }
       const isZeroToken = key === "pollinations_free" || key === "free_no_key";
       const isZeroTransient =
         isZeroToken &&
         (err?.status >= 500 || err?.isTimeout || err?.isNetworkError || err?.name === "AbortError");
-      if (isQuotaError(err) || isBillingError(err) || isAuthError(err) || isSilentQuotaOrTransientError(err) || isZeroTransient) {
+      if (
+        err?.allModelsCoolingDown ||
+        isQuotaError(err) ||
+        isBillingError(err) ||
+        isAuthError(err) ||
+        isSilentQuotaOrTransientError(err) ||
+        isZeroTransient
+      ) {
         quotaHits++;
         markKeyCooldown(key, err);
       }
@@ -892,50 +1102,75 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
         }
       }
 
+      const prevActiveModel =
+        targetProvider === "openai"
+          ? (settings.openaiModel && settings.openaiModel !== "auto" ? settings.openaiModel : engineStats.lastModel)
+          : targetProvider === "ollama"
+          ? (settings.ollamaModel || engineStats.lastModel)
+          : ((settings.model && settings.model !== "auto" ? settings.model : settings.detectedModel) || engineStats.lastModel);
+
       try {
         let usedProvider = targetProvider;
-        const callAI = (key, prov) => {
+        const callAI = async (key, prov) => {
           usedProvider = prov || targetProvider;
+          const excludeModels = getExhaustedModelsForProvider(usedProvider);
+          let res;
           if (usedProvider === "ollama") {
-            return self.VieOllama.translateWithOllama({
+            res = await self.VieOllama.translateWithOllama({
               text: cleanText, nextText, videoTitle, videoPersona: persona, glossary: glossaryList,
               history: ctx.items, baseUrl: settings.ollamaBaseUrl, preferredModel: settings.ollamaModel,
               targetLang, translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
               lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
               multiSpeakerSplit: splitMulti
             });
-          }
-          if (usedProvider === "openai" || usedProvider === "free_ai") {
+          } else if (usedProvider === "openai" || usedProvider === "free_ai") {
             const isFreeAi = usedProvider === "free_ai" || key === "pollinations_free";
-            return self.VieOpenAI.translateWithOpenAIAuto({
+            res = await self.VieOpenAI.translateWithOpenAIAuto({
               text: cleanText, nextText, videoTitle, videoPersona: persona, glossary: glossaryList,
               history: ctx.items,
               baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : settings.openaiBaseUrl,
               apiKey: isFreeAi || key === "free_no_key" ? "" : key,
               preferredModel: isFreeAi ? "openai-fast" : (settings.openaiModel || "auto"),
+              excludeModels,
               targetLang, translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
               lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
               multiSpeakerSplit: splitMulti
             });
+          } else {
+            const common = {
+              text: cleanText, nextText, videoTitle, videoPersona: persona, glossary: glossaryList,
+              history: ctx.items, apiKey: key,
+              preferredModel: settings.model || "auto",
+              excludeModels,
+              targetLang,
+              translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
+              lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
+              multiSpeakerSplit: splitMulti
+            };
+            res = usedProvider === "groq"
+              ? await self.VieGroq.translateWithGroqAuto(common)
+              : await self.VieGemini.translateWithGeminiAuto(common);
           }
-          const common = {
-            text: cleanText, nextText, videoTitle, videoPersona: persona, glossary: glossaryList,
-            history: ctx.items, apiKey: key,
-            preferredModel: settings.model || "auto", targetLang,
-            translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
-            lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
-            multiSpeakerSplit: splitMulti
-          };
-          return usedProvider === "groq" ? self.VieGroq.translateWithGroqAuto(common) : self.VieGemini.translateWithGeminiAuto(common);
+          const checkedVi = limitTranslationLength(res?.vi || "", cleanText, settings.translationStyle);
+          if (!checkedVi) throw new Error("translation too long or empty");
+          return { ...res, vi: checkedVi };
         };
         const aiTask = targetProvider === "ollama"
           ? callAI("local", "ollama")
           : withKeyPool(settings, rawKey, callAI);
         const [result, sub2] = await Promise.all([aiTask, sub2Promise]);
 
-        const rawVi = limitTranslationLength(result.vi || "", cleanText, settings.translationStyle);
-        if (!rawVi) throw new Error("translation too long or empty");
-        const finalVi = postProcessTranslation(rawVi, cleanText, settings, ctx, persona, targetLang, glossaryList, splitMulti);
+        const finalVi = postProcessTranslation(result.vi || "", cleanText, settings, ctx, persona, targetLang, glossaryList, splitMulti);
+        let modelSwitched = null;
+        if (result?.switchedFromModel || usedProvider !== targetProvider) {
+          modelSwitched = commitAutoModelSwitch(settings, {
+            fromModel: result?.switchedFromModel || prevActiveModel || targetProvider,
+            toModel: result?.modelUsed || usedProvider,
+            fromProvider: targetProvider,
+            toProvider: usedProvider,
+            reason: usedProvider !== targetProvider ? "provider_pool_exhausted" : "model_pool_exhausted"
+          });
+        }
         if (finalVi) {
           setCached(cacheKey, finalVi);
           if (usedProvider !== targetProvider) setCached(`${usedProvider}:${baseCacheKey}`, finalVi);
@@ -946,7 +1181,13 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
           if (result.modelUsed) engineStats.lastModel = result.modelUsed;
           persistEngineStats();
         }
-        return { vi: finalVi, sub2, provider: usedProvider, modelUsed: result.modelUsed };
+        return {
+          vi: finalVi,
+          sub2,
+          provider: usedProvider,
+          modelUsed: result.modelUsed,
+          ...(modelSwitched ? { modelSwitched } : {})
+        };
       } catch (err) {
         if (settings.fallbackToFree === false) {
           const sub2 = await sub2Promise.catch(() => "");
@@ -960,6 +1201,16 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
           };
         }
         // Fallback to GTX on API error
+        const gtxSwitch =
+          err?.allKeysExhausted || isQuotaError(err)
+            ? commitAutoModelSwitch(settings, {
+                fromModel: prevActiveModel || targetProvider,
+                toModel: "Google Neural 5-Mirror",
+                fromProvider: targetProvider,
+                toProvider: "gtx",
+                reason: "all_ai_pools_exhausted"
+              })
+            : null;
         engineStats.gtxFallbacks++;
         engineStats.totalTranslated++;
         engineStats.lastProvider = "gtx";
@@ -971,7 +1222,13 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
           ]);
           const vi = postProcessTranslation(rawVi, cleanText, settings, ctx, persona, targetLang, glossaryList, splitMulti);
           if (vi) setCached(`gtx:${baseCacheKey}`, vi);
-          return { vi, sub2, provider: "gtx", quotaExhausted: !!err.allKeysExhausted };
+          return {
+            vi,
+            sub2,
+            provider: "gtx",
+            quotaExhausted: !!err.allKeysExhausted,
+            ...(gtxSwitch ? { modelSwitched: gtxSwitch } : {})
+          };
         } catch (gtxErr) {
           const msg = gtxErr?.message || err?.message || "Lỗi dịch thuật";
           const sub2 = await sub2Promise.catch(() => "");
@@ -1120,9 +1377,17 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
     return out;
   }
 
+  const prevBatchModel =
+    provider === "openai"
+      ? (settings.openaiModel && settings.openaiModel !== "auto" ? settings.openaiModel : engineStats.lastModel)
+      : provider === "ollama"
+      ? (settings.ollamaModel || engineStats.lastModel)
+      : ((settings.model && settings.model !== "auto" ? settings.model : settings.detectedModel) || engineStats.lastModel);
+
   let usedProvider = provider;
   const batchCall = (key, prov) => {
     usedProvider = prov || provider;
+    const excludeModels = getExhaustedModelsForProvider(usedProvider);
     if (usedProvider === "ollama") {
       return self.VieOllama.translateWithOllama({
         texts: uncached, videoTitle, videoPersona: persona, history: ctx.items,
@@ -1140,6 +1405,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
         baseUrl: isFreeAi ? "https://text.pollinations.ai/openai" : settings.openaiBaseUrl,
         apiKey: isFreeAi || key === "free_no_key" ? "" : key,
         preferredModel: isFreeAi ? "openai-fast" : (settings.openaiModel || "auto"),
+        excludeModels,
         targetLang, translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
         lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
         multiSpeakerSplit: splitMulti
@@ -1148,7 +1414,9 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
     const common = {
       texts: uncached, videoTitle, videoPersona: persona, glossary: batchGlossary,
       history: ctx.items, apiKey: key,
-      preferredModel: settings.model || "auto", targetLang,
+      preferredModel: settings.model || "auto",
+      excludeModels,
+      targetLang,
       translationStyle: settings.translationStyle, pronounStyle: settings.pronounStyle,
       lockedPronounPair: ctx.lockedPronounPair, softenProfanity: settings.softenProfanity !== false,
       multiSpeakerSplit: splitMulti
@@ -1162,6 +1430,16 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
       const batchRes = provider === "ollama"
         ? await batchCall("local", "ollama")
         : await withKeyPool(settings, rawKey, batchCall);
+      let modelSwitched = null;
+      if (batchRes?.switchedFromModel || usedProvider !== provider) {
+        modelSwitched = commitAutoModelSwitch(settings, {
+          fromModel: batchRes?.switchedFromModel || prevBatchModel || provider,
+          toModel: batchRes?.modelUsed || usedProvider,
+          fromProvider: provider,
+          toProvider: usedProvider,
+          reason: usedProvider !== provider ? "provider_pool_exhausted" : "model_pool_exhausted"
+        });
+      }
       engineStats.aiCalls++;
       engineStats.lastProvider = usedProvider;
       if (batchRes.modelUsed) engineStats.lastModel = batchRes.modelUsed;
@@ -1201,7 +1479,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
       }
       persistEngineStats();
 
-      return { results, provider: usedProvider, modelUsed: batchRes.modelUsed, itemProviders };
+      return { results, provider: usedProvider, modelUsed: batchRes.modelUsed, itemProviders, modelSwitched };
     } catch (err) {
       if (settings.fallbackToFree === false) {
         persistEngineStats();
@@ -1213,6 +1491,16 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
           error: err?.message || "Lỗi dịch hàng loạt (Dự phòng Google Translate đang tắt)"
         };
       }
+      const gtxSwitch =
+        err?.allKeysExhausted || isQuotaError(err)
+          ? commitAutoModelSwitch(settings, {
+              fromModel: prevBatchModel || provider,
+              toModel: "Google Neural 5-Mirror",
+              fromProvider: provider,
+              toProvider: "gtx",
+              reason: "all_ai_pools_exhausted"
+            })
+          : null;
       engineStats.gtxFallbacks++;
       engineStats.lastProvider = "gtx";
       try {
@@ -1229,7 +1517,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
         }
       } catch {}
       persistEngineStats();
-      return { results, provider: "gtx", modelUsed: "", itemProviders };
+      return { results, provider: "gtx", modelUsed: "", itemProviders, modelSwitched: gtxSwitch };
     }
   })();
 
@@ -1242,7 +1530,8 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
           vi: out.results[src] || "",
           sub2: sub2Results[src] || "",
           provider: out.itemProviders[src] || out.provider,
-          modelUsed: out.modelUsed
+          modelUsed: out.modelUsed,
+          ...(out.modelSwitched ? { modelSwitched: out.modelSwitched } : {})
         }))
         .finally(() => {
           inFlight.delete(itemKey);
@@ -1253,6 +1542,7 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
 
   const [batchOut] = await Promise.all([batchExecutionPromise, sub2BatchPromise]);
   const out = { results: batchOut.results, sub2Results, provider: batchOut.provider, modelUsed: batchOut.modelUsed };
+  if (batchOut.modelSwitched) out.modelSwitched = batchOut.modelSwitched;
   if (batchOut.error) out.error = batchOut.error;
   return out;
 }
@@ -2274,19 +2564,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         keyCooldown.delete(k);
         keyCooldownReason.delete(k);
       }
+      const modelCooldowns = collectModelCooldownsForKey(k, info.baseProvider).map((m) => ({
+        model: m.model,
+        cooldownSec: m.cooldownSec
+      }));
       const active = Boolean(activeCfg.rawKey && k === activeCfg.rawKey && cooldownSec === 0);
+      const healthy = cooldownSec === 0;
+      const status = cooldownSec > 0 ? "cooldown" : active ? "active" : "standby";
       const reason =
         cooldownSec > 0
           ? (keyCooldownReason.get(k) || "Cooldown")
+          : modelCooldowns.length > 0
+          ? `${active ? "Active" : "Standby"} (${modelCooldowns.length} model chờ)`
           : active
           ? "Active"
           : "Standby";
       return {
         masked: self.VieStorage?.maskKey ? self.VieStorage.maskKey(k) : k,
         provider: info.provider,
+        baseProvider: info.baseProvider,
         label: info.label,
         active,
+        healthy,
+        status,
         cooldownSec,
+        modelCooldowns,
+        modelCooldownCount: modelCooldowns.length,
         reason
       };
     });
@@ -2866,15 +3169,25 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
       const now = Date.now();
       let cooldownKeysCount = 0;
       for (const [k, until] of keyCooldown.entries()) {
+        if (!until || until <= now) {
+          keyCooldown.delete(k);
+          keyCooldownReason.delete(k);
+          continue;
+        }
         if (k === "pollinations_free" || k === "free_no_key") continue;
-        if (until > now) cooldownKeysCount++;
+        cooldownKeysCount++;
       }
+      const cooldownModelsCount = getTotalModelCooldownCount();
+      const exhaustedModelPools = getExhaustedModelPoolsList();
       const poolHealth = buildPoolHealth(s);
       return {
         ok: true,
         stats: { ...engineStats },
         cacheSize: cache.size,
         cooldownKeysCount,
+        cooldownModelsCount,
+        totalCooldownCount: cooldownKeysCount + cooldownModelsCount,
+        exhaustedModelPools,
         poolHealth
       };
     })()
@@ -2900,6 +3213,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
           try {
             if (info.baseProvider === "groq") {
               self.VieGroq?.resetCooldowns?.(k);
+              clearModelPoolCooldown("groq");
               await self.VieGroq.translateWithGroqAuto({
                 text: "Hello",
                 apiKey: k,
@@ -2908,6 +3222,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
               });
             } else if (info.baseProvider === "openai") {
               self.VieOpenAI?.resetCooldowns?.(k);
+              clearModelPoolCooldown("openai");
               await self.VieOpenAI.translateWithOpenAIAuto({
                 text: "Hello",
                 baseUrl: s.openaiBaseUrl,
@@ -2917,6 +3232,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
               });
             } else {
               self.VieGemini?.resetCooldowns?.(k);
+              clearModelPoolCooldown("gemini");
               await self.VieGemini.translateWithGeminiAuto({
                 text: "Hello",
                 apiKey: k,
@@ -2954,16 +3270,88 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
   }
 
   if (msg.type === "RESET_COOLDOWNS") {
-    keyCooldown.clear();
-    keyCooldownReason.clear();
-    self.VieGTX?.resetMirrorCooldowns?.();
-    self.VieGTX?.resetCooldowns?.();
-    self.VieOpenAI?.resetCooldowns?.();
-    self.VieGemini?.resetCooldowns?.();
-    self.VieGroq?.resetCooldowns?.();
-    try { chrome.storage?.local?.remove?.(["vieKeyCooldowns", "vieKeyCooldownReasons"]); } catch {}
-    sendResponse({ ok: true });
-    return false;
+    (async () => {
+      await bootHydrationPromise;
+      cancelPendingCooldownPersist();
+      const targetKey = String(msg.apiKey || "").trim();
+      const targetProvider = String(msg.provider || "").trim();
+      const clearedKeys = targetKey ? (keyCooldown.has(targetKey) ? 1 : 0) : keyCooldown.size;
+      const clearedModels = getTotalModelCooldownCount();
+
+      if (targetKey) {
+        keyCooldown.delete(targetKey);
+        keyCooldownReason.delete(targetKey);
+        self.VieOpenAI?.resetCooldowns?.(targetKey);
+        self.VieGemini?.resetCooldowns?.(targetKey);
+        self.VieGroq?.resetCooldowns?.(targetKey);
+        if (targetProvider) clearModelPoolCooldown(targetProvider);
+      } else {
+        keyCooldown.clear();
+        keyCooldownReason.clear();
+        modelPoolCooldown.clear();
+        self.VieGTX?.resetMirrorCooldowns?.();
+        self.VieGTX?.resetCooldowns?.();
+        self.VieOpenAI?.resetCooldowns?.();
+        self.VieGemini?.resetCooldowns?.();
+        self.VieGroq?.resetCooldowns?.();
+      }
+
+      // Ghi đè đồng bộ storage ngay lập tức để không bao giờ hồi lại cooldown cũ sau khi SW restart
+      await new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
+        };
+        const guard = setTimeout(done, 80);
+        try {
+          if (targetKey) {
+            const now = Date.now();
+            const obj = {};
+            const reasonObj = {};
+            const modelObj = {};
+            for (const [k, until] of keyCooldown.entries()) {
+              if (k && until > now) {
+                obj[k] = until;
+                const r = keyCooldownReason.get(k);
+                if (r) reasonObj[k] = r;
+              }
+            }
+            for (const [mk, until] of modelPoolCooldown.entries()) {
+              if (mk && until > now) modelObj[mk] = until;
+            }
+            if (typeof chrome?.storage?.local?.set === "function") {
+              chrome.storage.local.set(
+                { vieKeyCooldowns: obj, vieKeyCooldownReasons: reasonObj, vieModelPoolCooldowns: modelObj },
+                () => {
+                  clearTimeout(guard);
+                  done();
+                }
+              );
+              return;
+            }
+          } else if (typeof chrome?.storage?.local?.remove === "function") {
+            chrome.storage.local.remove(
+              ["vieKeyCooldowns", "vieKeyCooldownReasons", "vieModelPoolCooldowns"],
+              () => {
+                clearTimeout(guard);
+                done();
+              }
+            );
+            return;
+          }
+        } catch {}
+        clearTimeout(guard);
+        done();
+      });
+
+      return { ok: true, clearedKeys, clearedModels };
+    })()
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err?.message || "Lỗi reset cooldown" }));
+    return true;
   }
 
   if (msg.type === "CLEAR_CACHE") {
@@ -3341,6 +3729,34 @@ self.VieStorage?.onChanged?.((changes) => {
         .catch(() => {});
     } else {
       runAutoUpdateCycle({ forceGithub: false });
+    }
+  }
+  if ("model" in changes || "openaiModel" in changes) {
+    const newModel = String(changes.model?.newValue || changes.openaiModel?.newValue || "").trim();
+    if (newModel && newModel !== "auto") {
+      clearModelPoolCooldown("", newModel);
+    } else if (newModel === "auto") {
+      clearModelPoolCooldown();
+    }
+  }
+  if ("apiKey" in changes || "geminiApiKey" in changes || "groqApiKey" in changes || "openaiApiKey" in changes) {
+    const changedKeys = [
+      changes.apiKey?.newValue,
+      changes.geminiApiKey?.newValue,
+      changes.groqApiKey?.newValue,
+      changes.openaiApiKey?.newValue
+    ]
+      .map((k) => String(k || "").trim())
+      .filter(Boolean);
+    for (const k of changedKeys) {
+      if (keyCooldown.has(k)) {
+        keyCooldown.delete(k);
+        keyCooldownReason.delete(k);
+        self.VieGemini?.resetCooldowns?.(k);
+        self.VieGroq?.resetCooldowns?.(k);
+        self.VieOpenAI?.resetCooldowns?.(k);
+        schedulePersistKeyCooldowns();
+      }
     }
   }
 });

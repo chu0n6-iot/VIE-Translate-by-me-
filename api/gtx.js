@@ -46,6 +46,16 @@
     mirrorCooldowns.clear();
   }
 
+  function getCooldownCount() {
+    const now = Date.now();
+    let count = 0;
+    for (const [k, until] of mirrorCooldowns.entries()) {
+      if (!until || until <= now) mirrorCooldowns.delete(k);
+      else count++;
+    }
+    return count;
+  }
+
   function joinDictSentences(parts) {
     let acc = "";
     for (const part of parts) {
@@ -829,6 +839,7 @@
     ZERO_KEY_MIRRORS,
     resetMirrorCooldowns,
     resetCooldowns: resetMirrorCooldowns,
+    getCooldownCount,
     tryBrowserBuiltinTranslator,
     inferLookupSourceLang,
     fetchRichGtxPayload,

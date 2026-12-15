@@ -1067,19 +1067,23 @@
       root.VieCaptions?.autoAlignSubtitleWithAudio?.(video);
       renderPanelContent(inst);
     } else if (action === "audio-capture") {
+      root.VieDOM?.playUiSound?.("frog");
       root.VieCaptions?.startVideoAudioCapture?.(video);
       setTimeout(() => {
         syncVideoUI(video);
       }, 120);
     } else if (action === "download-srt") {
+      root.VieDOM?.playUiSound?.("chime");
       setPanelOpen(inst, false);
       root.VieContent?.exportBilingualSrt?.(video);
     } else if (action === "open-settings") {
+      root.VieDOM?.playUiSound?.("croak");
       setPanelOpen(inst, false);
       try {
         chrome?.runtime?.sendMessage?.({ type: "OPEN_KEY_SETUP" }, () => void chrome.runtime?.lastError);
       } catch {}
     } else if (action === "ocr-scene") {
+      root.VieDOM?.playUiSound?.("croak");
       setPanelOpen(inst, false);
       const ov = video?._vieOverlay || root.VieDOM?.getOrCreateOverlay?.(video, currentSettings);
       root.VieDOM?.triggerVisualSceneOCR?.(video, ov);
@@ -1348,7 +1352,7 @@
       e.stopPropagation();
       const willOpen = !inst.open;
       closeAllPanels(inst.panel);
-      root.VieDOM?.playUiSound?.(willOpen ? "pop" : "toggle_off");
+      root.VieDOM?.playUiSound?.(willOpen ? "croak" : "toggle_off");
       setPanelOpen(inst, willOpen);
     });
 

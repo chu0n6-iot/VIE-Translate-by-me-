@@ -325,101 +325,10 @@
   font-size: calc(clamp(13px, 1.4vw, 17px) * var(--vie-scale, 1));
 }
 
-/* Nút nổi Translate Toad AI Audio trên góc video (hỗ trợ Facebook, TikTok, Twitter, YouTube & mọi web HTML5) */
-.vie-toad-audio-btn {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  z-index: 2147483646;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(12, 18, 34, 0.82);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(251, 191, 36, 0.55);
-  color: #fef08a;
-  font-family: "Segoe UI", Roboto, Arial, sans-serif;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  opacity: 0.78;
-  transform: translateY(0);
-  transition: opacity 0.2s ease, transform 0.2s ease, background 0.15s ease, box-shadow 0.2s ease;
-  pointer-events: auto;
-  user-select: none;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-}
-
-*:hover > .vie-toad-audio-btn,
-.vie-toad-audio-btn:hover,
-.vie-toad-audio-btn.vie-audio-active {
-  opacity: 1;
-  transform: translateY(0) scale(1.02);
-}
-
-.vie-toad-audio-btn:hover {
-  background: rgba(23, 37, 68, 0.95);
-  border-color: #fbbf24;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), 0 0 10px rgba(245, 158, 11, 0.35);
-}
-
-.vie-toad-audio-btn.vie-audio-active {
-  background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
-  color: #ffffff;
-  border-color: #fde68a;
-  box-shadow: 0 0 16px rgba(245, 158, 11, 0.65);
-  opacity: 1;
-}
-
-.vie-toad-audio-btn img {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-/* Nút bật/tắt phụ đề tức thì 1-chạm trên góc video */
+/* Đã xoá 2 khung tròn góc video cũ (Sub: BẬT & AI Nghe/Đang dịch phụ đề) — thay bằng thanh công cụ gọn nhẹ ViePlayerToolbar */
+.vie-toad-audio-btn,
 .vie-quick-sub-toggle {
-  position: absolute;
-  top: 14px;
-  right: 178px;
-  z-index: 2147483646;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 11px;
-  border-radius: 999px;
-  background: rgba(12, 18, 34, 0.85);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(52, 211, 153, 0.6);
-  color: #6ee7b7;
-  font-family: "Segoe UI", Roboto, Arial, sans-serif;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  opacity: 0.82;
-  transition: all 0.18s ease;
-  pointer-events: auto;
-  user-select: none;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
-*:hover > .vie-quick-sub-toggle,
-.vie-quick-sub-toggle:hover {
-  opacity: 1;
-  transform: scale(1.04);
-  background: rgba(15, 23, 42, 0.95);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
-}
-
-.vie-quick-sub-toggle.vie-sub-off {
-  border-color: rgba(248, 113, 113, 0.65);
-  color: #fca5a5;
-  background: rgba(30, 15, 24, 0.85);
+  display: none !important;
 }
 
 /* Ẩn phụ đề gốc trên các trình phát phổ biến khi VIE-Translate đang hoạt động nhưng vẫn giữ DOM để đọc */
@@ -1236,52 +1145,199 @@
 
 
 
-/* Quick Selection Floating Bubble & Popup */
+/* Compact Midnight Toad Manga Translation Dock & Tools Popover */
 .vie-manga-toolbar {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: 16px;
+  bottom: 16px;
   z-index: 2147483646;
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  color: #f8fafc;
+  font-family: "Segoe UI", Roboto, system-ui, sans-serif;
+  pointer-events: none;
+}
+.vie-manga-dock-main {
+  pointer-events: auto;
+  display: inline-flex;
   align-items: center;
-  padding: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 14px;
-  background: rgba(13, 17, 23, 0.92);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
-  backdrop-filter: blur(12px);
-  color: #fff;
-  font-family: "Segoe UI", sans-serif;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: 999px;
+  background: linear-gradient(155deg, rgba(11, 20, 38, 0.94) 0%, rgba(18, 31, 56, 0.95) 100%);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.vie-manga-dock-main:hover {
+  border-color: rgba(52, 211, 153, 0.58);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.56), 0 0 14px rgba(16, 185, 129, 0.18);
+}
+.vie-manga-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.24), rgba(16, 185, 129, 0.14));
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  flex-shrink: 0;
+}
+.vie-manga-brand-img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  display: block;
+}
+.vie-manga-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(148, 163, 184, 0.22);
+  margin: 0 2px;
+  flex-shrink: 0;
 }
 .vie-manga-toolbar button {
-  border: 0;
-  border-radius: 9px;
-  padding: 8px 10px;
-  background: #202938;
-  color: #fff;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
   cursor: pointer;
-  font: 700 12px "Segoe UI", sans-serif;
+  font: 600 11.5px/1.15 "Segoe UI", Roboto, system-ui, sans-serif;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
 }
-.vie-manga-toolbar button:hover { background: #344158; }
-.vie-manga-toolbar button.primary { background: #eab308; color: #16130a; }
-.vie-manga-toolbar.is-minimized button:not([data-action="minimize"]):not([data-action="scan"]):not([data-action="clear"]) {
+.vie-manga-toolbar button:hover {
+  background: rgba(51, 65, 85, 0.92);
+  color: #ffffff;
+  border-color: rgba(148, 163, 184, 0.35);
+}
+.vie-manga-toolbar button:active {
+  transform: scale(0.96);
+}
+.vie-manga-toolbar button.primary {
+  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
+  color: #052e16;
+  font-weight: 800;
+  padding: 6px 12px;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.32);
+}
+.vie-manga-toolbar button.primary:hover {
+  background: linear-gradient(135deg, #6ee7b7 0%, #34d399 100%);
+  color: #022c22;
+  border-color: rgba(167, 243, 208, 0.7);
+}
+.vie-manga-toolbar button.vie-manga-chip {
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+}
+.vie-manga-toolbar button.vie-manga-chip.is-on {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #6ee7b7;
+}
+.vie-manga-toolbar button.vie-manga-chip.is-orig {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+.vie-manga-toolbar button.vie-manga-icon-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 13px;
+}
+.vie-manga-toolbar button.vie-manga-icon-btn.is-active {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+.vie-manga-toolbar button.vie-manga-close-btn:hover {
+  background: rgba(239, 68, 68, 0.26);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+.vie-manga-more-menu {
+  pointer-events: auto;
+  order: -1;
+  width: 272px;
+  padding: 10px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(11, 20, 38, 0.97) 0%, rgba(17, 29, 54, 0.97) 100%);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vie-manga-more-menu[hidden] {
+  display: none !important;
+}
+.vie-manga-menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.vie-manga-menu-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  padding-left: 2px;
+}
+.vie-manga-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.vie-manga-menu-grid button {
+  border-radius: 9px;
+  padding: 7px 6px;
+  font-size: 11px;
+  background: rgba(30, 47, 80, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
+}
+.vie-manga-menu-grid button:hover {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #ffffff;
+}
+.vie-manga-toolbar.is-minimized .vie-manga-chip,
+.vie-manga-toolbar.is-minimized .vie-manga-sep,
+.vie-manga-toolbar.is-minimized [data-action="more"],
+.vie-manga-toolbar.is-minimized .vie-manga-more-menu {
   display: none !important;
 }
 .vie-manga-notice {
   position: fixed;
-  right: 18px;
-  bottom: 70px;
-  max-width: 410px;
+  right: 16px;
+  bottom: 66px;
+  max-width: min(390px, calc(100vw - 24px));
   z-index: 2147483646;
-  padding: 9px 13px;
-  border: 1px solid rgba(250, 204, 21, 0.55);
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.96);
+  padding: 8px 13px;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: 12px;
+  background: linear-gradient(155deg, rgba(11, 20, 38, 0.96) 0%, rgba(19, 32, 58, 0.96) 100%);
   color: #fef08a;
-  font: 600 12px/1.42 "Segoe UI", sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(10px);
+  font: 600 12px/1.42 "Segoe UI", Roboto, sans-serif;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(12px);
 }
 .vie-manga-key-setup-btn {
   display: inline-flex;
@@ -1444,31 +1500,36 @@
 }
 .vie-manga-page-badge {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 8px;
+  right: 8px;
   z-index: 18;
-  padding: 5px 10px;
+  padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px solid rgba(198, 244, 50, 0.55);
-  color: #e2f999;
-  font: 700 11.5px/1.2 "Segoe UI", sans-serif;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  background: rgba(11, 20, 38, 0.84);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #a7f3d0;
+  font: 700 10.5px/1.25 "Segoe UI", Roboto, sans-serif;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(8px);
   pointer-events: none;
 }
 .vie-manga-text-card {
   box-sizing: border-box;
-  margin: 8px 0 12px;
-  padding: 9px 12px;
-  border-left: 3px solid #eab308;
-  border-radius: 8px;
-  background: rgba(255, 248, 220, 0.96);
-  color: #1f2937;
-  font-family: "Segoe UI", "Noto Sans", sans-serif;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.45;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  margin: 6px 0 12px;
+  padding: 10px 14px;
+  border-left: 3px solid #10b981;
+  border-radius: 0 10px 10px 0;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92) 0%, rgba(22, 34, 58, 0.92) 100%);
+  border-top: 1px solid rgba(52, 211, 153, 0.22);
+  border-right: 1px solid rgba(52, 211, 153, 0.16);
+  border-bottom: 1px solid rgba(52, 211, 153, 0.16);
+  color: #f8fafc;
+  font-family: "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.62;
+  letter-spacing: 0.01em;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
   white-space: pre-wrap;
   user-select: text;
   position: relative;
@@ -1641,10 +1702,38 @@
   background: #fbbf24;
   color: #0f172a;
 }
-.vie-quota-toast button.vie-quota-close {
+.vie-quota-toast button.vie-quota-close,
+.vie-model-switch-toast button.vie-quota-close {
   background: transparent;
   color: #94a3b8;
   padding: 2px 6px;
+  border: 0;
+  cursor: pointer;
+  font-size: 13px;
+}
+.vie-model-switch-toast {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(90%, 480px);
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(11, 23, 44, 0.96), rgba(16, 36, 58, 0.96));
+  border: 1px solid rgba(52, 211, 153, 0.58);
+  color: #a7f3d0;
+  font: 600 12px/1.35 "Segoe UI", Roboto, Arial, sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), 0 0 12px rgba(16, 185, 129, 0.22);
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+}
+.vie-toast-fixed {
+  position: fixed !important;
+  top: 14px !important;
 }
 
 .vie-update-toast {
@@ -1863,20 +1952,6 @@ html.vie-web-trans-hidden .vie-web-trans {
 
 /* Responsive video overlay controls cho màn hình hẹp / Mobile */
 @container (max-width: 440px) {
-  .vie-toad-audio-btn {
-    top: 8px;
-    right: 8px;
-    padding: 4px 8px;
-    font-size: 11px;
-    max-width: 48%;
-  }
-  .vie-quick-sub-toggle {
-    top: 8px;
-    left: 8px;
-    right: auto;
-    padding: 4px 8px;
-    font-size: 11px;
-  }
   .vie-overlay,
   #vie-overlay {
     max-width: 94%;
@@ -1891,19 +1966,6 @@ html.vie-web-trans-hidden .vie-web-trans {
 }
 
 @media (max-width: 480px) {
-  .vie-toad-audio-btn {
-    top: 8px;
-    right: 8px;
-    padding: 4px 8px;
-    font-size: 11px;
-  }
-  .vie-quick-sub-toggle {
-    top: 8px;
-    left: 8px;
-    right: auto;
-    padding: 4px 8px;
-    font-size: 11px;
-  }
   .vie-learn-bar {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -1928,23 +1990,35 @@ html.vie-web-trans-hidden .vie-web-trans {
     left: 8px;
     right: 8px;
     bottom: max(10px, env(safe-area-inset-bottom, 0px));
-    transform: none;
+    align-items: center;
+    max-width: calc(100vw - 16px);
+  }
+  .vie-manga-dock-main {
     flex-wrap: wrap;
     justify-content: center;
-    max-width: calc(100vw - 16px);
-    padding: 6px;
-    gap: 5px;
+    border-radius: 16px;
+    padding: 5px 6px;
+    gap: 4px;
+    max-width: 100%;
   }
   .vie-manga-toolbar button,
   #vie-manga-toolbar button {
-    padding: 7px 9px;
+    padding: 6px 9px;
     font-size: 11.5px;
-    min-height: 34px;
+    min-height: 32px;
+  }
+  .vie-manga-toolbar button.vie-manga-icon-btn {
+    width: 30px;
+    height: 30px;
+    min-height: 30px;
+  }
+  .vie-manga-more-menu {
+    width: min(300px, calc(100vw - 24px));
   }
   .vie-manga-notice {
     left: 10px;
     right: 10px;
-    bottom: 108px;
+    bottom: 76px;
     max-width: calc(100vw - 20px);
     text-align: center;
   }
@@ -1966,17 +2040,147 @@ html.vie-web-trans-hidden .vie-web-trans {
 .vie-manga-series-popover {
   position: fixed;
   z-index: 2147483647;
+  width: 304px;
   max-width: min(340px, calc(100vw - 20px));
-  max-height: min(360px, calc(100dvh - 40px));
+  max-height: min(380px, calc(100dvh - 40px));
   overflow-y: auto;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(11, 19, 36, 0.97);
-  border: 1.5px solid rgba(52, 211, 153, 0.52);
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(11, 20, 38, 0.97) 0%, rgba(17, 29, 54, 0.97) 100%);
+  border: 1px solid rgba(52, 211, 153, 0.48);
   color: #f8fafc;
-  font: 500 12.5px/1.45 "Segoe UI", Roboto, sans-serif;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(12px);
+  font: 500 12px/1.45 "Segoe UI", Roboto, system-ui, sans-serif;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.vie-manga-series-popover {
+  bottom: 66px;
+  right: 16px;
+}
+.vie-manga-pop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  font-weight: 700;
+  font-size: 12.5px;
+  color: #a7f3d0;
+}
+.vie-manga-pop-close {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.vie-manga-pop-close:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #fecaca;
+}
+.vie-manga-pop-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+.vie-manga-pop-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  margin-bottom: 9px;
+  font: 500 12px/1.35 "Segoe UI", Roboto, sans-serif;
+  outline: none;
+}
+.vie-manga-pop-input:focus {
+  border-color: rgba(52, 211, 153, 0.72);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+}
+.vie-manga-pop-textarea {
+  resize: vertical;
+  min-height: 76px;
+}
+.vie-manga-pop-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.vie-manga-pop-save {
+  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
+  color: #052e16;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font: 800 11.5px "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+}
+.vie-manga-pop-save:hover {
+  filter: brightness(1.08);
+}
+.vie-manga-xray-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.vie-manga-xray-chip {
+  background: rgba(30, 47, 80, 0.82);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-radius: 8px;
+  padding: 3px 8px;
+  cursor: pointer;
+  font: 600 12px "Segoe UI", Roboto, sans-serif;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.vie-manga-xray-chip:hover,
+.vie-manga-xray-chip.is-active {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: #34d399;
+  color: #fef08a;
+}
+.vie-manga-xray-dict {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  min-height: 20px;
+  margin-bottom: 8px;
+}
+.vie-manga-xray-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.vie-manga-xray-btn {
+  background: rgba(30, 47, 80, 0.85);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font: 600 11.5px "Segoe UI", Roboto, sans-serif;
+}
+.vie-manga-xray-btn:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #7dd3fc;
 }
 .vie-chat-lang-menu.vie-chat-lang-portaled {
   position: fixed !important;
@@ -3000,38 +3204,6 @@ html.vie-web-trans-hidden .vie-web-trans {
 }
 
 /* Compact inline / chat-bubble video overlays (Messenger, Discord, Telegram, Instagram, Reddit) */
-.vie-compact-video > .vie-toad-audio-btn {
-  top: 6px;
-  right: 6px;
-  padding: 3px 8px;
-  font-size: 10.5px;
-  gap: 4px;
-  opacity: 0.48;
-}
-
-.vie-compact-video > .vie-toad-audio-btn img {
-  width: 14px;
-  height: 14px;
-}
-
-.vie-compact-video > .vie-toad-audio-btn:hover,
-.vie-compact-video > .vie-toad-audio-btn.vie-audio-active {
-  opacity: 1;
-}
-
-.vie-compact-video > .vie-quick-sub-toggle {
-  top: 6px;
-  left: 6px;
-  right: auto;
-  padding: 3px 7px;
-  font-size: 10.5px;
-  opacity: 0.48;
-}
-
-.vie-compact-video > .vie-quick-sub-toggle:hover {
-  opacity: 1;
-}
-
 .vie-overlay[data-compact] {
   max-width: 94%;
   padding: 3px 8px;

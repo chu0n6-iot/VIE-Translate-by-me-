@@ -433,11 +433,35 @@
 
   let reloadHintVid = "";
   let noSubPlayedMs = 0;
+
+  function resolveToastHost(video) {
+    const container =
+      (video && root.VieDOM?.getContainer?.(video)) ||
+      video?.closest?.(".html5-video-player, .video-js, .jwplayer, .plyr") ||
+      video?.parentElement ||
+      null;
+    if (container && container !== document.body && container !== document.documentElement) {
+      try {
+        if (typeof container.getBoundingClientRect === "function") {
+          const r = container.getBoundingClientRect();
+          if (r && r.width >= 240 && r.height >= 120) {
+            return { host: container, fixed: false };
+          }
+        } else {
+          return { host: container, fixed: false };
+        }
+      } catch {
+        return { host: container, fixed: false };
+      }
+    }
+    return { host: document.body || document.documentElement, fixed: true };
+  }
+
   function showReloadHint(video, text) {
-    const host = video?.parentElement || document.body;
-    if (host.querySelector(".vie-quota-toast")) return;
+    const { host, fixed } = resolveToastHost(video);
+    if (!host || host.querySelector?.(".vie-reload-toast")) return;
     const el = document.createElement("div");
-    el.className = "vie-quota-toast";
+    el.className = fixed ? "vie-quota-toast vie-reload-toast vie-toast-fixed" : "vie-quota-toast vie-reload-toast";
     const span = document.createElement("span");
     span.textContent = text;
     const btn = document.createElement("button");
@@ -449,10 +473,10 @@
     close.onclick = () => el.remove();
     el.append(span, btn, close);
     host.appendChild(el);
-    setTimeout(() => el.remove(), 25000);
+    setTimeout(() => el.remove(), 20000);
   }
 
-  // Nếu video đã chạy một lúc mà vẫn chưa có phụ đề, gợi ý người dùng tải lại trang
+  // Chỉ nhắc tải lại khi extension vừa cập nhật (stale context) hoặc trên YouTube khi người dùng đã bật CC mà không nhận được sub
   function startNoSubWatchdog() {
     const wdTimer = setInterval(() => {
       if (root.__vieGen !== myGen || hasNewerDomGen()) {
@@ -476,34 +500,75 @@
         return;
       }
       const st = root.VieCaptions?.getVideoState?.(video);
-      if (!st || video.paused || video.ended || (video.currentTime || 0) < 1) return;
+      if (!st || st.subMuted || video.paused || video.ended || (video.currentTime || 0) < 1) return;
       const cs = root.VieCaptions?.ytCueState;
       const hasSub =
         st.hasReceivedAnySubtitle ||
         st.audioCaptureActive ||
         st.mediaTranscribeInFlight ||
+        st.autoHiddenForSilence ||
         (st.syncedCues && st.syncedCues.length > 0) ||
-        (cs && cs.cues.length > 0);
-      const overlayText = document.querySelector(".vie-overlay:not(.vie-hidden)");
+        (cs && cs.cues.length > 0) ||
+        localCache.size > 0;
+      const overlayText = document.querySelector?.(".vie-overlay:not(.vie-hidden)");
       if (hasSub || overlayText) { noSubPlayedMs = 0; return; }
+      // Không báo lỗi "chưa thấy phụ đề" giả trên các video vốn không bật CC
+      const hasEnabledNativeCc =
+        Boolean(document.querySelector?.('.ytp-subtitles-button[aria-pressed="true"]')) ||
+        Boolean(video.textTracks && Array.from(video.textTracks).some((tr) => tr && tr.mode !== "disabled"));
+      if (!hasEnabledNativeCc) { noSubPlayedMs = 0; return; }
       noSubPlayedMs += 2000;
-      if (noSubPlayedMs >= 16000) {
+      if (noSubPlayedMs >= 20000) {
         reloadHintVid = key;
         noSubPlayedMs = 0;
-        showReloadHint(video, "Chưa thấy phụ đề hiện ra. Thử tải lại trang (F5) nhé.");
+        showReloadHint(video, "Phụ đề chưa đồng bộ được. Bấm tải lại trang (F5) để kết nối lại nhé.");
       }
     }, 2000);
+  }
+
+  let lastModelSwitchToastKey = "";
+  let lastModelSwitchToastAt = 0;
+  function showModelSwitchToast(video, switchInfo) {
+    if (!switchInfo || (!switchInfo.to && !switchInfo.provider)) return;
+    const now = Date.now();
+    const dedupeKey = `${switchInfo.from || ""}->${switchInfo.to || switchInfo.provider || ""}`;
+    if (dedupeKey === lastModelSwitchToastKey && now - lastModelSwitchToastAt < 45000) return;
+    lastModelSwitchToastKey = dedupeKey;
+    lastModelSwitchToastAt = now;
+
+    const { host, fixed } = resolveToastHost(video);
+    if (!host) return;
+    host.querySelector?.(".vie-model-switch-toast")?.remove?.();
+
+    const el = document.createElement("div");
+    el.className = fixed
+      ? "vie-model-switch-toast vie-toast-fixed"
+      : "vie-model-switch-toast";
+    const fromLabel = switchInfo.from ? `${switchInfo.from} ` : "";
+    const toLabel = switchInfo.to || switchInfo.provider || "AI dự phòng";
+    const text = switchInfo.provider === "gtx"
+      ? `⚡ Pool AI tạm hết lượt — Đã tự chuyển sang ${toLabel} để giữ phụ đề liên tục!`
+      : `⚡ Pool ${fromLabel}đã hết lượt ➔ Tự chuyển sang ${toLabel}`;
+    const span = document.createElement("span");
+    span.textContent = text;
+    const close = document.createElement("button");
+    close.className = "vie-quota-close";
+    close.textContent = "✕";
+    close.onclick = () => el.remove();
+    el.append(span, close);
+    host.appendChild(el);
+    setTimeout(() => el.remove(), 5000);
   }
 
   let lastQuotaToastAt = 0;
   function showQuotaToast(video) {
     const now = Date.now();
-    if (now - lastQuotaToastAt < 10 * 60 * 1000) return;
+    if (now - lastQuotaToastAt < 3 * 60 * 1000) return;
     lastQuotaToastAt = now;
-    const host = video?.parentElement || document.body;
-    if (host.querySelector(".vie-quota-toast")) return;
+    const { host, fixed } = resolveToastHost(video);
+    if (!host || host.querySelector?.(".vie-quota-toast:not(.vie-reload-toast)")) return;
     const el = document.createElement("div");
-    el.className = "vie-quota-toast";
+    el.className = fixed ? "vie-quota-toast vie-toast-fixed" : "vie-quota-toast";
     el.innerHTML = '<span>Các Key AI tạm chạm giới hạn — Cóc đã tự chuyển Google Translate dự phòng và sẽ tự đổi lại AI khi hồi phục.</span>';
     const add = document.createElement("button");
     add.textContent = "Thêm key dự phòng";
@@ -517,7 +582,7 @@
     close.onclick = () => el.remove();
     el.append(add, close);
     host.appendChild(el);
-    setTimeout(() => el.remove(), 12000);
+    setTimeout(() => el.remove(), 10000);
   }
 
   function maybeShowGithubUpdateToast() {
@@ -529,8 +594,8 @@
       chrome.runtime.sendMessage({ type: "GET_UPDATE_STATUS" }, (res) => {
         if (chrome.runtime.lastError || !res?.ok || !res.hasUpdate || !res.updateId) return;
         if (res.dismissedCommitSha === res.updateId || res.toastShownForSha === res.updateId) return;
-        const host = video?.parentElement || document.body;
-        if (!host || host.querySelector(".vie-update-toast")) return;
+        const { host, fixed } = resolveToastHost(video);
+        if (!host || host.querySelector?.(".vie-update-toast")) return;
 
         chrome.runtime.sendMessage(
           { type: "MARK_UPDATE_TOAST_SHOWN", updateId: res.updateId },
@@ -541,7 +606,7 @@
           ? `v${res.remoteVersion}`
           : `#${res.remoteShortSha || "mới"}`;
         const el = document.createElement("div");
-        el.className = "vie-update-toast";
+        el.className = fixed ? "vie-update-toast vie-toast-fixed" : "vie-update-toast";
         const span = document.createElement("span");
         span.textContent = `🐸 VIE-Translate có cập nhật mới trên GitHub (${label})!`;
         const openBtn = document.createElement("button");
@@ -717,7 +782,11 @@
           navToken: root.VieCaptions.ytCueState?.navToken || 0,
           fastPreviewOnly: false
         }, (res) => {
-          if (!chrome.runtime.lastError && res?.quotaExhausted) showQuotaToast(video);
+          if (!chrome.runtime.lastError && res?.modelSwitched) {
+            showModelSwitchToast(video, res.modelSwitched);
+          } else if (!chrome.runtime.lastError && res?.quotaExhausted) {
+            showQuotaToast(video);
+          }
           if (!chrome.runtime.lastError && res?.vi) {
             setLocalCache(ck, { vi: res.vi, sub2: res.sub2 || "" });
             if (currentSeq < (state.lastRenderedSeq || 0) || currentSeq < (state.lastFinalRenderedSeq || 0)) return;
@@ -1315,11 +1384,7 @@
           }
           root.ViePlayerToolbar?.syncAll?.(settings);
         } else {
-          const st = activeVideo ? root.VieCaptions?.getVideoState?.(activeVideo) : null;
-          const container = activeVideo ? (root.VieDOM?.getContainer?.(activeVideo) || activeVideo.parentElement) : null;
-          const btn = st?.subToggleBtnEl || container?.querySelector?.(":scope > .vie-quick-sub-toggle") || null;
-          if (btn) btn.click();
-          else if (activeVideo && root.VieCaptions?.toggleQuickSubMute) root.VieCaptions.toggleQuickSubMute(activeVideo);
+          if (activeVideo && root.VieCaptions?.toggleQuickSubMute) root.VieCaptions.toggleQuickSubMute(activeVideo);
           else if (root.VieStorage?.setSettings) root.VieStorage.setSettings({ enabled: !settings.enabled });
         }
       } else if (code === "KeyD" || k === "d") {
@@ -1355,11 +1420,7 @@
         root.VieCaptions?.loopCurrentCue?.(activeVideo);
       } else if ((code === "KeyL" || k === "l") && activeVideo) {
         e.preventDefault();
-        const st = root.VieCaptions?.getVideoState?.(activeVideo);
-        const container = root.VieDOM?.getContainer?.(activeVideo) || activeVideo.parentElement;
-        const audioBtn = st?.toadBtnEl || container?.querySelector?.(":scope > .vie-toad-audio-btn") || null;
-        if (audioBtn) audioBtn.click();
-        else root.VieCaptions?.startVideoAudioCapture?.(activeVideo);
+        root.VieCaptions?.startVideoAudioCapture?.(activeVideo);
       } else if ((code === "Comma" || e.key === "," || e.key === "<" || e.key === "≤") && activeVideo) {
         e.preventDefault();
         root.VieCaptions?.adjustSubSyncOffset?.(activeVideo, -0.5, e.shiftKey);

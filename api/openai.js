@@ -11,12 +11,15 @@
       name: "OpenRouter (:free)",
       baseUrl: "https://openrouter.ai/api/v1",
       keyUrl: "https://openrouter.ai/keys",
-      freeNote: "Miễn phí 25+ model :free (Llama 3.3 70B, Gemma 3 27B, Qwen 3, DeepSeek Free) — không cần thẻ",
+      freeNote: "Miễn phí 15+ model :free & openrouter/free (Gemma 4 31B, Nemotron 3.5, GLM 5.3, Llama 3.3 70B) — không cần thẻ",
       defaultModels: [
+        "openrouter/free",
+        "google/gemma-4-31b-it:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3.5-super-vl:free",
+        "z-ai/glm-5.3:free",
         "meta-llama/llama-3.3-70b-instruct:free",
-        "google/gemma-3-27b-it:free",
-        "qwen/qwen3-32b:free",
-        "deepseek/deepseek-chat-v3-0324:free"
+        "google/gemma-3-27b-it:free"
       ]
     },
     pollinations: {
@@ -24,99 +27,123 @@
       baseUrl: "https://text.pollinations.ai/openai",
       keyUrl: "https://enter.pollinations.ai",
       zeroKey: true,
-      freeNote: "Chạy NGAY không cần Key! (Hoặc lấy key miễn phí tại enter.pollinations.ai để tăng tốc độ không chờ cooldown)",
-      defaultModels: ["openai-fast", "openai"]
+      freeNote: "Chạy NGAY không cần Key! (Hoặc lấy key miễn phí tại enter.pollinations.ai — pk_.../sk_... để tăng tốc độ không chờ cooldown)",
+      defaultModels: ["openai-fast", "openai", "gemini-fast", "mistral"]
     },
-    github: {
-      name: "GitHub Models (Free)",
-      baseUrl: "https://models.inference.ai.azure.com",
-      keyUrl: "https://github.com/settings/tokens",
-      freeNote: "Miễn phí cho mọi tài khoản GitHub! Dùng Personal Access Token (ghp_... / github_pat_...) chạy GPT-4.1-mini, GPT-4o-mini, Llama 3.3 70B",
-      defaultModels: ["gpt-4.1-mini", "gpt-4o-mini", "Llama-3.3-70B-Instruct", "Phi-4"]
-    },
-    cerebras: {
-      name: "Cerebras (Free 1M tok/ngày)",
-      baseUrl: "https://api.cerebras.ai/v1",
-      keyUrl: "https://cloud.cerebras.ai/",
-      freeNote: "Miễn phí 1.000.000 token/ngày (~2.500 tok/s siêu tốc), key dạng csk-...",
-      defaultModels: ["llama-3.3-70b", "qwen-3-32b", "llama3.1-8b"]
-    },
-    mistral: {
-      name: "Mistral AI (Free 1B tok/tháng)",
-      baseUrl: "https://api.mistral.ai/v1",
-      keyUrl: "https://console.mistral.ai/api-keys",
-      freeNote: "Gói Experiment miễn phí 1 tỷ token/tháng, dịch Anh/Pháp/Âu/Việt cực mượt (dùng mistral:KEY trong Key dự phòng)",
-      defaultModels: ["mistral-small-latest", "open-mistral-nemo", "pixtral-12b-2409"]
+    cloudflare: {
+      name: "Cloudflare Workers AI (Free 10K/ngày)",
+      baseUrl: "https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1",
+      keyUrl: "https://dash.cloudflare.com/profile/api-tokens",
+      freeNote: "Miễn phí vĩnh viễn 10.000 Neurons/ngày (~50+ model mở, không cần thẻ)! Dán dạng cf:ACCOUNT_ID|API_TOKEN hoặc URL đầy đủ",
+      defaultModels: [
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "@cf/openai/gpt-oss-120b",
+        "@cf/qwen/qwen3-30b-a3b-fp8",
+        "@cf/google/gemma-3-12b-it"
+      ]
     },
     nvidia: {
       name: "NVIDIA NIM (Free Credits)",
       baseUrl: "https://integrate.api.nvidia.com/v1",
       keyUrl: "https://build.nvidia.com/explore/discover",
-      freeNote: "Tặng 1.000–5.000 credit miễn phí khi đăng ký, key dạng nvapi-...",
-      defaultModels: ["meta/llama-3.3-70b-instruct", "google/gemma-3-27b-it", "qwen/qwen2.5-72b-instruct"]
+      freeNote: "Miễn phí ~1.000–5.000 credit (~40 req/phút, 100+ model mở: Gemma 4, GPT-OSS 120B, Qwen 3, Llama 3.3), key dạng nvapi-...",
+      defaultModels: [
+        "google/gemma-4-31b-it",
+        "openai/gpt-oss-120b",
+        "meta/llama-3.3-70b-instruct",
+        "qwen/qwen3-32b"
+      ]
+    },
+    mistral: {
+      name: "Mistral AI (Experiment Free)",
+      baseUrl: "https://api.mistral.ai/v1",
+      keyUrl: "https://console.mistral.ai/api-keys",
+      freeNote: "Gói Experiment miễn phí (không cần thẻ, xác minh SĐT), dịch Anh/Pháp/Âu/Việt cực mượt (dùng mistral:KEY trong Key dự phòng)",
+      defaultModels: ["mistral-small-latest", "mistral-medium-latest", "open-mistral-nemo"]
+    },
+    cerebras: {
+      name: "Cerebras (Siêu tốc 3000 tok/s)",
+      baseUrl: "https://api.cerebras.ai/v1",
+      keyUrl: "https://cloud.cerebras.ai/",
+      freeNote: "Tốc độ phần cứng 1.850–3.000 tok/s (GPT-OSS 120B, Qwen 3.8 27B, Inkling 2 Small; có $5 Free Trial), key dạng csk-...",
+      defaultModels: ["gpt-oss-120b", "qwen-3.8-27b", "inkling-2-small", "llama-3.3-70b"]
     },
     sambanova: {
       name: "SambaNova (Free Tier)",
       baseUrl: "https://api.sambanova.ai/v1",
       keyUrl: "https://cloud.sambanova.ai/apis",
-      freeNote: "Free Developer Tier tốc độ RDU siêu nhanh (dùng sambanova:KEY trong Key dự phòng)",
-      defaultModels: ["Meta-Llama-3.3-70B-Instruct", "DeepSeek-V3-0324", "Qwen2.5-72B-Instruct"]
-    },
-    huggingface: {
-      name: "HuggingFace Router (Free)",
-      baseUrl: "https://router.huggingface.co/v1",
-      keyUrl: "https://huggingface.co/settings/tokens",
-      freeNote: "Hạn mức miễn phí hàng tháng với token Read/Inference (hf_...)",
-      defaultModels: ["Qwen/Qwen2.5-72B-Instruct", "meta-llama/Llama-3.3-70B-Instruct", "google/gemma-3-27b-it"]
+      freeNote: "Free Developer Tier chạy GPT-OSS 120B & Gemma 4 31B tốc độ RDU siêu nhanh (dùng sambanova:KEY trong Key dự phòng)",
+      defaultModels: ["gpt-oss-120b", "gemma-4-31b-it", "Meta-Llama-3.3-70B-Instruct", "DeepSeek-V3-0324"]
     },
     cohere: {
       name: "Cohere Aya (Free 1.000 req/tháng)",
       baseUrl: "https://api.cohere.com/compatibility/v1",
       keyUrl: "https://dashboard.cohere.com/api-keys",
-      freeNote: "Trial Key miễn phí 1.000 lượt/tháng; model Aya Expanse 32B tối ưu riêng cho Tiếng Việt! (cohere:KEY)",
-      defaultModels: ["c4ai-aya-expanse-32b", "command-r-08-2024", "command-r7b-12-2024"]
+      freeNote: "Trial Key miễn phí 1.000 lượt/tháng (20 req/phút, không cần thẻ); Command A & Aya Expanse 32B tối ưu Tiếng Việt! (cohere:KEY)",
+      defaultModels: ["command-a-03-2025", "c4ai-aya-expanse-32b", "command-r7b-12-2024"]
+    },
+    zai: {
+      name: "Z.ai / Zhipu GLM (Free Flash)",
+      baseUrl: "https://api.z.ai/api/paas/v4",
+      keyUrl: "https://z.ai/manage-apikey/apikey-list",
+      freeNote: "Có model GLM-4.5-Flash miễn phí & GLM-5 tốc độ cao, dịch Trung/Anh/Việt tự nhiên (dùng zai:KEY trong Key dự phòng)",
+      defaultModels: ["glm-4.5-flash", "glm-4.5-air", "glm-4-flash"]
     },
     siliconflow: {
-      name: "SiliconFlow (Free Qwen/GLM)",
+      name: "SiliconFlow (Free Qwen3/GLM)",
       baseUrl: "https://api.siliconflow.cn/v1",
       keyUrl: "https://cloud.siliconflow.cn/account/ak",
-      freeNote: "Miễn phí vĩnh viễn Qwen2.5-7B & GLM-4-9B, dịch Trung/Nhật/Hàn/Việt cực tốt (siliconflow:KEY)",
-      defaultModels: ["Qwen/Qwen2.5-7B-Instruct", "THUDM/glm-4-9b-chat", "deepseek-ai/DeepSeek-V3"]
+      freeNote: "Miễn phí vĩnh viễn Qwen3-8B, Qwen2.5-7B & GLM-4-9B, dịch Trung/Nhật/Hàn/Việt cực tốt (siliconflow:KEY)",
+      defaultModels: ["Qwen/Qwen3-8B", "Qwen/Qwen2.5-7B-Instruct", "THUDM/GLM-4-9B-0414", "deepseek-ai/DeepSeek-V3"]
+    },
+    huggingface: {
+      name: "HuggingFace Router",
+      baseUrl: "https://router.huggingface.co/v1",
+      keyUrl: "https://huggingface.co/settings/tokens",
+      freeNote: "Cổng định tuyến Inference Providers của HuggingFace (token dạng hf_...)",
+      defaultModels: ["Qwen/Qwen3-32B", "meta-llama/Llama-3.3-70B-Instruct", "google/gemma-4-31b-it"]
     },
     together: {
-      name: "Together AI (-Free Models)",
+      name: "Together AI",
       baseUrl: "https://api.together.xyz/v1",
       keyUrl: "https://api.together.ai/settings/api-keys",
-      freeNote: "Có model Llama-3.3-70B-Instruct-Turbo-Free & credit dùng thử (tgp_v1_... hoặc together:KEY)",
-      defaultModels: ["meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", "Qwen/Qwen2.5-72B-Instruct-Turbo"]
+      freeNote: "Chạy GPT-OSS 120B, Llama 3.3 70B & Qwen 3 tốc độ cao (tgp_v1_... hoặc together:KEY)",
+      defaultModels: ["openai/gpt-oss-120b", "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", "Qwen/Qwen3-32B"]
     },
     fireworks: {
       name: "Fireworks AI (Free Trial)",
       baseUrl: "https://api.fireworks.ai/inference/v1",
       keyUrl: "https://fireworks.ai/account/api-keys",
-      freeNote: "Tặng credit miễn phí khi tạo tài khoản, tốc độ rất nhanh (fw_...)",
-      defaultModels: ["accounts/fireworks/models/llama-v3p3-70b-instruct", "accounts/fireworks/models/qwen2p5-72b-instruct"]
+      freeNote: "Tặng credit dùng thử khi tạo tài khoản, tốc độ rất nhanh (fw_...)",
+      defaultModels: ["accounts/fireworks/models/gpt-oss-120b", "accounts/fireworks/models/llama-v3p3-70b-instruct", "accounts/fireworks/models/deepseek-v3"]
     },
     deepseek: {
       name: "DeepSeek Official",
       baseUrl: "https://api.deepseek.com/v1",
       keyUrl: "https://platform.deepseek.com/api_keys",
-      freeNote: "DeepSeek-V3 chính chủ chi phí siêu rẻ (dùng deepseek:KEY trong Key dự phòng)",
+      freeNote: "DeepSeek V3/V4 chính chủ chi phí siêu rẻ, dịch phim & truyện cực hay (dùng deepseek:KEY trong Key dự phòng)",
       defaultModels: ["deepseek-chat"]
     },
     xai: {
       name: "xAI Grok",
       baseUrl: "https://api.x.ai/v1",
       keyUrl: "https://console.x.ai/",
-      freeNote: "Grok AI tốc độ cao, dịch tiếng lóng/meme cực tự nhiên (key dạng xai-...)",
-      defaultModels: ["grok-2-latest", "grok-3-mini-beta"]
+      freeNote: "Grok 4.7 / Grok 4 tốc độ cao, dịch tiếng lóng/meme cực tự nhiên (key dạng xai-...)",
+      defaultModels: ["grok-4.7", "grok-4-latest", "grok-4.3"]
     },
     openai_official: {
       name: "OpenAI Official",
       baseUrl: "https://api.openai.com/v1",
       keyUrl: "https://platform.openai.com/api-keys",
-      freeNote: "GPT-4.1-mini / GPT-4o-mini chính chủ OpenAI (key dạng sk-proj-...)",
-      defaultModels: ["gpt-4.1-mini", "gpt-4o-mini"]
+      freeNote: "GPT-5.4-nano / GPT-5.4-mini / GPT-5-nano / GPT-4.1-mini chính chủ OpenAI (key dạng sk-proj-...)",
+      defaultModels: ["gpt-5.4-nano", "gpt-5.4-mini", "gpt-5-nano", "gpt-5-mini", "gpt-4.1-mini"]
+    },
+    github: {
+      name: "GitHub Models (Đã ngừng 07/2026)",
+      baseUrl: "https://models.inference.ai.azure.com",
+      keyUrl: "https://github.com/settings/tokens",
+      freeNote: "Lưu ý: GitHub Models đã ngừng dịch vụ từ 30/07/2026 — khuyến nghị dùng Gemini, Groq, OpenRouter :free, NVIDIA NIM, Mistral hoặc Cloudflare!",
+      defaultModels: ["gpt-4.1-mini", "gpt-4o-mini", "Llama-3.3-70B-Instruct"]
     }
   };
 
@@ -159,11 +186,27 @@
       return { apiKey: actualKey, baseUrl: customBase, zeroKey: isZeroKeyBaseUrl(customBase) };
     }
 
-    // 2. Preset prefix format: hf:xxx, mistral:xxx, cohere:xxx, sambanova:xxx, siliconflow:sk-xxx, deepseek:sk-xxx, pollinations:pk_xxx
+    // 2. Cloudflare Workers AI shorthand: cf:ACCOUNT_ID|API_TOKEN or cloudflare:ACCOUNT_ID|API_TOKEN
+    const cfMatch = raw.match(/^(?:cf|cloudflare):([a-z0-9_-]{4,64})\|(.+)$/i);
+    if (cfMatch) {
+      const cfBase = `https://api.cloudflare.com/client/v4/accounts/${cfMatch[1].trim()}/ai/v1`;
+      return { apiKey: cfMatch[2].trim(), baseUrl: cfBase, zeroKey: false };
+    }
+
+    // 3. Preset prefix format: hf:xxx, mistral:xxx, cohere:xxx, sambanova:xxx, siliconflow:sk-xxx, deepseek:sk-xxx, zai:xxx, pollinations:pk_xxx
     const colonMatch = raw.match(/^([a-z_]{2,16}):(.*)$/i);
     if (colonMatch) {
       const alias = colonMatch[1].toLowerCase();
-      const presetKey = alias === "openai" ? "openai_official" : alias === "hf" ? "huggingface" : alias;
+      const presetKey =
+        alias === "openai"
+          ? "openai_official"
+          : alias === "hf"
+          ? "huggingface"
+          : alias === "cf"
+          ? "cloudflare"
+          : alias === "zhipu"
+          ? "zai"
+          : alias;
       if (PRESETS[presetKey]) {
         const actualKey = colonMatch[2].trim();
         const pBase = PRESETS[presetKey].baseUrl;
@@ -171,7 +214,7 @@
       }
     }
 
-    // 3. Distinctive key-prefix auto-routing across 10+ AI clouds!
+    // 4. Distinctive key-prefix auto-routing across 12+ AI clouds!
     if (raw.startsWith("sk-or-")) return { apiKey: raw, baseUrl: PRESETS.openrouter.baseUrl, zeroKey: false };
     if (raw.startsWith("csk-")) return { apiKey: raw, baseUrl: PRESETS.cerebras.baseUrl, zeroKey: false };
     if (raw.startsWith("nvapi-")) return { apiKey: raw, baseUrl: PRESETS.nvidia.baseUrl, zeroKey: false };
@@ -220,17 +263,51 @@
     cooldownModels.set(`${cacheKey}:${modelId}`, Date.now() + durationMs);
   }
 
+  function getCooldownStatus(apiKey = "") {
+    const raw = String(apiKey || "").trim();
+    const resolved = raw ? resolveKeyAndBase(raw, "") : null;
+    const clean = resolved ? (resolved.apiKey || (resolved.zeroKey ? "zerokey" : raw)) : "";
+    const now = Date.now();
+    const models = [];
+    for (const [k, until] of cooldownModels.entries()) {
+      if (!until || until <= now) {
+        cooldownModels.delete(k);
+        continue;
+      }
+      if (raw && !k.includes(`:${clean}:`) && !k.includes(`:${raw}:`)) continue;
+      const sepIdx = k.lastIndexOf(":");
+      const cachePart = sepIdx > 0 ? k.slice(0, sepIdx) : "";
+      const model = sepIdx > 0 ? k.slice(sepIdx + 1) : k;
+      models.push({
+        key: cachePart,
+        model,
+        cooldownSec: Math.max(1, Math.ceil((until - now) / 1000))
+      });
+    }
+    return { count: models.length, models };
+  }
+
   function resetCooldowns(apiKey = "") {
     const raw = String(apiKey || "").trim();
     if (!raw) {
       cooldownModels.clear();
+      lastWorkingModelByKey.clear();
       return;
     }
     const resolved = resolveKeyAndBase(raw, "");
-    const clean = resolved.apiKey || raw;
+    const clean = resolved.apiKey || (resolved.zeroKey ? "zerokey" : raw);
     for (const k of cooldownModels.keys()) {
-      if (k.includes(`:${clean}:`) || k.includes(`:${raw}:`)) {
+      if (
+        k.includes(`:${clean}:`) ||
+        k.includes(`:${raw}:`) ||
+        (resolved.zeroKey && k.startsWith(`${resolved.baseUrl}:zerokey:`))
+      ) {
         cooldownModels.delete(k);
+      }
+    }
+    for (const k of lastWorkingModelByKey.keys()) {
+      if (k.endsWith(`:${clean}`) || k.endsWith(`:${raw}`) || (resolved.zeroKey && k === `${resolved.baseUrl}:zerokey`)) {
+        lastWorkingModelByKey.delete(k);
       }
     }
   }
@@ -242,6 +319,7 @@
       m.includes("embedding") ||
       m.includes("tts") ||
       m.includes("dall-e") ||
+      m.includes("lyria") ||
       m.includes("moderation") ||
       m.includes("guard") ||
       m.includes("rerank") ||
@@ -253,17 +331,26 @@
     const isOpenRouter = u.includes("openrouter.ai");
     const isTogether = u.includes("together.xyz");
     let score = 50;
+    if (isOpenRouter && m === "openrouter/free") score += 3200;
     if (isOpenRouter && m.endsWith(":free")) score += 3000;
     if (isTogether && m.endsWith("-free")) score += 3000;
     if (m === "openai-fast") score += 2500;
-    if (m.includes("aya-expanse")) score += 1300;
-    if (m.includes("llama-3.3-70b")) score += 1200;
-    else if (m.includes("deepseek-chat") || m.includes("deepseek-v3")) score += 1150;
+    if (m.includes("gemma-4-31b") || m.includes("gemma-4-26b")) score += 1450;
+    else if (m.includes("gemma-4")) score += 1380;
+    if (m.includes("gpt-oss-120b")) score += 1360;
+    else if (m.includes("nemotron-3.5") || m.includes("nemotron-3")) score += 1340;
+    else if (m.includes("aya-expanse") || m.includes("command-a")) score += 1320;
+    else if (m.includes("qwen3.8") || m.includes("qwen-3.8") || m.includes("qwen4")) score += 1310;
+    else if (m.includes("glm-5") || m.includes("glm-4.5-flash")) score += 1290;
+    else if (m.includes("gpt-6") || m.includes("gpt-5.4-mini") || m.includes("gpt-5.4-nano") || m.includes("gpt-5-mini") || m.includes("gpt-5-nano")) score += 1260;
+    else if (m.includes("llama-3.3-70b")) score += 1200;
+    else if (m.includes("deepseek-chat") || m.includes("deepseek-v4") || m.includes("deepseek-v3")) score += 1180;
     else if (m.includes("gemma-3-27b")) score += 1100;
+    else if (m.includes("grok-4")) score += 1080;
     else if (m.includes("qwen3") || m.includes("qwen-3")) score += 1050;
     else if (m.includes("gpt-4.1-mini") || m.includes("gpt-4o-mini")) score += 1020;
     else if (m.includes("qwen2.5") || m.includes("qwen2p5")) score += 950;
-    else if (m.includes("mistral-small") || m.includes("grok-")) score += 900;
+    else if (m.includes("mistral-small") || m.includes("mistral-medium") || m.includes("grok-")) score += 900;
     else if (m.includes("llama-3.1-8b") || m.includes("llama3.1-8b") || m.includes("phi-4")) score += 850;
     return score;
   }
@@ -423,6 +510,7 @@
     baseUrl,
     apiKey,
     preferredModel = "auto",
+    excludeModels = null,
     targetLang = "vi",
     translationStyle = "natural",
     pronounStyle = "auto",
@@ -457,17 +545,20 @@
           isBatch: Array.isArray(texts) && texts.length > 0
         };
 
+    const excludedSet = excludeModels instanceof Set
+      ? excludeModels
+      : new Set(Array.isArray(excludeModels) ? excludeModels : []);
     const candidates = await discoverModels(base, effectiveKey);
     const ordered = [];
     const effectivePreferred = cleanBase(baseUrl) !== base ? "auto" : preferredModel;
     const stickyModel = lastWorkingModelByKey.get(cacheId);
-    if (effectivePreferred && effectivePreferred !== "auto") {
+    if (effectivePreferred && effectivePreferred !== "auto" && !excludedSet.has(effectivePreferred)) {
       ordered.push(effectivePreferred);
-    } else if (stickyModel && candidates.includes(stickyModel) && !isModelInCooldown(cacheId, stickyModel)) {
+    } else if (stickyModel && candidates.includes(stickyModel) && !excludedSet.has(stickyModel) && !isModelInCooldown(cacheId, stickyModel)) {
       ordered.push(stickyModel);
     }
     for (const m of candidates) {
-      if (!ordered.includes(m)) ordered.push(m);
+      if (!ordered.includes(m) && !excludedSet.has(m)) ordered.push(m);
     }
 
     const historyMessages = history.slice(-6).flatMap((h) => [
@@ -482,9 +573,12 @@
     const maxTokens = isBatch ? 1536 : 320;
     const timeoutMs = isBatch ? 12000 : 7500;
 
-    const MAX_ATTEMPTS = 3;
+    const MAX_ATTEMPTS = 5;
     let attempts = 0;
     let lastErr = null;
+    const exhaustedModels = [];
+    const initialModel =
+      (effectivePreferred && effectivePreferred !== "auto" ? effectivePreferred : stickyModel) || ordered[0] || "";
     const isZeroNoKey = Boolean(resolved.zeroKey && !effectiveKey);
     for (const m of ordered) {
       if (isModelInCooldown(cacheId, m)) continue;
@@ -504,13 +598,22 @@
           throw new Error("Máy chủ AI trả về kết quả rỗng hoặc từ chối dịch.");
         }
         lastWorkingModelByKey.set(cacheId, m);
+        const switchedFromModel =
+          (exhaustedModels.length > 0 || (effectivePreferred && effectivePreferred !== "auto" && m !== effectivePreferred)) &&
+          initialModel &&
+          initialModel !== m
+            ? initialModel
+            : "";
         if (isBatch) {
           const lines = parseBatchFn(out, texts.length);
-          return { translations: lines, modelUsed: m };
+          return { translations: lines, modelUsed: m, switchedFromModel, exhaustedModels };
         }
-        return { vi: cleanFn(out), modelUsed: m };
+        return { vi: cleanFn(out), modelUsed: m, switchedFromModel, exhaustedModels };
       } catch (err) {
         lastErr = err;
+        if (lastWorkingModelByKey.get(cacheId) === m) {
+          lastWorkingModelByKey.delete(cacheId);
+        }
         if (err?.status === 401 || err?.status === 403) {
           break;
         }
@@ -522,6 +625,9 @@
           err?.isTimeout ||
           err?.isNetworkError ||
           err?.name === "AbortError";
+        if (isQuota || err?.status === 503) {
+          if (!exhaustedModels.includes(m)) exhaustedModels.push(m);
+        }
         if (isZeroNoKey && isTransientOrServer) {
           markModelCooldown(cacheId, m, 45000);
           break;
@@ -530,9 +636,14 @@
       }
     }
 
-    if (lastErr) throw lastErr;
+    if (lastErr) {
+      if (exhaustedModels.length) lastErr.exhaustedModels = exhaustedModels;
+      throw lastErr;
+    }
     const cd = new Error("Các model AI hiện tại đang tạm nghỉ hồi nhịp (429 cooldown).");
     cd.isQuotaExceeded = true;
+    cd.allModelsCoolingDown = true;
+    if (exhaustedModels.length) cd.exhaustedModels = exhaustedModels;
     throw cd;
   }
 
@@ -604,7 +715,7 @@
 
   function isVisionModel(modelId) {
     const m = String(modelId || "").toLowerCase();
-    return /vision|[-_.]vl\b|gemma-3|gpt-4o|gpt-4\.1|gpt-4\.5|gemini|claude-3|pixtral|llava|minicpm|llama-4|llama-3\.2-(11b|90b)/i.test(m);
+    return /vision|[-_.]vl\b|gemma-[34]|gpt-4o|gpt-4\.1|gpt-4\.5|gpt-[56]|gemini|claude-[34]|pixtral|llava|minicpm|llama-4|llama-3\.2-(11b|90b)|grok-4/i.test(m);
   }
 
   async function scanMangaPageWithOpenAI({ imageBase64, mimeType = "image/jpeg", baseUrl, apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "" }) {
@@ -623,7 +734,7 @@
       if (isVisionModel(m) && !visionCandidates.includes(m)) visionCandidates.push(m);
     }
     if (base.toLowerCase().includes("openrouter.ai")) {
-      for (const fallbackM of ["google/gemma-3-27b-it:free", "qwen/qwen2.5-vl-72b-instruct:free", "meta-llama/llama-3.2-11b-vision-instruct:free"]) {
+      for (const fallbackM of ["google/gemma-4-31b-it:free", "nvidia/nemotron-3.5-super-vl:free", "google/gemma-3-27b-it:free", "qwen/qwen2.5-vl-72b-instruct:free"]) {
         if (!visionCandidates.includes(fallbackM)) visionCandidates.push(fallbackM);
       }
     }
@@ -698,6 +809,7 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. S
     resolveKeyAndBase,
     getPresetForUrl,
     isVisionModel,
+    getCooldownStatus,
     resetCooldowns,
     discoverModels,
     callChat,

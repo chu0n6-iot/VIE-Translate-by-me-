@@ -318,26 +318,27 @@
     }
     const pop = document.createElement("div");
     pop.className = "vie-manga-series-popover";
-    pop.style.cssText =
-      "position:fixed;bottom:64px;right:16px;z-index:2147483647;width:300px;max-width:calc(100vw - 24px);background:#0f172a;color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:12px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,0.45);font-family:system-ui,sans-serif;font-size:12px;";
     const glossaryLines = (state.seriesProfile.glossary || [])
       .filter((g) => g && g.src)
       .map((g) => `${g.src} => ${g.target || ""}`)
       .join("\n");
     pop.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:700;">
-        <span>🎭 Xưng hô & Từ điển bộ truyện</span>
-        <button type="button" data-series-close style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:14px;">✕</button>
+      <div class="vie-manga-pop-head">
+        <span>🎭 Xưng hô &amp; Từ điển bộ truyện</span>
+        <button type="button" class="vie-manga-pop-close" data-series-close aria-label="Đóng">✕</button>
       </div>
-      <label style="display:block;margin-bottom:4px;color:#cbd5e1;">Kiểu xưng hô (VD: tao-mày, huynh-đệ, tôi-em):</label>
-      <input type="text" data-series-pronouns value="${String(state.seriesProfile.pronouns || "").replace(/"/g, "&quot;")}" placeholder="VD: tao-mày / huynh-đệ" style="width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#f8fafc;margin-bottom:8px;font-size:12px;">
-      <label style="display:block;margin-bottom:4px;color:#cbd5e1;">Tên riêng / Từ điển (mỗi dòng: Gốc => Dịch):</label>
-      <textarea data-series-glossary rows="4" placeholder="田中 => Tanaka&#10;先輩 => Tiền bối" style="width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#f8fafc;margin-bottom:8px;font-size:12px;resize:vertical;">${glossaryLines.replace(/</g, "&lt;")}</textarea>
-      <div style="display:flex;justify-content:flex-end;gap:6px;">
-        <button type="button" data-series-save style="background:#22c55e;color:#052e16;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;">Lưu cho bộ này</button>
+      <label class="vie-manga-pop-label">Kiểu xưng hô (VD: tao-mày, huynh-đệ, tôi-em):</label>
+      <input type="text" class="vie-manga-pop-input" data-series-pronouns value="${String(state.seriesProfile.pronouns || "").replace(/"/g, "&quot;")}" placeholder="VD: tao-mày / huynh-đệ">
+      <label class="vie-manga-pop-label">Tên riêng / Từ điển (mỗi dòng: Gốc =&gt; Dịch):</label>
+      <textarea class="vie-manga-pop-input vie-manga-pop-textarea" data-series-glossary rows="4" placeholder="田中 => Tanaka&#10;先輩 => Tiền bối">${glossaryLines.replace(/</g, "&lt;")}</textarea>
+      <div class="vie-manga-pop-footer">
+        <button type="button" class="vie-manga-pop-save" data-series-save>✓ Lưu cho bộ này</button>
       </div>
     `;
-    pop.querySelector("[data-series-close]")?.addEventListener("click", () => pop.remove());
+    pop.querySelector("[data-series-close]")?.addEventListener("click", () => {
+      root.VieDOM?.playUiSound?.("tick");
+      pop.remove();
+    });
     pop.querySelector("[data-series-save]")?.addEventListener("click", async () => {
       const pronouns = pop.querySelector("[data-series-pronouns]")?.value || "";
       const rawGloss = pop.querySelector("[data-series-glossary]")?.value || "";
@@ -352,23 +353,53 @@
         })
         .filter(Boolean);
       await saveSeriesProfile(pronouns, glossary);
+      root.VieDOM?.playUiSound?.("chime");
       pop.remove();
       showMangaNotice("✅ Đã lưu xưng hô & từ điển cho bộ truyện này!", 2500);
     });
     document.body.appendChild(pop);
   }
 
+  function closeMangaMoreMenu(toolbar = null) {
+    const tb = toolbar || document.getElementById("vie-manga-toolbar");
+    if (!tb) return;
+    tb.classList?.remove?.("is-menu-open");
+    const menu = tb.querySelector?.(".vie-manga-more-menu");
+    if (menu) menu.hidden = true;
+    const moreBtn = tb.querySelector?.('[data-action="more"]');
+    if (moreBtn) {
+      moreBtn.classList?.remove?.("is-active");
+      moreBtn.setAttribute?.("aria-expanded", "false");
+    }
+  }
+
+  function toggleMangaMoreMenu(toolbar = null) {
+    const tb = toolbar || document.getElementById("vie-manga-toolbar");
+    if (!tb) return;
+    const menu = tb.querySelector?.(".vie-manga-more-menu");
+    if (!menu) return;
+    const willOpen = Boolean(menu.hidden);
+    menu.hidden = !willOpen;
+    tb.classList?.toggle?.("is-menu-open", willOpen);
+    const moreBtn = tb.querySelector?.('[data-action="more"]');
+    if (moreBtn) {
+      moreBtn.classList?.toggle?.("is-active", willOpen);
+      moreBtn.setAttribute?.("aria-expanded", willOpen ? "true" : "false");
+    }
+  }
+
   function toggleMinimizeToolbar() {
     const toolbar = document.getElementById("vie-manga-toolbar");
     if (!toolbar) return;
+    closeMangaMoreMenu(toolbar);
     state.minimized = !state.minimized;
     toolbar.classList?.toggle?.("is-minimized", state.minimized);
     const minBtn = toolbar.querySelector('[data-action="minimize"]');
     if (minBtn) {
-      minBtn.textContent = state.minimized ? "📚 Mở" : "—";
+      minBtn.textContent = state.minimized ? "＋" : "—";
       minBtn.title = state.minimized
-        ? "Mở rộng thanh công cụ Manga"
-        : "Thu gọn thanh công cụ Manga (giữ nguyên bản dịch trên trang)";
+        ? "Mở rộng thanh công cụ Dịch truyện"
+        : "Thu gọn thanh công cụ (giữ nguyên bản dịch trên trang)";
     }
   }
 
@@ -381,35 +412,79 @@
     toolbar = document.createElement("div");
     toolbar.id = "vie-manga-toolbar";
     toolbar.className = state.minimized ? "vie-manga-toolbar is-minimized" : "vie-manga-toolbar";
+    const toadIconUrl =
+      typeof chrome !== "undefined" && typeof chrome.runtime?.getURL === "function"
+        ? chrome.runtime.getURL("assets/translate-toad.png")
+        : "";
+    const brandIconHtml = toadIconUrl
+      ? `<img class="vie-manga-brand-img" src="${toadIconUrl}" alt="Toad" width="18" height="18" draggable="false">`
+      : `<span>🐸</span>`;
     toolbar.innerHTML = `
-      <button type="button" data-action="scan" class="primary">⏳ Đang quét ngầm</button>
-      <button type="button" data-action="capture" title="Chụp & dịch toàn bộ khung hình đang xem (vượt lỗi blob/canvas/DRM)">📸 Chụp quét</button>
-      <button type="button" data-action="snip" title="Kéo chuột khoanh vùng bong bóng thoại để dịch nhanh (Alt+X)">✂️ Khoanh vùng</button>
-      <button type="button" data-action="tap" title="Bật/tắt chế độ chạm liên tiếp vào bong bóng thoại để dịch ngay">👆 Chạm dịch</button>
-      <button type="button" data-action="toggle" title="Bật/tắt nhanh lớp dịch để so sánh ảnh gốc (hoặc giữ Alt)">👁️ Gốc/Dịch</button>
-      <button type="button" data-action="series" title="Cài đặt xưng hô & từ điển riêng cho bộ truyện này">🎭 Xưng hô</button>
-      <button type="button" data-action="rescan" title="Quét lại các trang còn sót">🔎 Dò sót</button>
-      <button type="button" data-action="png" title="Tải trang truyện / vùng chụp đã dịch dưới dạng ảnh PNG">PNG</button>
-      <button type="button" data-action="pdf" title="Xuất bản dịch ra PDF">PDF</button>
-      <button type="button" data-action="xls" title="Xuất lời thoại song ngữ ra bảng Excel">Excel</button>
-      <button type="button" data-action="minimize" title="Thu gọn thanh công cụ Manga (giữ nguyên bản dịch trên trang)">${state.minimized ? "📚 Mở" : "—"}</button>
-      <button type="button" data-action="clear" title="Đóng thanh công cụ & xóa toàn bộ lớp dịch Manga">✕</button>`;
+      <div class="vie-manga-dock-main">
+        <span class="vie-manga-brand" aria-hidden="true">${brandIconHtml}</span>
+        <button type="button" data-action="scan" class="primary" title="Quét &amp; dịch các trang truyện đang xem">⏳ Đang quét...</button>
+        <span class="vie-manga-sep" aria-hidden="true"></span>
+        <button type="button" data-action="snip" class="vie-manga-chip" title="Kéo chuột khoanh vùng bong bóng thoại để dịch nhanh (Alt+X)">✂️ Khoanh</button>
+        <button type="button" data-action="tap" class="vie-manga-chip" title="Bật/tắt chế độ chạm liên tiếp vào bong bóng thoại để dịch ngay">👆 Chạm</button>
+        <button type="button" data-action="toggle" class="vie-manga-chip is-on" title="Bật/tắt nhanh lớp dịch để so sánh ảnh gốc (hoặc giữ Alt)">👁️ Dịch</button>
+        <button type="button" data-action="more" class="vie-manga-icon-btn" title="Thêm công cụ: Chụp quét, Dò sót, Xưng hô, Xuất PNG/PDF/Excel" aria-expanded="false">⋯</button>
+        <span class="vie-manga-sep" aria-hidden="true"></span>
+        <button type="button" data-action="minimize" class="vie-manga-icon-btn" title="Thu gọn thanh công cụ (giữ nguyên bản dịch trên trang)">${state.minimized ? "＋" : "—"}</button>
+        <button type="button" data-action="clear" class="vie-manga-icon-btn vie-manga-close-btn" title="Đóng thanh công cụ &amp; xóa toàn bộ lớp dịch Manga">✕</button>
+      </div>
+      <div class="vie-manga-more-menu" hidden>
+        <div class="vie-manga-menu-section">
+          <div class="vie-manga-menu-label">Công cụ quét &amp; bộ truyện</div>
+          <div class="vie-manga-menu-grid">
+            <button type="button" data-action="capture" title="Chụp &amp; dịch toàn bộ khung hình đang xem (vượt lỗi blob/canvas/DRM)">📸 Chụp quét</button>
+            <button type="button" data-action="rescan" title="Quét lại các trang còn sót">🔎 Dò sót</button>
+            <button type="button" data-action="series" title="Cài đặt xưng hô &amp; từ điển riêng cho bộ truyện này">🎭 Xưng hô</button>
+          </div>
+        </div>
+        <div class="vie-manga-menu-section">
+          <div class="vie-manga-menu-label">Xuất bản dịch</div>
+          <div class="vie-manga-menu-grid">
+            <button type="button" data-action="png" title="Tải trang truyện / vùng chụp đã dịch dưới dạng ảnh PNG">🖼️ PNG</button>
+            <button type="button" data-action="pdf" title="Xuất bản dịch ra PDF">📄 PDF</button>
+            <button type="button" data-action="xls" title="Xuất lời thoại song ngữ ra bảng Excel">📊 Excel</button>
+          </div>
+        </div>
+      </div>`;
     document.body.appendChild(toolbar);
     toolbar.addEventListener("click", (e) => {
-      const action = e.target.closest("button")?.dataset.action;
-      if (action === "scan") scanVisiblePages();
-      if (action === "capture") captureVisibleScreenAndScan();
-      if (action === "snip") startSnipSelection();
-      if (action === "tap") startTapBubbleMode();
-      if (action === "toggle") toggleTranslationVisibility();
-      if (action === "series") toggleSeriesPopover();
-      if (action === "rescan") rescanMissing();
-      if (action === "png") exportPNG();
-      if (action === "pdf") exportPDF();
-      if (action === "xls") exportExcel();
-      if (action === "minimize") toggleMinimizeToolbar();
-      if (action === "clear") dismissToolbar();
+      const btn = e.target.closest("button");
+      const action = btn?.dataset?.action;
+      if (!action) return;
+      if (action === "more") {
+        root.VieDOM?.playUiSound?.("tick");
+        toggleMangaMoreMenu(toolbar);
+        return;
+      }
+      if (btn.closest?.(".vie-manga-more-menu")) {
+        closeMangaMoreMenu(toolbar);
+      }
+      if (action === "scan") { root.VieDOM?.playUiSound?.("croak"); scanVisiblePages(); }
+      if (action === "capture") { root.VieDOM?.playUiSound?.("croak"); captureVisibleScreenAndScan(); }
+      if (action === "snip") { root.VieDOM?.playUiSound?.("pop"); startSnipSelection(); }
+      if (action === "tap") { root.VieDOM?.playUiSound?.("pop"); startTapBubbleMode(); }
+      if (action === "toggle") { toggleTranslationVisibility(); }
+      if (action === "series") { root.VieDOM?.playUiSound?.("pop"); toggleSeriesPopover(); }
+      if (action === "rescan") { root.VieDOM?.playUiSound?.("pop"); rescanMissing(); }
+      if (action === "png") { root.VieDOM?.playUiSound?.("chime"); exportPNG(); }
+      if (action === "pdf") { root.VieDOM?.playUiSound?.("chime"); exportPDF(); }
+      if (action === "xls") { root.VieDOM?.playUiSound?.("chime"); exportExcel(); }
+      if (action === "minimize") { root.VieDOM?.playUiSound?.("tick"); toggleMinimizeToolbar(); }
+      if (action === "clear") { root.VieDOM?.playUiSound?.("toggle_off"); dismissToolbar(); }
     });
+    if (!document._vieMangaOutsideClickBound && typeof document.addEventListener === "function") {
+      document._vieMangaOutsideClickBound = true;
+      document.addEventListener("click", (ev) => {
+        const tb = document.getElementById("vie-manga-toolbar");
+        if (tb && tb.classList?.contains?.("is-menu-open") && !ev.target?.closest?.("#vie-manga-toolbar")) {
+          closeMangaMoreMenu(tb);
+        }
+      });
+    }
     return toolbar;
   }
 
@@ -425,12 +500,15 @@
     const toolbar = document.getElementById("vie-manga-toolbar");
     const toggleBtn = toolbar?.querySelector('[data-action="toggle"]');
     if (toggleBtn) {
-      toggleBtn.textContent = state.showingTranslations ? "👁️ Đang: Dịch" : "👁️ Đang: Gốc";
+      toggleBtn.textContent = state.showingTranslations ? "👁️ Dịch" : "👁️ Gốc";
+      toggleBtn.classList?.toggle?.("is-on", Boolean(state.showingTranslations));
+      toggleBtn.classList?.toggle?.("is-orig", !state.showingTranslations);
     }
   }
 
   function toggleTranslationVisibility() {
     state.showingTranslations = !state.showingTranslations;
+    root.VieDOM?.playUiSound?.(state.showingTranslations ? "toggle_on" : "toggle_off");
     syncTranslationVisibilityUI();
   }
 
@@ -1877,34 +1955,39 @@
 
   function openMangaXrayCard(anchorEl, origText, translatedText) {
     document.querySelectorAll(".vie-manga-xray-card").forEach((c) => c.remove());
+    root.VieDOM?.playUiSound?.("pop");
     const card = document.createElement("div");
     card.className = "vie-manga-xray-card";
     const r = anchorEl.getBoundingClientRect();
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
-    const left = Math.max(8, Math.min(vw - 296, r.left));
-    const top = r.bottom + 8 + 180 <= vh ? r.bottom + 8 : Math.max(8, r.top - 170);
-    card.style.cssText = `position:fixed;left:${Math.round(left)}px;top:${Math.round(top)}px;z-index:2147483647;width:288px;max-width:calc(100vw - 16px);background:#0f172a;color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:10px;padding:10px;box-shadow:0 12px 28px rgba(0,0,0,0.45);font-family:system-ui,sans-serif;font-size:12px;`;
+    const left = Math.max(8, Math.min(vw - 304, r.left));
+    const top = r.bottom + 8 + 188 <= vh ? r.bottom + 8 : Math.max(8, r.top - 176);
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.round(top)}px`;
 
     const header = document.createElement("div");
-    header.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:700;";
-    header.innerHTML = `<span>🔍 Soi gốc</span><button type="button" data-xray-close style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:13px;">✕</button>`;
+    header.className = "vie-manga-pop-head";
+    header.innerHTML = `<span>🔍 Soi gốc &amp; Tra từ</span><button type="button" class="vie-manga-pop-close" data-xray-close aria-label="Đóng">✕</button>`;
     card.appendChild(header);
 
     const tokensWrap = document.createElement("div");
-    tokensWrap.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;";
+    tokensWrap.className = "vie-manga-xray-chips";
     const tokens = segmentMangaWords(origText);
     const dictResEl = document.createElement("div");
-    dictResEl.style.cssText = "color:#cbd5e1;font-size:11px;min-height:16px;margin-bottom:6px;";
-    dictResEl.textContent = "Chạm vào từng từ gốc để tra nghĩa:";
+    dictResEl.className = "vie-manga-xray-dict";
+    dictResEl.textContent = "Chạm vào từng từ gốc để tra nghĩa nhanh:";
 
     tokens.forEach((tok) => {
       const chip = document.createElement("button");
       chip.type = "button";
+      chip.className = "vie-manga-xray-chip";
       chip.textContent = tok;
-      chip.style.cssText = "background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:2px 6px;cursor:pointer;font-size:12px;";
       chip.addEventListener("click", async (ev) => {
         ev.stopPropagation();
+        root.VieDOM?.playUiSound?.("word");
+        tokensWrap.querySelectorAll(".vie-manga-xray-chip").forEach((c) => c.classList.remove("is-active"));
+        chip.classList.add("is-active");
         dictResEl.textContent = `⏳ Đang tra "${tok}"...`;
         const res = await sendMessage({ type: "LOOKUP_WORD", word: tok, context: origText }, 15000);
         const meaning = res?.vi || res?.meaning || res?.definition || res?.summary || "Không tìm thấy nghĩa.";
@@ -1916,11 +1999,11 @@
     card.appendChild(dictResEl);
 
     const actions = document.createElement("div");
-    actions.style.cssText = "display:flex;gap:6px;";
+    actions.className = "vie-manga-xray-actions";
     const speakBtn = document.createElement("button");
     speakBtn.type = "button";
-    speakBtn.textContent = "🔊 Đọc";
-    speakBtn.style.cssText = "background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;";
+    speakBtn.className = "vie-manga-xray-btn";
+    speakBtn.textContent = "🔊 Đọc gốc";
     speakBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
       try {
@@ -1933,10 +2016,11 @@
     });
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
-    saveBtn.textContent = "⭐ Lưu";
-    saveBtn.style.cssText = "background:#22c55e;color:#052e16;border:none;border-radius:6px;padding:4px 8px;font-weight:700;cursor:pointer;font-size:11px;";
+    saveBtn.className = "vie-manga-pop-save";
+    saveBtn.textContent = "⭐ Lưu sổ từ";
     saveBtn.addEventListener("click", async (ev) => {
       ev.stopPropagation();
+      root.VieDOM?.playUiSound?.("chime");
       await sendMessage({ type: "SAVE_VOCAB", word: origText, vi: translatedText, context: origText }, 10000);
       saveBtn.textContent = "✅ Đã lưu";
     });
@@ -1944,7 +2028,10 @@
     actions.appendChild(saveBtn);
     card.appendChild(actions);
 
-    card.querySelector("[data-xray-close]")?.addEventListener("click", () => card.remove());
+    card.querySelector("[data-xray-close]")?.addEventListener("click", () => {
+      root.VieDOM?.playUiSound?.("tick");
+      card.remove();
+    });
     document.body.appendChild(card);
   }
 
@@ -2976,7 +3063,8 @@
     if (state.dismissed || state.active) return;
     const toolbar = ensureToolbar();
     if (!toolbar) return;
-    toolbar.querySelector('[data-action="scan"]').textContent = "⏳ Đang quét ngầm";
+    const scanBtn = toolbar.querySelector?.('[data-action="scan"]');
+    if (scanBtn) scanBtn.textContent = "⏳ Đang quét ngầm";
     await revealLazyChapter();
     if (state.dismissed || state.active) return;
 
@@ -3006,12 +3094,13 @@
     state.preflightDone = true;
     const regionCount = [...state.cachedOcr.values()].reduce((sum, ocr) =>
       sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length, 0);
+    const endScanBtn = toolbar.querySelector?.('[data-action="scan"]');
     if (regionCount) {
-      toolbar.querySelector('[data-action="scan"]').textContent = `Xem bản dịch (${regionCount} vùng)`;
+      if (endScanBtn) endScanBtn.textContent = `Xem bản dịch (${regionCount} vùng)`;
     } else if (state.textTranslations.size) {
-      toolbar.querySelector('[data-action="scan"]').textContent = `Xem bản dịch (${state.textTranslations.size})`;
+      if (endScanBtn) endScanBtn.textContent = `Xem bản dịch (${state.textTranslations.size})`;
     } else {
-      toolbar.querySelector('[data-action="scan"]').textContent = "⟳ Quét trang";
+      if (endScanBtn) endScanBtn.textContent = "⟳ Quét trang";
       if (lastError && images.length && !isVisionKeyOrModelMissing(lastError, lastErrorCode)) {
         showMangaNotice(`⚠️ ${lastError}`);
       }

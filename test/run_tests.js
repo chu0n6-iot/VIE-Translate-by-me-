@@ -2533,26 +2533,26 @@ await (async () => {
   assert.ok(viEl.textContent.includes("[VI]"), "Overlay phải hiển thị bản dịch Cue 2!");
 
   const toggleBtn = createdButtons.find((b) => b.className === "vie-quick-sub-toggle");
-  assert.ok(toggleBtn, "Phải tạo nút .vie-quick-sub-toggle!");
+  assert.strictEqual(toggleBtn, undefined, "Không được tạo nút tròn góc video .vie-quick-sub-toggle cũ nữa!");
 
   // 39A: Paused mute -> un-mute on <video> + <track>
-  toggleBtn.click(); // Mute ON
+  ctx.VieCaptions.toggleQuickSubMute(fakeVideo); // Mute ON
   assert.strictEqual(ctx.VieCaptions.getVideoState(fakeVideo).subMuted, true);
   assert.strictEqual(overlay.classList.contains("vie-hidden"), true, "Sau Alt+V lần 1 phải ẩn .vie-overlay!");
 
-  toggleBtn.click(); // Mute OFF (paused on Cue 2)
+  ctx.VieCaptions.toggleQuickSubMute(fakeVideo); // Mute OFF (paused on Cue 2)
   assert.strictEqual(ctx.VieCaptions.getVideoState(fakeVideo).subMuted, false);
   assert.strictEqual(overlay.classList.contains("vie-hidden"), false, "Sau Alt+V lần 2 trên <video>+<track> phải bỏ .vie-hidden ngay lập tức!");
   assert.ok(viEl.textContent.includes("testing bilingual subtitles live!"), "Phải khôi phục đúng nội dung Cue 2 đang active!");
 
   // 39B: Cue advances while muted -> un-mute must immediately render the NEW active cue (Cue 3)
-  toggleBtn.click(); // Mute ON
+  ctx.VieCaptions.toggleQuickSubMute(fakeVideo); // Mute ON
   assert.strictEqual(overlay.classList.contains("vie-hidden"), true);
   fakeVideo.currentTime = 10.5;
   fakeTrack.activeCues = [cue3];
   (trackListeners.cuechange || []).forEach((fn) => fn());
   assert.strictEqual(overlay.classList.contains("vie-hidden"), true, "Khi đang tắt sub mà chuyển cue vẫn phải giữ ẩn!");
-  toggleBtn.click(); // Mute OFF
+  ctx.VieCaptions.toggleQuickSubMute(fakeVideo); // Mute OFF
   assert.strictEqual(overlay.classList.contains("vie-hidden"), false, "Khi bật lại sub phải hiện ngay Cue 3 mới!");
   assert.ok(viEl.textContent.includes("Third cue arrives while muted."), "Nội dung sau khi bật lại phải là Cue 3!");
 
@@ -2560,16 +2560,16 @@ await (async () => {
   fakeVideo.currentTime = 0.1;
   fakeTrack.activeCues = [];
   overlay.classList.add("vie-hidden");
-  toggleBtn.click(); // Mute ON
-  toggleBtn.click(); // Mute OFF
+  ctx.VieCaptions.toggleQuickSubMute(fakeVideo); // Mute ON
+  ctx.VieCaptions.toggleQuickSubMute(fakeVideo); // Mute OFF
   assert.strictEqual(overlay.classList.contains("vie-hidden"), true, "Khi ở khoảng lặng không có cue active, bật lại sub không được hiện cue cũ!");
 
   // 39D: Platform DOM caption fallback (e.g. Vimeo .vp-captions without <track>)
   fakeTrack.cues = [];
   platformCapText = "Visible platform caption line";
-  ctx.VieCaptions.toggleQuickSubMute(fakeVideo, toggleBtn); // Mute ON
+  ctx.VieCaptions.toggleQuickSubMute(fakeVideo); // Mute ON
   assert.strictEqual(overlay.classList.contains("vie-hidden"), true);
-  ctx.VieCaptions.toggleQuickSubMute(fakeVideo, toggleBtn); // Mute OFF
+  ctx.VieCaptions.toggleQuickSubMute(fakeVideo); // Mute OFF
   assert.strictEqual(overlay.classList.contains("vie-hidden"), false, "Platform DOM caption phải hiển thị lại ngay khi un-mute!");
   assert.ok(viEl.textContent.includes("Visible platform caption line"));
 
@@ -4648,7 +4648,7 @@ await (async function test57_messengerAndUniversalVideoSubtitles() {
   assert.strictEqual(ctx57a.ViePlayerToolbar.mountForVideo(tinyVideo48, ctx57a.VieStorage.DEFAULT_SETTINGS), null, "Không gắn toolbar lên video 48x48!");
   assert.strictEqual(ctx57a.ViePlayerToolbar.mountForVideo(stickerVideo, ctx57a.VieStorage.DEFAULT_SETTINGS), null, "Không gắn toolbar lên sticker video!");
 
-  // 57B: Multi-video non-stealing in VieCaptions.ensureToadAudioButton(video)
+  // 57B: Multi-video legacy corner pill removal + per-video toolbar mount in VieCaptions.ensureToadAudioButton(video)
   const body57b = makeDomEl("body", { rect: { left: 0, top: 0, width: 1280, height: 900, right: 1280, bottom: 900 } });
   const doc57b = {
     body: body57b,
@@ -4659,6 +4659,7 @@ await (async function test57_messengerAndUniversalVideoSubtitles() {
     querySelectorAll: (sel) => body57b.querySelectorAll(sel),
     querySelector: (sel) => body57b.querySelector(sel)
   };
+  const mountedVideos57b = [];
   const ctx57b = createSandbox({
     location: { hostname: "www.facebook.com", origin: "https://www.facebook.com", href: "https://www.facebook.com/" },
     addEventListener: () => {},
@@ -4670,6 +4671,10 @@ await (async function test57_messengerAndUniversalVideoSubtitles() {
       storage: { local: { get: (d, cb) => cb({ ...d }), set: (_u, cb) => cb && cb() }, onChanged: { addListener: () => {} } }
     }
   });
+  ctx57b.ViePlayerToolbar = {
+    mountForVideo: (v) => { mountedVideos57b.push(v); return { video: v }; },
+    syncForVideo: () => {}
+  };
   loadModule(ctx57b, "utils/storage.js");
   loadModule(ctx57b, "content/dom.js");
   loadModule(ctx57b, "content/captions.js");
@@ -4677,6 +4682,11 @@ await (async function test57_messengerAndUniversalVideoSubtitles() {
   const feedWrap57 = makeDomEl("div", { rect: { left: 100, top: 80, width: 640, height: 360, right: 740, bottom: 440 } });
   const feedVid57 = makeDomEl("video", { rect: { left: 100, top: 80, width: 640, height: 360, right: 740, bottom: 440 } });
   feedWrap57.appendChild(feedVid57);
+  // Seed pre-existing legacy corner pills to confirm proactive cleanup
+  const staleFeedAudio = makeDomEl("button", { className: "vie-toad-audio-btn" });
+  const staleFeedSub = makeDomEl("button", { className: "vie-quick-sub-toggle" });
+  feedWrap57.appendChild(staleFeedAudio);
+  feedWrap57.appendChild(staleFeedSub);
 
   const chatWrap57 = makeDomEl("div", { rect: { left: 900, top: 520, width: 200, height: 112, right: 1100, bottom: 632 } });
   const chatVid57 = makeDomEl("video", { rect: { left: 900, top: 520, width: 200, height: 112, right: 1100, bottom: 632 } });
@@ -4694,12 +4704,11 @@ await (async function test57_messengerAndUniversalVideoSubtitles() {
   const feedSubBtns = feedWrap57.querySelectorAll(":scope > .vie-quick-sub-toggle");
   const chatSubBtns = chatWrap57.querySelectorAll(":scope > .vie-quick-sub-toggle");
 
-  assert.strictEqual(feedAudioBtns.length, 1, "Video Feed phải giữ nguyên 1 nút .vie-toad-audio-btn trong container riêng!");
-  assert.strictEqual(chatAudioBtns.length, 1, "Video Messenger chat phải có 1 nút .vie-toad-audio-btn riêng!");
-  assert.strictEqual(feedSubBtns.length, 1, "Video Feed phải giữ nguyên 1 nút .vie-quick-sub-toggle!");
-  assert.strictEqual(chatSubBtns.length, 1, "Video Messenger chat phải có 1 nút .vie-quick-sub-toggle riêng!");
-  assert.notStrictEqual(feedAudioBtns[0], chatAudioBtns[0], "Hai video không được cướp nút của nhau!");
-  assert.notStrictEqual(feedSubBtns[0], chatSubBtns[0], "Hai video không được cướp nút bật/tắt sub của nhau!");
+  assert.strictEqual(feedAudioBtns.length, 0, "Video Feed phải dọn sạch nút tròn cũ .vie-toad-audio-btn!");
+  assert.strictEqual(chatAudioBtns.length, 0, "Video Messenger chat không được tạo nút tròn cũ .vie-toad-audio-btn!");
+  assert.strictEqual(feedSubBtns.length, 0, "Video Feed phải dọn sạch nút tròn cũ .vie-quick-sub-toggle!");
+  assert.strictEqual(chatSubBtns.length, 0, "Video Messenger chat không được tạo nút tròn cũ .vie-quick-sub-toggle!");
+  assert.ok(mountedVideos57b.includes(feedVid57) && mountedVideos57b.includes(chatVid57), "Cả hai video phải được gắn thanh điều khiển nhỏ ViePlayerToolbar độc lập!");
 
   // 57C: parseSubtitleFileToCues (WebVTT + SRT), renderVideoSyncedCuesByTime & exportBilingualSrt from syncedCues
   const overlay57c = makeDomEl("div", { className: "vie-overlay vie-hidden" });
@@ -7073,6 +7082,568 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 70 (Chống đè khung dịch Manga & font Anime Ace BB) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 70 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 71. Test Cooldown Reset Fix (Key + Model + ModelPool + Storage) & Pool Health Standby vs Cooldown ---
+console.log("7️⃣1️⃣ Kiểm tra sửa lỗi Reset Cooldown (Key/Model/Pool/Storage) & ma trận Pool Health (Active/Standby/Cooldown)...");
+await (async () => {
+  const key1 = "AIzaResetKeyActive00001";
+  const key2 = "AIzaResetKeyStandby0002";
+  const key3 = "AIzaResetKeyCooling0003";
+  const futureUntil = Date.now() + 180000;
+  const storage71 = {
+    enabled: true,
+    provider: "gemini",
+    apiKey: key1,
+    geminiApiKey: key1,
+    backupKeys: `${key2}\n${key3}`,
+    model: "auto",
+    targetLang: "vi",
+    fallbackToFree: true,
+    vieKeyCooldowns: { [key3]: futureUntil },
+    vieKeyCooldownReasons: { [key3]: "Hết lượt 429" },
+    vieModelPoolCooldowns: { "gemini:gemini-4-hydrogen": futureUntil }
+  };
+  let removedKeys71 = [];
+  let onMsg71 = null;
+
+  const ctx71 = createSandbox({
+    fetch: async (url) => {
+      // Simulate 429 on gemini-4-hydrogen so VieGemini records an internal per-model cooldown
+      if (String(url).includes("/models?")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            models: [
+              { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] }
+            ]
+          })
+        };
+      }
+      if (String(url).includes("gemini-4-hydrogen")) {
+        return {
+          ok: false,
+          status: 429,
+          text: async () => JSON.stringify({ error: { message: "Quota exceeded for gemini-4-hydrogen" } })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: "Chào mừng quay trở lại!" }] } }]
+        })
+      };
+    },
+    chrome: {
+      runtime: {
+        id: "t71",
+        onMessage: { addListener: (fn) => { onMsg71 = fn; } },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        sendMessage: () => {}
+      },
+      contextMenus: { create: () => {}, removeAll: (cb) => cb && cb(), onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      storage: {
+        local: {
+          get: (defaults, cb) => {
+            const out = typeof defaults === "string"
+              ? { [defaults]: storage71[defaults] }
+              : Array.isArray(defaults)
+                ? Object.fromEntries(defaults.map((k) => [k, storage71[k]]))
+                : { ...defaults, ...storage71 };
+            cb && cb(out);
+          },
+          set: (obj, cb) => { Object.assign(storage71, obj); cb && cb(); },
+          remove: (keys, cb) => {
+            const arr = Array.isArray(keys) ? keys : [keys];
+            removedKeys71.push(...arr);
+            arr.forEach((k) => { delete storage71[k]; });
+            cb && cb();
+          }
+        },
+        session: { get: (_d, cb) => cb && cb({}), set: (_o, cb) => cb && cb() },
+        onChanged: { addListener: () => {} }
+      },
+      tabs: { query: (_q, cb) => cb && cb([]), sendMessage: () => {} },
+      alarms: { create: () => {}, onAlarm: { addListener: () => {} } }
+    }
+  });
+  ctx71.importScripts = () => {};
+  loadModule(ctx71, "utils/storage.js");
+  loadModule(ctx71, "api/gtx.js");
+  loadModule(ctx71, "api/gemini.js");
+  loadModule(ctx71, "api/groq.js");
+  loadModule(ctx71, "api/openai.js");
+  loadModule(ctx71, "api/ollama.js");
+  loadModule(ctx71, "background/background.js");
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Trigger a model-level 429 on key1 for gemini-4-hydrogen
+  await ctx71.VieGemini.translateWithGeminiAuto({
+    apiKey: key1,
+    text: "Hello!",
+    preferredModel: "gemini-4-hydrogen",
+    targetLang: "vi",
+    translationStyle: "natural"
+  });
+  assert.ok(ctx71.VieGemini.getCooldownStatus(key1).count >= 1, "VieGemini phải ghi nhận model cooldown cho gemini-4-hydrogen!");
+
+  const sendBg71 = (msg) => new Promise((resolve) => onMsg71(msg, {}, resolve));
+  const statsBefore = await sendBg71({ type: "GET_ENGINE_STATS" });
+  assert.strictEqual(statsBefore.cooldownKeysCount, 1, "Phải đếm đúng 1 key đang cooldown (key3)!");
+  assert.ok(statsBefore.cooldownModelsCount >= 1, "GET_ENGINE_STATS phải báo cooldownModelsCount >= 1 khi có model đang chờ!");
+  assert.ok(statsBefore.exhaustedModelPools.some((m) => m.model === "gemini-4-hydrogen"), "Phải liệt kê gemini-4-hydrogen trong exhaustedModelPools!");
+
+  const phBefore = statsBefore.poolHealth || [];
+  const item1 = phBefore.find((x) => String(x.masked || "").endsWith("0001"));
+  const item2 = phBefore.find((x) => String(x.masked || "").endsWith("0002"));
+  const item3 = phBefore.find((x) => String(x.masked || "").endsWith("0003"));
+  assert.strictEqual(item1?.status, "active", "Key chính đang hoạt động phải có status='active'!");
+  assert.strictEqual(item2?.status, "standby", "Key dự phòng khỏe phải có status='standby' chứ không phải cooldown!");
+  assert.strictEqual(item2?.healthy, true, "Key Standby phải có healthy=true!");
+  assert.strictEqual(item3?.status, "cooldown", "Key 3 bị 429 phải có status='cooldown'!");
+  assert.strictEqual(item3?.healthy, false, "Key 3 bị cooldown phải có healthy=false!");
+
+  // Now invoke RESET_COOLDOWNS
+  const resetRes = await sendBg71({ type: "RESET_COOLDOWNS" });
+  assert.strictEqual(resetRes.ok, true, "RESET_COOLDOWNS phải trả về { ok: true }!");
+  assert.ok(resetRes.clearedKeys >= 1, "RESET_COOLDOWNS phải báo đã xóa key cooldown!");
+  assert.ok(resetRes.clearedModels >= 1, "RESET_COOLDOWNS phải báo đã xóa model cooldown!");
+  assert.ok(removedKeys71.includes("vieKeyCooldowns") && removedKeys71.includes("vieModelPoolCooldowns"), "RESET_COOLDOWNS phải xóa sạch cả vieKeyCooldowns lẫn vieModelPoolCooldowns trong storage!");
+  assert.strictEqual(ctx71.VieGemini.getCooldownStatus().count, 0, "VieGemini phải sạch 100% model cooldown sau reset!");
+
+  const statsAfter = await sendBg71({ type: "GET_ENGINE_STATS" });
+  assert.strictEqual(statsAfter.cooldownKeysCount, 0, "Sau Reset Cooldown phải còn 0 key cooldown!");
+  assert.strictEqual(statsAfter.cooldownModelsCount, 0, "Sau Reset Cooldown phải còn 0 model cooldown!");
+  assert.strictEqual(statsAfter.exhaustedModelPools.length, 0, "Sau Reset Cooldown không còn model pool nào bị khóa!");
+  assert.ok(statsAfter.poolHealth.every((x) => x.healthy === true), "Sau Reset Cooldown toàn bộ 3 key trong Pool phải healthy=true!");
+
+  // Verify popup.js renders Standby cleanly (no fake Cooldown 0:00) and supports #poolResetCooldownBtn
+  const popupJs71 = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
+  const popupHtml71 = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
+  assert.ok(popupJs71.includes("is-standby") && popupJs71.includes("Standby"), "popup.js phải hiển thị trạng thái Standby riêng cho key dự phòng khỏe!");
+  assert.ok(popupJs71.includes("cooldownModelsCount") && popupJs71.includes("handleResetAllCooldowns"), "popup.js phải hiện nút reset khi có cooldown model và dùng chung handleResetAllCooldowns!");
+  assert.ok(popupHtml71.includes("poolResetCooldownBtn"), "popup.html phải có nút Reset Cooldown ngay trong Pool Health Matrix!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 71 (Reset Cooldown sạch toàn bộ & Pool Health Active/Standby/Cooldown) chuẩn 100%!\n");
+})();
+
+// --- 72. Test 2026 API Models/Presets, Auto-Model Switcher & Non-Clipped Video Model Switch Toast ---
+console.log("7️⃣2️⃣ Kiểm tra kho API/Model 2026, bộ Tự Chuyển Model khi hết pool & Toast không bị cắt trên video...");
+await (async () => {
+  // 72A: Verify Dec 2026 models & presets
+  const ctx72a = createSandbox({});
+  loadModule(ctx72a, "utils/storage.js");
+  loadModule(ctx72a, "api/gemini.js");
+  loadModule(ctx72a, "api/groq.js");
+  loadModule(ctx72a, "api/openai.js");
+
+  assert.ok(ctx72a.VieGemini.FALLBACK_GEMINI_MODELS.includes("gemini-4-hydrogen"), "Gemini 2026 phải có gemini-4-hydrogen!");
+  assert.ok(ctx72a.VieGemini.FALLBACK_GEMINI_MODELS.includes("gemini-3.5-flash-lite"), "Gemini 2026 phải có gemini-3.5-flash-lite!");
+  assert.ok(ctx72a.VieGemini.FALLBACK_GEMINI_MODELS.includes("gemma-4-31b-it"), "Gemini 2026 phải có gemma-4-31b-it!");
+  assert.ok(ctx72a.VieGroq.FALLBACK_GROQ_MODELS.includes("openai/gpt-oss-120b"), "Groq 2026 phải có openai/gpt-oss-120b!");
+  assert.ok(ctx72a.VieGroq.FALLBACK_GROQ_MODELS.includes("llama-3.3-70b-versatile"), "Groq 2026 phải có llama-3.3-70b-versatile!");
+  assert.ok(ctx72a.VieOpenAI.PRESETS.cloudflare && ctx72a.VieOpenAI.PRESETS.zai, "OpenAI Presets 2026 phải bổ sung Cloudflare Workers AI & Z.ai!");
+  assert.strictEqual(ctx72a.VieOpenAI.PRESETS.openrouter.defaultModels[0], "openrouter/free", "OpenRouter 2026 phải mặc định openrouter/free!");
+  assert.strictEqual(ctx72a.VieStorage.detectProviderFromKey("cf:ACC999|tokenXYZ"), "openai", "Phải nhận diện key cf:ACCOUNT|TOKEN là openai!");
+  assert.strictEqual(
+    ctx72a.VieStorage.inferOpenAiBaseUrlFromKey("cf:ACC999|tokenXYZ"),
+    "https://api.cloudflare.com/client/v4/accounts/ACC999/ai/v1",
+    "Phải suy luận đúng endpoint Cloudflare Workers AI từ cf:ACCOUNT|TOKEN!"
+  );
+  assert.strictEqual(ctx72a.VieStorage.detectProviderFromKey("zai:mysecretkey123456"), "openai", "Phải nhận diện key zai: là openai!");
+
+  // 72B: End-to-end Auto-Model Switcher when pinned model exhausts across entire key pool
+  const storage72 = {
+    enabled: true,
+    provider: "gemini",
+    apiKey: "AIzaPoolSwitchKey001",
+    geminiApiKey: "AIzaPoolSwitchKey001",
+    backupKeys: "AIzaPoolSwitchKey002",
+    model: "gemini-4-hydrogen",
+    detectedModel: "gemini-4-hydrogen",
+    targetLang: "vi",
+    fallbackToFree: true
+  };
+  let onMsg72 = null;
+  const ctx72b = createSandbox({
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.includes("/models?")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            models: [
+              { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] }
+            ]
+          })
+        };
+      }
+      if (u.includes("gemini-4-hydrogen")) {
+        return {
+          ok: false,
+          status: 429,
+          text: async () => JSON.stringify({ error: { message: "Resource exhausted for gemini-4-hydrogen" } })
+        };
+      }
+      if (u.includes("gemini-3.5-flash-lite")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ text: "Tự động chuyển sang model dự phòng cực mượt!" }] } }]
+          })
+        };
+      }
+      return { ok: false, status: 500, text: async () => "unexpected" };
+    },
+    chrome: {
+      runtime: {
+        id: "t72b",
+        onMessage: { addListener: (fn) => { onMsg72 = fn; } },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        sendMessage: () => {}
+      },
+      contextMenus: { create: () => {}, removeAll: (cb) => cb && cb(), onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      storage: {
+        local: {
+          get: (defaults, cb) => cb && cb(typeof defaults === "object" && !Array.isArray(defaults) ? { ...defaults, ...storage72 } : { ...storage72 }),
+          set: (obj, cb) => { Object.assign(storage72, obj); cb && cb(); },
+          remove: (keys, cb) => { (Array.isArray(keys) ? keys : [keys]).forEach((k) => delete storage72[k]); cb && cb(); }
+        },
+        session: { get: (_d, cb) => cb && cb({}), set: (_o, cb) => cb && cb() },
+        onChanged: { addListener: () => {} }
+      },
+      tabs: { query: (_q, cb) => cb && cb([]), sendMessage: () => {} },
+      alarms: { create: () => {}, onAlarm: { addListener: () => {} } }
+    }
+  });
+  ctx72b.importScripts = () => {};
+  loadModule(ctx72b, "utils/storage.js");
+  loadModule(ctx72b, "api/gtx.js");
+  loadModule(ctx72b, "api/gemini.js");
+  loadModule(ctx72b, "api/groq.js");
+  loadModule(ctx72b, "api/openai.js");
+  loadModule(ctx72b, "api/ollama.js");
+  loadModule(ctx72b, "background/background.js");
+  await new Promise((r) => setTimeout(r, 20));
+
+  const tr72 = await ctx72b.handleTranslate("Auto-switching model smoothly!", "Tech Showcase", 72, false);
+  assert.strictEqual(tr72.vi, "Tự động chuyển sang model dự phòng cực mượt!", "Khi model cũ hết lượt phải tự chuyển sang model khỏe ngay, không mất phụ đề!");
+  assert.ok(tr72.modelSwitched, "Kết quả dịch phải trả kèm metadata modelSwitched!");
+  assert.strictEqual(tr72.modelSwitched.from, "gemini-4-hydrogen", "modelSwitched.from phải ghi nhận đúng model cũ bị hết lượt!");
+  assert.strictEqual(tr72.modelSwitched.to, "gemini-3.5-flash-lite", "modelSwitched.to phải ghi nhận đúng model mới đã chuyển sang!");
+  assert.strictEqual(storage72.model, "gemini-3.5-flash-lite", "Bộ tự chuyển phải cập nhật luôn cài đặt model khi model cũ đã cạn pool!");
+
+  const stats72 = await new Promise((resolve) => onMsg72({ type: "GET_ENGINE_STATS" }, {}, resolve));
+  assert.ok(stats72.stats.modelSwitches >= 1, "engineStats.modelSwitches phải tăng lên >= 1!");
+  assert.strictEqual(stats72.stats.lastModelSwitch?.to, "gemini-3.5-flash-lite", "engineStats.lastModelSwitch phải ghi nhận model mới!");
+
+  // 72C: content.js mounts model-switch toast on outer player container (not clipped video.parentElement) and keeps rendering subtitles
+  const rendered72 = [];
+  const makeToastNode = (tag, cls = "") => {
+    const ch = [];
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: cls,
+      textContent: "",
+      children: ch,
+      parentElement: null,
+      style: {},
+      dataset: {},
+      classList: {
+        add: () => {},
+        remove: () => {},
+        contains: (c) => String(node.className).split(/\s+/).includes(c),
+        toggle: () => {}
+      },
+      append: (...items) => { items.forEach((it) => { it.parentElement = node; ch.push(it); }); },
+      appendChild: (it) => { it.parentElement = node; ch.push(it); return it; },
+      remove: () => {
+        if (node.parentElement) {
+          const i = node.parentElement.children.indexOf(node);
+          if (i >= 0) node.parentElement.children.splice(i, 1);
+          node.parentElement = null;
+        }
+      },
+      querySelector: (sel) => {
+        const clean = sel.replace(/^\./, "");
+        return ch.find((c) => String(c.className || "").split(/\s+/).includes(clean)) || null;
+      },
+      matches: () => false,
+      getBoundingClientRect: () => ({ width: 1280, height: 720, left: 0, top: 0, right: 1280, bottom: 720 })
+    };
+    return node;
+  };
+  const outerPlayer72 = makeToastNode("div", "html5-video-player");
+  const innerClipWrap72 = makeToastNode("div", "html5-video-container");
+  const overlay72 = makeToastNode("div", "vie-overlay");
+  overlay72.querySelector = () => makeToastNode("div");
+  const video72 = {
+    paused: false,
+    ended: false,
+    parentElement: innerClipWrap72,
+    _vieOverlay: overlay72,
+    addEventListener: () => {}
+  };
+  const st72 = { subMuted: false, lastSendAt: 0, reqSeq: 0, lastRenderedSeq: 0, lastFinalRenderedSeq: 0 };
+
+  const ctx72c = createSandbox({
+    addEventListener: () => {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    chrome: {
+      runtime: {
+        id: "t72c",
+        sendMessage: (msg, cb) => {
+          if (msg.fastPreviewOnly) {
+            cb({ vi: "Đang dịch nhanh...", provider: "gtx", isFinalAi: false });
+          } else {
+            cb({
+              vi: "Phụ đề AI đã tự chuyển model!",
+              provider: "gemini",
+              isFinalAi: true,
+              modelSwitched: { from: "gemini-4-hydrogen", to: "gemini-3.5-flash-lite", provider: "gemini" }
+            });
+          }
+        },
+        onMessage: { addListener: () => {} }
+      },
+      storage: { local: { get: (d, cb) => cb({ ...d, enabled: true, provider: "gemini" }), set: () => {} }, onChanged: { addListener: () => {} } }
+    },
+    document: {
+      readyState: "complete",
+      createElement: (tag) => makeToastNode(tag),
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      body: makeToastNode("body")
+    }
+  });
+  ctx72c.VieStorage = {
+    DEFAULT_SETTINGS: { enabled: true, dualSub: true, provider: "gemini", targetLang: "vi", secondaryLang: "orig" },
+    getSettings: async () => ({ enabled: true, dualSub: true, provider: "gemini", targetLang: "vi", secondaryLang: "orig" }),
+    onChanged: () => {},
+    getCacheKey: (t) => t,
+    isAiMetaOrPromptLeak: () => false
+  };
+  ctx72c.VieDOM = {
+    applySettingsToDOM: () => {},
+    getContainer: () => outerPlayer72,
+    getOrCreateOverlay: () => overlay72,
+    hideOverlay: () => {},
+    formatSubtitleDecorations: (o, v) => ({ formattedOrig: o, formattedVi: v }),
+    renderInteractiveWords: () => {},
+    renderStableViText: (_el, txt) => rendered72.push(txt)
+  };
+  ctx72c.VieCaptions = {
+    getVideoState: () => st72,
+    normalizeSubtitleText: (t) => String(t || "").trim(),
+    getVideoTitle: () => "Video",
+    recordLiveHistoryCue: () => {},
+    updateOverlaySyncUI: () => {},
+    ensureInit: () => {},
+    attachVideo: () => {}
+  };
+  loadModule(ctx72c, "content/content.js");
+  await new Promise((r) => setImmediate(r));
+
+  ctx72c.VieContent.onCaptionReceived(video72, "Hello after auto-switch!", true);
+  assert.ok(rendered72.includes("Phụ đề AI đã tự chuyển model!"), "content.js vẫn phải hiển thị đầy đủ phụ đề khi model tự chuyển!");
+  const toastEl72 = outerPlayer72.querySelector(".vie-model-switch-toast");
+  assert.ok(toastEl72, "Thông báo tự chuyển model phải gắn lên container ngoài (.html5-video-player) để không bị cắt!");
+  assert.strictEqual(innerClipWrap72.children.length, 0, "Không được gắn toast vào video.parentElement dễ bị ẩn!");
+  assert.ok(toastEl72.children[0].textContent.includes("gemini-3.5-flash-lite"), "Nội dung toast phải ghi rõ model mới đã chuyển sang!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 72 (API 2026, Auto-Model Switcher & Video Toast không bị ẩn) chuẩn 100%!\n");
+})();
+
+// --- 73. Test Frog Croak WebAudio SFX, Preserved Square Frog Button vs Removed Corner Pills, and Compact Manga Dock ---
+console.log("7️⃣3️⃣ Kiểm tra âm thanh ếch ộp (WebAudio Formant), giữ ô vuông logo ếch & layout Dịch Truyện gọn gàng...");
+await (async () => {
+  // 73A: popup/sfx.js frog croak formant synthesis + content/dom.js playUiSound respecting sfxEnabled
+  const createdFilters73 = [];
+  const createdOscs73 = [];
+  class MockAudioContext73 {
+    constructor() {
+      this.currentTime = 1.0;
+      this.state = "running";
+      this.destination = {};
+    }
+    resume() { return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: { value: 1, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+        connect(target) { return target || this; }
+      };
+    }
+    createOscillator() {
+      const o = {
+        type: "sine",
+        frequency: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+        connect(target) { return target || this; },
+        start: () => { o.started = true; },
+        stop: () => { o.stopped = true; }
+      };
+      createdOscs73.push(o);
+      return o;
+    }
+    createBiquadFilter() {
+      const f = {
+        type: "lowpass",
+        Q: { setValueAtTime: () => {} },
+        frequency: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+        connect(target) { return target || this; }
+      };
+      createdFilters73.push(f);
+      return f;
+    }
+  }
+
+  const sfxStore73 = { vieSfx: "on" };
+  const ctxSfx73 = createSandbox({
+    AudioContext: MockAudioContext73,
+    localStorage: {
+      getItem: (k) => sfxStore73[k] || null,
+      setItem: (k, v) => { sfxStore73[k] = String(v); }
+    },
+    document: {
+      getElementById: () => null,
+      addEventListener: () => {}
+    },
+    chrome: {
+      runtime: {},
+      storage: { local: { get: (d, cb) => cb && cb({ ...d, sfxEnabled: true }), set: () => {} } }
+    }
+  });
+  ctxSfx73.window.AudioContext = MockAudioContext73;
+  loadModule(ctxSfx73, "popup/sfx.js");
+  assert.strictEqual(typeof ctxSfx73.window.VieSfx?.frog, "function", "popup/sfx.js phải xuất VieSfx.frog()!");
+  assert.strictEqual(typeof ctxSfx73.window.VieSfx?.croak, "function", "popup/sfx.js phải xuất VieSfx.croak()!");
+  ctxSfx73.window.VieSfx.frog();
+  assert.ok(createdFilters73.some((f) => f.type === "bandpass"), "Tiếng ếch ộp phải dùng bộ lọc formant bandpass hữu cơ!");
+  assert.ok(createdOscs73.some((o) => o.type === "sawtooth" && o.started), "Tiếng ếch ộp phải tổng hợp sóng sawtooth + rung LFO!");
+
+  // Verify content/dom.js playUiSound("croak") respects sfxEnabled=false via live chrome.storage.onChanged sync
+  const domOscCount = { n: 0 };
+  const domStorageListeners = [];
+  class MockDomAudio73 extends MockAudioContext73 {
+    createOscillator() { domOscCount.n++; return super.createOscillator(); }
+  }
+  const ctxDom73 = createSandbox({
+    AudioContext: MockDomAudio73,
+    document: { addEventListener: () => {}, querySelectorAll: () => [] },
+    chrome: {
+      runtime: {},
+      storage: {
+        local: { get: (d, cb) => cb && cb({ ...d, sfxEnabled: true }), set: () => {} },
+        onChanged: { addListener: (fn) => domStorageListeners.push(fn) }
+      }
+    }
+  });
+  ctxDom73.window.AudioContext = MockDomAudio73;
+  loadModule(ctxDom73, "utils/storage.js");
+  loadModule(ctxDom73, "content/dom.js");
+  await new Promise((r) => setImmediate(r));
+  ctxDom73.VieDOM.playUiSound("croak");
+  assert.ok(domOscCount.n >= 3, "VieDOM.playUiSound('croak') phải phát tiếng ếch ộp (carrier + sub + LFO) khi sfxEnabled=true!");
+  const beforeMuteCount = domOscCount.n;
+  domStorageListeners.forEach((fn) => fn({ sfxEnabled: { oldValue: true, newValue: false } }, "local"));
+  await new Promise((r) => setTimeout(r, 45));
+  ctxDom73.VieDOM.playUiSound("frog");
+  assert.strictEqual(domOscCount.n, beforeMuteCount, "Khi sfxEnabled=false, VieDOM.playUiSound không được phát âm thanh!");
+
+  // 73B: Square frog logo button (.vie-player-ctrl-btn.vie-ctrl-floating) is preserved while legacy corner pills stay hidden
+  const css73 = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+  assert.ok(css73.includes(".vie-player-ctrl-btn.vie-ctrl-floating"), "Phải giữ nguyên CSS ô vuông logo ếch bên cạnh video (.vie-ctrl-floating)!");
+  assert.ok(/\.vie-toad-audio-btn,\s*\.vie-quick-sub-toggle\s*\{\s*display:\s*none\s*!important;/.test(css73), "2 khung tròn góc video cũ phải bị ẩn hoàn toàn trong overlay.css!");
+
+  // 73C: Redesigned compact Manga floating dock + expandable tools popover
+  const mangaHtmlNodes = [];
+  const makeMangaEl73 = (tag) => {
+    const cls = new Set();
+    const attrs = {};
+    const listeners = {};
+    const mockMenu = { hidden: true, setAttribute: (k, v) => { attrs["menu:" + k] = v; } };
+    const mockMoreBtn = {
+      classList: { toggle: () => {}, remove: () => {} },
+      setAttribute: (k, v) => { attrs["more:" + k] = v; }
+    };
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: "",
+      style: {},
+      dataset: {},
+      _innerHTML: "",
+      get innerHTML() { return this._innerHTML; },
+      set innerHTML(v) { this._innerHTML = String(v || ""); },
+      classList: {
+        add: (...a) => a.forEach((c) => cls.add(c)),
+        remove: (...a) => a.forEach((c) => cls.delete(c)),
+        contains: (c) => cls.has(c),
+        toggle: (c, f) => (f === undefined ? (cls.has(c) ? (cls.delete(c), false) : (cls.add(c), true)) : (f ? (cls.add(c), true) : (cls.delete(c), false)))
+      },
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => attrs[k] || null,
+      addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+      querySelector: (sel) => {
+        if (sel === '[data-action="more"]') return mockMoreBtn;
+        if (sel === ".vie-manga-more-menu") return mockMenu;
+        return null;
+      },
+      appendChild: (c) => { mangaHtmlNodes.push(c); return c; },
+      _triggerClick: (action) => {
+        const fakeBtn = { dataset: { action }, getAttribute: (k) => (k === "data-action" ? action : null), closest: () => null };
+        (listeners.click || []).forEach((fn) => fn({ target: { closest: () => fakeBtn }, stopPropagation: () => {} }));
+      }
+    };
+    return el;
+  };
+  let mangaToolbar73 = null;
+  const ctxManga73 = createSandbox({
+    window: { innerWidth: 1280, innerHeight: 900, addEventListener: () => {} },
+    location: { hostname: "mangadex.org", pathname: "/chapter/test-1", search: "", href: "https://mangadex.org/chapter/test-1" },
+    document: {
+      title: "One Piece Chapter 1",
+      readyState: "complete",
+      body: {
+        appendChild: (el) => { if (el.id === "vie-manga-toolbar") mangaToolbar73 = el; }
+      },
+      getElementById: (id) => (id === "vie-manga-toolbar" ? mangaToolbar73 : null),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      createElement: (tag) => makeMangaEl73(tag)
+    },
+    chrome: {
+      runtime: { id: "t73", getURL: (p) => `chrome-extension://t73/${p}`, sendMessage: () => {}, onMessage: { addListener: () => {} } },
+      storage: { local: { get: (d, cb) => cb && cb({ ...d }), set: () => {} }, onChanged: { addListener: () => {} } }
+    }
+  });
+  ctxManga73.VieStorage = {
+    DEFAULT_SETTINGS: { enabled: true, targetLang: "vi" },
+    getSettings: async () => ({ enabled: true, targetLang: "vi" }),
+    onChanged: () => {}
+  };
+  loadModule(ctxManga73, "content/manga.js");
+  assert.ok(mangaToolbar73, "Manga toolbar phải được gắn trên trang đọc truyện mangadex.org!");
+  assert.ok(mangaToolbar73.innerHTML.includes("vie-manga-dock-main"), "Layout dịch truyện mới phải dùng khung pill gọn .vie-manga-dock-main!");
+  assert.ok(mangaToolbar73.innerHTML.includes("vie-manga-more-menu"), "Các công cụ mở rộng phải gom gọn vào popover .vie-manga-more-menu!");
+  for (const act of ["scan", "snip", "tap", "toggle", "more", "capture", "rescan", "series", "png", "pdf", "xls", "minimize", "clear"]) {
+    assert.ok(mangaToolbar73.innerHTML.includes(`data-action="${act}"`), `Toolbar Manga mới phải giữ đủ thao tác data-action="${act}"!`);
+  }
+  mangaToolbar73._triggerClick("more");
+  assert.strictEqual(mangaToolbar73.classList.contains("is-menu-open"), true, "Bấm nút '⋯' phải mở menu công cụ mở rộng Manga!");
+  mangaToolbar73._triggerClick("more");
+  assert.strictEqual(mangaToolbar73.classList.contains("is-menu-open"), false, "Bấm lại nút '⋯' phải đóng menu công cụ mở rộng Manga!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 73 (Âm thanh ếch ộp, giữ ô vuông logo ếch & layout Dịch Truyện gọn gàng) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 73 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();

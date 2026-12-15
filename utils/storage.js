@@ -143,6 +143,7 @@
     webpageBilingualMode: true,
     chatReplyLang: "en",
     mobileFloatingDock: true,
+    sfxEnabled: true,
     autoCheckUpdates: true,
     autoApplyUpdates: true,
     savedVocab: [],
@@ -986,7 +987,7 @@ Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
         k.startsWith("sk-proj-") ||
         k.startsWith("pk_") ||
         /^https?:\/\/[^|\s]+\|.+$/i.test(k) ||
-        /^(?:openrouter|pollinations|github|cerebras|mistral|nvidia|sambanova|huggingface|hf|cohere|siliconflow|together|fireworks|deepseek|xai|openai|openai_official):.+$/i.test(k)
+        /^(?:openrouter|pollinations|github|cloudflare|cf|cerebras|mistral|nvidia|sambanova|huggingface|hf|cohere|zai|zhipu|siliconflow|together|fireworks|deepseek|xai|openai|openai_official):.+$/i.test(k)
       ) {
         return "openai";
       }
@@ -1002,10 +1003,16 @@ Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
       if (pipeIdx > 6 && /^https?:\/\//i.test(k.slice(0, pipeIdx))) {
         return k.slice(0, pipeIdx).trim().replace(/\/+$/, "");
       }
+      const cfMatch = k.match(/^(?:cf|cloudflare):([a-z0-9_-]{4,64})\|.+$/i);
+      if (cfMatch) {
+        return `https://api.cloudflare.com/client/v4/accounts/${cfMatch[1].trim()}/ai/v1`;
+      }
       const prefixMap = {
         openrouter: "https://openrouter.ai/api/v1",
         pollinations: "https://text.pollinations.ai/openai",
         github: "https://models.inference.ai.azure.com",
+        cloudflare: "https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1",
+        cf: "https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1",
         cerebras: "https://api.cerebras.ai/v1",
         mistral: "https://api.mistral.ai/v1",
         nvidia: "https://integrate.api.nvidia.com/v1",
@@ -1013,6 +1020,8 @@ Trả về duy nhất JSON hợp lệ (không markdown, không codeblock):
         huggingface: "https://router.huggingface.co/v1",
         hf: "https://router.huggingface.co/v1",
         cohere: "https://api.cohere.com/compatibility/v1",
+        zai: "https://api.z.ai/api/paas/v4",
+        zhipu: "https://api.z.ai/api/paas/v4",
         siliconflow: "https://api.siliconflow.cn/v1",
         together: "https://api.together.xyz/v1",
         fireworks: "https://api.fireworks.ai/inference/v1",
