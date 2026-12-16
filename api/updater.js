@@ -213,6 +213,8 @@
           Promise.resolve(chrome.action.setBadgeBackgroundColor({ color: "#f59e0b" })).catch(() => {});
         }
         Promise.resolve(chrome.action.setBadgeText({ text: "MỚI" })).catch(() => {});
+      } else if (typeof root.VieSyncDueBadge === "function") {
+        root.VieSyncDueBadge({ skipUpdateCheck: true });
       } else {
         Promise.resolve(chrome.action.setBadgeText({ text: "" })).catch(() => {});
       }

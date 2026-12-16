@@ -927,12 +927,24 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (
     currentKey &&
     currentKey === verifiedKey &&
-    stored.availableModels.length > 0 &&
-    providerSelect.value !== "gtx"
+    providerSelect.value !== "gtx" &&
+    providerSelect.value !== "free_ai" &&
+    providerSelect.value !== "ollama" &&
+    providerSelect.value !== "openai"
   ) {
-    const activeModel = stored.detectedModel || stored.availableModels[0];
-    showModelList(stored.availableModels, activeModel, stored.model || "auto");
-    setToadSay(`Ộp! Đang kết nối mượt mà với [${activeModel}] 🐸🎧`);
+    const fallbackModels =
+      providerSelect.value === "groq"
+        ? ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+        : ["gemini-2.5-flash-lite", "gemini-2.0-flash-lite", "gemini-2.0-flash"];
+    const modelsToShow = stored.availableModels.length > 0 ? stored.availableModels : fallbackModels;
+    const activeModel =
+      stored.detectedModel || (stored.availableModels.length > 0 ? stored.availableModels[0] : "");
+    showModelList(modelsToShow, activeModel, stored.model || "auto");
+    setToadSay(
+      activeModel
+        ? `Ộp! Đang kết nối mượt mà với [${activeModel}] 🐸🎧`
+        : `Ộp! Đã kết nối mượt mà với ${FRIENDLY_PROVIDER_NAMES[providerSelect.value] || providerSelect.value} 🐸🎧`
+    );
   } else {
     hideModelList();
   }
@@ -1581,6 +1593,52 @@ document.addEventListener("DOMContentLoaded", async () => {
         updateProviderUI(changes.provider.newValue, false);
         refreshEngineHealth();
       }
+      if (changes.verifiedKey?.newValue) {
+        chrome.storage.local.get(
+          {
+            provider: "gemini",
+            apiKey: "",
+            geminiApiKey: "",
+            groqApiKey: "",
+            verifiedKey: "",
+            detectedModel: "",
+            model: "auto",
+            availableModels: []
+          },
+          (s) => {
+            if (s.geminiApiKey) keysByProvider.gemini = s.geminiApiKey;
+            if (s.groqApiKey) keysByProvider.groq = s.groqApiKey;
+            verifiedKey = s.verifiedKey || "";
+            if (s.provider && s.provider !== providerSelect.value) {
+              providerSelect.value = s.provider;
+              updateProviderUI(s.provider, false);
+            }
+            if (s.apiKey && s.apiKey !== apiKeyInput.value) {
+              apiKeyInput.value = s.apiKey;
+            }
+            const curP = providerSelect.value;
+            const curK = apiKeyInput.value.trim();
+            if (
+              curK &&
+              curK === verifiedKey &&
+              curP !== "gtx" &&
+              curP !== "free_ai" &&
+              curP !== "ollama" &&
+              curP !== "openai"
+            ) {
+              const fallbackModels =
+                curP === "groq"
+                  ? ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+                  : ["gemini-2.5-flash-lite", "gemini-2.0-flash-lite", "gemini-2.0-flash"];
+              const modelsToShow =
+                Array.isArray(s.availableModels) && s.availableModels.length > 0
+                  ? s.availableModels
+                  : fallbackModels;
+              showModelList(modelsToShow, s.detectedModel || "", s.model || "auto");
+            }
+          }
+        );
+      }
       if (changes.detectedModel?.newValue && detectedModelBadge) {
         const newModel = changes.detectedModel.newValue;
         detectedModelBadge.textContent = `✓ Đang chạy: ${newModel} (Tự chuyển nếu hết Quota)`;
@@ -1619,9 +1677,19 @@ document.addEventListener("DOMContentLoaded", async () => {
       chrome.storage.local
         .get({ availableModels: [], model: "auto", detectedModel: "" })
         .then((s) => {
-          if (s.availableModels.length > 0) {
-            showModelList(s.availableModels, s.detectedModel || s.availableModels[0], s.model);
-          }
+          const fallbackModels =
+            p === "groq"
+              ? ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+              : ["gemini-2.5-flash-lite", "gemini-2.0-flash-lite", "gemini-2.0-flash"];
+          const list =
+            Array.isArray(s.availableModels) && s.availableModels.length > 0
+              ? s.availableModels
+              : fallbackModels;
+          showModelList(
+            list,
+            s.detectedModel || (s.availableModels?.length ? s.availableModels[0] : ""),
+            s.model
+          );
         });
     }
   });
@@ -2312,7 +2380,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     };
   }
 
-  function speakWordWithNativeVoice(word, langHint = "") {
+  function speakWordWithNativeVoice(word, langHint = "", rate = 0.95) {
     if (!("speechSynthesis" in window) || !word) return;
     const cleanWord = String(word).replace(/[♪♫♬♩]+/g, " ").replace(/\s+/g, " ").trim();
     if (!cleanWord) return;
@@ -2325,7 +2393,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (voice) {
         u.voice = voice;
       }
-      u.rate = 0.95;
+      const numericRate = Number(rate);
+      u.rate = Number.isFinite(numericRate) && numericRate > 0
+        ? Math.max(0.4, Math.min(2.0, numericRate))
+        : 0.95;
       window.speechSynthesis.speak(u);
     } catch {
       // ignore
@@ -2441,6 +2512,18 @@ document.addEventListener("DOMContentLoaded", async () => {
   let flashcardTargetKey = "";
   let flashcardDueOnly = false;
   let isGradingFlashcard = false;
+  let flashcardClozeMode = false;
+  let flashcardClozeRevealed = false;
+  let flashcardClozeHinted = false;
+  let flashcardClozeFeedback = "";
+  let flashcardClozeFeedbackOk = false;
+
+  function resetClozeCardState() {
+    flashcardClozeRevealed = false;
+    flashcardClozeHinted = false;
+    flashcardClozeFeedback = "";
+    flashcardClozeFeedbackOk = false;
+  }
 
   function filterVocabByActiveLang(list) {
     const arr = (Array.isArray(list) ? list : []).filter((item) => item && typeof item === "object");
@@ -2674,6 +2757,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         flashcardTargetKey = getVocabItemKey(item);
         flashcardFlipped = false;
         flashcardDueOnly = false;
+        resetClozeCardState();
         subnavFlashcardBtn?.click();
         setTimeout(() => document.getElementById("flashcardCardBox")?.focus(), 20);
       });
@@ -2971,6 +3055,73 @@ document.addEventListener("DOMContentLoaded", async () => {
     };
   }
 
+  const fcClozeModeBtn = document.getElementById("fcClozeModeBtn");
+  if (fcClozeModeBtn) {
+    fcClozeModeBtn.addEventListener("click", () => {
+      flashcardClozeMode = !flashcardClozeMode;
+      flashcardFlipped = false;
+      resetClozeCardState();
+      renderFlashcard();
+    });
+  }
+
+  function buildClozeMaskedHtml(sentence, word, revealed = false) {
+    const rawSent = String(sentence || "").trim();
+    const rawWord = String(word || "").trim();
+    if (!rawSent) {
+      return revealed
+        ? `<span class="fc-cloze-answer">${escapeHtml(rawWord)}</span>`
+        : `<span class="fc-cloze-blank">_____</span>`;
+    }
+    if (!rawWord) return escapeHtml(rawSent);
+    const esc = rawWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const isLatinWord = /^[A-Za-zÀ-ỹ0-9'’_-]+(?:\s+[A-Za-zÀ-ỹ0-9'’_-]+)*$/.test(rawWord);
+    let re;
+    if (isLatinWord) {
+      try {
+        re = new RegExp(`(?<![\\p{L}\\p{N}_])${esc}(?![\\p{L}\\p{N}_])`, "giu");
+      } catch {
+        re = new RegExp(`\\b${esc}\\b`, "gi");
+      }
+    } else {
+      re = new RegExp(esc, "gi");
+    }
+    let matches = [...rawSent.matchAll(re)];
+    if (!matches.length && isLatinWord && rawWord.length >= 3) {
+      try {
+        const inflected = new RegExp(`(?<![\\p{L}\\p{N}_])${esc}[a-zA-ZÀ-ỹ'’]{0,5}(?![\\p{L}\\p{N}_])`, "giu");
+        matches = [...rawSent.matchAll(inflected)];
+      } catch {}
+    }
+    if (!matches.length) {
+      const tail = revealed
+        ? `<span class="fc-cloze-answer">${escapeHtml(rawWord)}</span>`
+        : `<span class="fc-cloze-blank">_____</span>`;
+      return `${escapeHtml(rawSent)} — ${tail}`;
+    }
+    let out = "";
+    let lastIdx = 0;
+    for (const m of matches) {
+      const idx = m.index ?? 0;
+      const matchedText = m[0] || rawWord;
+      out += escapeHtml(rawSent.slice(lastIdx, idx));
+      out += revealed
+        ? `<span class="fc-cloze-answer">${escapeHtml(matchedText)}</span>`
+        : `<span class="fc-cloze-blank">_____</span>`;
+      lastIdx = idx + matchedText.length;
+    }
+    out += escapeHtml(rawSent.slice(lastIdx));
+    return out;
+  }
+
+  function buildClozeHintText(word, pron = "") {
+    const w = String(word || "").trim();
+    if (!w) return "";
+    const chars = Array.from(w);
+    const masked = chars.map((ch, idx) => (idx === 0 || /\s/.test(ch) ? ch : "_")).join(" ");
+    return pron ? `${masked} (${chars.length} ký tự • ${pron})` : `${masked} (${chars.length} ký tự)`;
+  }
+
   function buildFlashcardToolbarHtml(learningLang, dueCount) {
     const langOpts = learningLangSelect
       ? [...learningLangSelect.options]
@@ -2993,6 +3144,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (learningLangSelect) learningLangSelect.value = nextLang;
       flashcardIdx = 0;
       flashcardFlipped = false;
+      resetClozeCardState();
       await chrome.storage.local.set({ learningLang: nextLang });
       renderVocabNotebook(cachedVocabList);
       renderFlashcard();
@@ -3001,11 +3153,16 @@ document.addEventListener("DOMContentLoaded", async () => {
       flashcardDueOnly = !flashcardDueOnly;
       flashcardIdx = 0;
       flashcardFlipped = false;
+      resetClozeCardState();
       renderFlashcard();
     });
   }
 
   function renderFlashcard() {
+    if (fcClozeModeBtn) {
+      fcClozeModeBtn.classList.toggle("active", flashcardClozeMode);
+      fcClozeModeBtn.setAttribute("aria-pressed", flashcardClozeMode ? "true" : "false");
+    }
     if (!flashcardStage) return;
     const learningLang = learningLangSelect?.value || "all";
     const filtered = (
@@ -3048,6 +3205,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         flashcardDueOnly = false;
         flashcardIdx = 0;
         flashcardFlipped = false;
+        resetClozeCardState();
         renderFlashcard();
       });
       return;
@@ -3079,6 +3237,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const firstEx = Array.isArray(card.examples) && card.examples[0] ? card.examples[0] : null;
     const masteredCount = filtered.filter((x) => x.mastered).length;
     const intervalLabel = card.srsInterval ? `Ôn lại sau ${card.srsInterval} ngày` : "Thẻ mới hôm nay";
+    const clozeSentence = card.sentence || firstEx?.orig || "";
 
     flashcardStage.innerHTML = `
       ${toolbarHtml}
@@ -3089,19 +3248,43 @@ document.addEventListener("DOMContentLoaded", async () => {
       <div class="flashcard-card ${flashcardFlipped ? "is-flipped" : ""}" id="flashcardCardBox" tabindex="0" role="button" aria-label="Lật thẻ Flashcard" title="Bấm hoặc nhấn Space/Enter để lật thẻ">
         ${
           !flashcardFlipped
-            ? `<div class="flashcard-front">
-                ${cardLangBadge ? `<div style="margin-bottom:4px;"><span class="vocab-lang-pill">${escapeHtml(cardLangBadge)}</span> ${card.pos ? `<span class="vocab-pos ${getVocabPosClass(card.pos)}">${escapeHtml(card.pos)}</span>` : ""}</div>` : ""}
-                <div class="flashcard-word">${escapeHtml(card.word || "")}</div>
-                ${cardPron ? `<div class="flashcard-pron">${escapeHtml(cardPron)}</div>` : ""}
-                <div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-                  <button type="button" id="fcSpeakBtn" class="btn-toggle-key" style="font-size:11px;padding:3px 9px;">🔊 Phát âm</button>
-                  <span style="font-size:11px;color:#94a3b8;align-self:center;">${escapeHtml(intervalLabel)}</span>
-                </div>
-              </div>`
+            ? flashcardClozeMode
+              ? `<div class="flashcard-front flashcard-cloze-front">
+                  <div style="margin-bottom:4px;">
+                    ${cardLangBadge ? `<span class="vocab-lang-pill">${escapeHtml(cardLangBadge)}</span>` : ""}
+                    ${card.pos ? `<span class="vocab-pos ${getVocabPosClass(card.pos)}">${escapeHtml(card.pos)}</span>` : ""}
+                    <span class="vocab-cefr-pill">🧩 Điền từ</span>
+                  </div>
+                  <div class="flashcard-meaning">🎯 ${escapeHtml(card.meaning || "(Đoán từ còn thiếu trong câu)")}</div>
+                  <div class="fc-cloze-sentence" id="fcClozeSentenceBox">${buildClozeMaskedHtml(clozeSentence, card.word, flashcardClozeRevealed)}</div>
+                  <div class="fc-cloze-input-row">
+                    <input type="text" id="fcClozeInput" class="fc-cloze-input" placeholder="Gõ từ còn thiếu &amp; Enter..." autocomplete="off" value="${flashcardClozeRevealed ? escapeHtml(card.word || "") : ""}" />
+                    <button type="button" id="fcClozeCheckBtn" class="btn-toggle-key">✓</button>
+                  </div>
+                  ${flashcardClozeHinted ? `<div class="fc-cloze-hint-box">💡 Gợi ý: ${escapeHtml(buildClozeHintText(card.word, cardPron))}</div>` : ""}
+                  ${flashcardClozeFeedback ? `<div class="fc-cloze-feedback ${flashcardClozeFeedbackOk ? "is-ok" : "is-err"}">${escapeHtml(flashcardClozeFeedback)}</div>` : ""}
+                  <div class="fc-cloze-actions">
+                    <button type="button" id="fcClozeHintBtn" class="btn-toggle-key" style="font-size:11px;padding:3px 8px;">💡 Gợi ý</button>
+                    <button type="button" id="fcClozeRevealBtn" class="btn-toggle-key" style="font-size:11px;padding:3px 8px;">${flashcardClozeRevealed ? "🙈 Ẩn lại" : "👁️ Hiện đáp án"}</button>
+                    <button type="button" id="fcSpeakBtn" class="btn-toggle-key" style="font-size:11px;padding:3px 8px;">🔊 Phát âm</button>
+                    <button type="button" id="fcSpeakSlowBtn" class="btn-toggle-key fc-slow-tts-btn" style="font-size:11px;padding:3px 8px;" title="Nghe phát âm chậm 0.75x">🐢 0.75x</button>
+                  </div>
+                </div>`
+              : `<div class="flashcard-front">
+                  ${cardLangBadge ? `<div style="margin-bottom:4px;"><span class="vocab-lang-pill">${escapeHtml(cardLangBadge)}</span> ${card.pos ? `<span class="vocab-pos ${getVocabPosClass(card.pos)}">${escapeHtml(card.pos)}</span>` : ""}</div>` : ""}
+                  <div class="flashcard-word">${escapeHtml(card.word || "")}</div>
+                  ${cardPron ? `<div class="flashcard-pron">${escapeHtml(cardPron)}</div>` : ""}
+                  <div style="margin-top:8px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;">
+                    <button type="button" id="fcSpeakBtn" class="btn-toggle-key" style="font-size:11px;padding:3px 9px;">🔊 Phát âm</button>
+                    <button type="button" id="fcSpeakSlowBtn" class="btn-toggle-key fc-slow-tts-btn" style="font-size:11px;padding:3px 8px;" title="Nghe phát âm chậm 0.75x">🐢 0.75x</button>
+                    <span style="font-size:11px;color:#94a3b8;align-self:center;">${escapeHtml(intervalLabel)}</span>
+                  </div>
+                </div>`
             : `<div class="flashcard-back">
                 <div style="margin-bottom:5px;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;">
                   <span style="font-size:12px;font-weight:700;color:#fef08a;">${escapeHtml(card.word || "")}</span>
                   <button type="button" id="fcSpeakBtn" class="btn-toggle-key" style="font-size:10.5px;padding:2px 7px;">🔊 Phát âm</button>
+                  <button type="button" id="fcSpeakSlowBtn" class="btn-toggle-key fc-slow-tts-btn" style="font-size:10.5px;padding:2px 7px;" title="Nghe phát âm chậm 0.75x">🐢 0.75x</button>
                 </div>
                 <div class="flashcard-meaning">🎯 ${escapeHtml(card.meaning || "")}</div>
                 ${card.pos ? `<div style="margin-top:4px;font-size:11px;color:#7dd3fc;">[${escapeHtml(card.pos)}] ${card.cefr ? `• ${escapeHtml(card.cefr)}` : ""}</div>` : ""}
@@ -3133,7 +3316,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     wireFlashcardToolbarEvents();
 
     document.getElementById("flashcardCardBox")?.addEventListener("click", (e) => {
-      if (e.target.closest("#fcSpeakBtn")) return;
+      if (
+        e.target.closest(
+          "#fcSpeakBtn, #fcSpeakSlowBtn, #fcClozeInput, #fcClozeCheckBtn, #fcClozeHintBtn, #fcClozeRevealBtn"
+        )
+      ) {
+        return;
+      }
       flashcardFlipped = !flashcardFlipped;
       renderFlashcard();
     });
@@ -3145,19 +3334,71 @@ document.addEventListener("DOMContentLoaded", async () => {
       e.stopPropagation();
       speakWordWithNativeVoice(card.word, cardLang);
     });
+    document.getElementById("fcSpeakSlowBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      speakWordWithNativeVoice(card.word, cardLang, 0.75);
+    });
+    document.getElementById("fcClozeHintBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      flashcardClozeHinted = !flashcardClozeHinted;
+      renderFlashcard();
+    });
+    document.getElementById("fcClozeRevealBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      flashcardClozeRevealed = !flashcardClozeRevealed;
+      renderFlashcard();
+    });
+    const checkClozeInput = () => {
+      const inp = document.getElementById("fcClozeInput");
+      const guess = String(inp?.value || "").trim().toLowerCase();
+      const targetWord = String(card.word || "").trim().toLowerCase();
+      const baseWord = String(card.baseForm || "").trim().toLowerCase();
+      if (!guess) return;
+      if (guess === targetWord || (baseWord && guess === baseWord)) {
+        flashcardClozeRevealed = true;
+        flashcardClozeFeedback = "✓ Chính xác! Tuyệt vời!";
+        flashcardClozeFeedbackOk = true;
+      } else {
+        flashcardClozeFeedback = "✗ Chưa khớp, thử lại hoặc bấm 💡 Gợi ý!";
+        flashcardClozeFeedbackOk = false;
+      }
+      renderFlashcard();
+      if (!flashcardClozeFeedbackOk) {
+        const nextInp = document.getElementById("fcClozeInput");
+        if (nextInp) {
+          nextInp.value = guess;
+          nextInp.focus();
+        }
+      }
+    };
+    document.getElementById("fcClozeCheckBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      checkClozeInput();
+    });
+    document.getElementById("fcClozeInput")?.addEventListener("click", (e) => e.stopPropagation());
+    document.getElementById("fcClozeInput")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        checkClozeInput();
+      }
+    });
     document.getElementById("fcPrevBtn")?.addEventListener("click", () => {
       flashcardIdx = (flashcardIdx - 1 + deck.length) % deck.length;
       flashcardFlipped = false;
+      resetClozeCardState();
       renderFlashcard();
     });
     document.getElementById("fcNextBtn")?.addEventListener("click", () => {
       flashcardIdx = (flashcardIdx + 1) % deck.length;
       flashcardFlipped = false;
+      resetClozeCardState();
       renderFlashcard();
     });
     document.getElementById("fcShuffleBtn")?.addEventListener("click", () => {
       flashcardIdx = Math.floor(Math.random() * deck.length);
       flashcardFlipped = false;
+      resetClozeCardState();
       renderFlashcard();
     });
     const updateCardInStorage = async (patchFn) => {
@@ -3193,6 +3434,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           }
           flashcardTargetKey = nextTarget ? getVocabItemKey(nextTarget) : "";
           flashcardFlipped = false;
+          resetClozeCardState();
           if (!flashcardTargetKey) {
             flashcardIdx = 0;
           }
@@ -3251,6 +3493,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   learningLangSelect?.addEventListener("change", async () => {
     flashcardIdx = 0;
     flashcardFlipped = false;
+    resetClozeCardState();
     await chrome.storage.local.set({ learningLang: learningLangSelect.value });
     renderVocabNotebook(cachedVocabList);
     if (paneFlashcardSub && paneFlashcardSub.style.display !== "none") renderFlashcard();

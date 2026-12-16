@@ -43,6 +43,24 @@
     }
   }
 
+  function getCachedTranslation(origText, targetLang = "") {
+    const raw = String(origText || "").trim();
+    if (!raw) return null;
+    const splitMulti = settings.multiSpeakerSplit !== false;
+    const clean = root.VieCaptions?.normalizeSubtitleText
+      ? root.VieCaptions.normalizeSubtitleText(raw, splitMulti)
+      : raw;
+    const effSettings = targetLang && targetLang !== settings.targetLang
+      ? { ...settings, targetLang }
+      : settings;
+    const candidates = clean && clean !== raw ? [clean, raw] : [raw];
+    for (const txt of candidates) {
+      const ck = root.VieStorage?.getCacheKey?.(txt, effSettings);
+      if (ck && localCache.has(ck)) return localCache.get(ck);
+    }
+    return null;
+  }
+
   function formatSrtTimestamp(seconds) {
     const msTotal = Math.max(0, Math.round((Number(seconds) || 0) * 1000));
     const hrs = Math.floor(msTotal / 3600000);
@@ -417,7 +435,7 @@
       root.VieDOM?.applyOverlayVisualStyle?.(overlay, settings);
     }
 
-    if (video?._vieAutoPause && !isPreview && cleanOrigRaw) {
+    if (video?._vieAutoPause && !st?.hasTimedCueActive && !isPreview && cleanOrigRaw) {
       const prevOrig = video._vieLastAutoPauseOrig || "";
       if (prevOrig && prevOrig !== cleanOrigRaw && !video.paused && !video.ended) {
         video._vieLastAutoPauseOrig = cleanOrigRaw;
@@ -673,6 +691,7 @@
         state.currentOrigText = "";
         state.lastCueText = "";
         state.lastCueIndex = -1;
+        state.autoHiddenForSilence = false;
         state.reqSeq = (state.reqSeq || 0) + 1;
         state.lastRenderedSeq = state.reqSeq;
         state.lastFinalRenderedSeq = state.reqSeq;
@@ -699,7 +718,7 @@
       clearTimeout(state.hideTimer);
       state.hideTimer = null;
     }
-    if (cleanText === state.lastText) return;
+    if (cleanText === state.lastText && !state.autoHiddenForSilence) return;
     state.lastText = cleanText;
     state.currentOrigText = cleanText;
 
@@ -738,7 +757,7 @@
           state.aiRefineTimer = null;
         }
         state.aiRefinePendingSince = 0;
-        const seq = ++state.reqSeq;
+        const seq = (state.reqSeq = (state.reqSeq || 0) + 1);
         state.lastRenderedSeq = seq;
         state.lastFinalRenderedSeq = seq;
         renderSubtitles(video, cleanText, cached.vi, cached.sub2, false, false);
@@ -752,7 +771,7 @@
 
     const doTranslate = () => {
       state.lastSendAt = Date.now();
-      const currentSeq = ++state.reqSeq;
+      const currentSeq = (state.reqSeq = (state.reqSeq || 0) + 1);
       let gotFinalFromPreview = false;
       let gotPreviewForSeq = false;
 
@@ -1492,6 +1511,7 @@
 
   root.VieContent = {
     getCurrentSettings: () => settings,
+    getCachedTranslation,
     getBestTargetVideo,
     onCaptionReceived,
     renderSubtitles,

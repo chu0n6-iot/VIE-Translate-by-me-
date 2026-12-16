@@ -158,7 +158,7 @@
 .vie-overlay .vie-vi {
   order: 2;
   margin-bottom: 0;
-  font-size: calc(clamp(12px, calc(2.7 * var(--vie-eff-cqw, var(--vie-cqw, 1vw))), 23px) * var(--vie-scale, 1));
+  font-size: calc(clamp(12px, calc(2.7 * var(--vie-eff-cqw, var(--vie-cqw, 1vw))), var(--vie-vi-max, clamp(23px, calc(1.78 * var(--vie-eff-cqw, var(--vie-cqw, 1vw))), 26px))) * var(--vie-scale, 1));
   font-weight: 650;
   color: var(--vie-primary-color, #fef08a);
   line-height: 1.35;
@@ -499,7 +499,7 @@
   max-height: 55dvh !important;
 }
 
-@media (hover: none), (max-width: 600px) {
+@media (max-width: 600px), (hover: none), (max-height: 480px) {
   .vie-dict-card.vie-dict-portaled.vie-dict-sheet,
   .vie-dict-card.vie-dict-portaled.vie-dict-mobile-sheet {
     left: 8px !important;
@@ -1541,7 +1541,7 @@
   font-weight: 700;
   line-height: 1.18;
   text-align: center;
-  overflow: hidden;
+  overflow: visible;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1717,9 +1717,11 @@
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
 }
 .vie-quick-save-hdr-btn:hover,
-.vie-quick-save-hdr-btn.saved {
+.vie-quick-save-hdr-btn.saved,
+.vie-quick-save-hdr-btn.vie-dict-saved {
   background: rgba(16, 185, 129, 0.28);
   border-color: #34d399;
   color: #6ee7b7;
@@ -2404,6 +2406,49 @@ html.vie-web-trans-hidden .vie-web-trans {
   border-left-color: #fbbf24;
   color: #fde68a;
   font-size: 0.85em;
+}
+.vie-chat-bilingual-card.vie-chat-compact,
+.vie-chat-compact .vie-chat-bilingual-card {
+  display: inline-block;
+  margin-top: 2px;
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: 0.86em;
+  line-height: 1.28;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: baseline;
+}
+.vie-chat-tone-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: rgba(11, 19, 36, 0.92);
+  border: 1px solid rgba(125, 211, 252, 0.25);
+}
+.vie-chat-tone-chip {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cbd5e1;
+  border-radius: 999px;
+  padding: 2px 7px;
+  font: 700 10.5px/1.2 "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.vie-chat-tone-chip:hover {
+  background: rgba(56, 189, 248, 0.18);
+  color: #ffffff;
+}
+.vie-chat-tone-chip.active {
+  background: linear-gradient(135deg, #0ea5e9 0%, #10b981 100%);
+  border-color: #34d399;
+  color: #ffffff;
 }
 .vie-chat-pill {
   position: fixed;
@@ -3360,6 +3405,17 @@ html.vie-web-trans-hidden .vie-web-trans {
   max-height: 60dvh;
 }
 
+@media (max-width: 600px), (hover: none), (max-height: 480px) {
+  .vie-player-panel.vie-panel-portaled {
+    left: 8px !important;
+    right: 8px !important;
+    top: auto !important;
+    bottom: max(10px, env(safe-area-inset-bottom, 0px)) !important;
+    width: auto !important;
+    max-height: 60dvh !important;
+  }
+}
+
 .vie-pp-seg {
   flex-wrap: wrap;
 }
@@ -3379,6 +3435,18 @@ html.vie-web-trans-hidden .vie-web-trans {
   max-height: 240px;
   overflow-y: auto;
   padding-right: 4px;
+}
+
+.vie-transcript-row-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  width: 100%;
+}
+
+.vie-transcript-row-wrap .vie-transcript-row {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .vie-transcript-row {
@@ -3403,5 +3471,59 @@ html.vie-web-trans-hidden .vie-web-trans {
   border-color: #34d399;
   background: rgba(16, 185, 129, 0.18);
   color: #fef08a;
+}
+
+.vie-transcript-ts {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.vie-transcript-orig {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f1f5f9;
+  line-height: 1.35;
+}
+
+.vie-transcript-vi {
+  font-size: 11.5px;
+  color: #fde68a;
+  line-height: 1.35;
+}
+
+.vie-transcript-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.vie-transcript-loop-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  padding: 0 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.vie-transcript-loop-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.22);
+  color: #ffffff;
+}
+
+.vie-transcript-loop-btn.active {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.28);
+  color: #6ee7b7;
 }
 

@@ -16,11 +16,13 @@
     ".notion-header-block [data-content-editable-leaf='true']",
     ".notion-sub_header-block [data-content-editable-leaf='true']",
     ".notion-sub_sub_header-block [data-content-editable-leaf='true']",
-    "div.a3s > div:not(:has(div, p, blockquote, table))"
+    "[class*='notion-'][class*='-block'] [data-content-editable-leaf='true']",
+    "div.a3s div:not(:has(div:not(:empty), p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, table, pre))",
+    "div.a3s:not(:has(div:not(:empty), p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, table, pre))"
   ].join(", ");
 
   const NOTION_LEAF_SELECTOR =
-    ".notion-text-block [data-content-editable-leaf='true'], .notion-header-block [data-content-editable-leaf='true'], .notion-sub_header-block [data-content-editable-leaf='true'], .notion-sub_sub_header-block [data-content-editable-leaf='true']";
+    ".notion-text-block [data-content-editable-leaf='true'], .notion-header-block [data-content-editable-leaf='true'], .notion-sub_header-block [data-content-editable-leaf='true'], .notion-sub_sub_header-block [data-content-editable-leaf='true'], [class*='notion-'][class*='-block'] [data-content-editable-leaf='true']";
 
   const SKIP_ANCESTOR_SELECTOR = [
     ".vie-overlay",
@@ -72,6 +74,7 @@
     mutObserver: null,
     mutTimer: null,
     retranslateTimer: null,
+    routeTimer: null,
     queue: [],
     flushTimer: null,
     inFlight: false,
@@ -109,7 +112,11 @@
 
   function extractBlockWithTokens(el) {
     if (!el) return { text: "", tokens: [] };
+    const isLi = String(el.tagName || "").toUpperCase() === "LI";
     if (typeof el.cloneNode !== "function") {
+      if (isLi && el.childNodes && typeof el.childNodes[Symbol.iterator] === "function") {
+        return { text: extractDirectListItemText(el), tokens: [] };
+      }
       return {
         text: String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim(),
         tokens: []
@@ -120,6 +127,11 @@
     try {
       const clone = el.cloneNode(true);
       clone.querySelectorAll?.(".vie-web-trans, .mw-editsection, .katex-mathml, button, svg, script, style, noscript")?.forEach((n) => n.remove());
+
+      // For <li>, strip nested list/block subtrees BEFORE token masking so inline <code>/<kbd>/.katex in outer <li> still get [[NT_i]] tokens
+      if (isLi) {
+        clone.querySelectorAll?.("ul, ol, dl, li, blockquote, table, p, h1, h2, h3, h4, h5, h6")?.forEach((n) => n.remove());
+      }
 
       // Remove <pre> blocks from prose extraction (code blocks shouldn't be translated)
       clone.querySelectorAll?.("pre")?.forEach((n) => n.remove());
@@ -222,18 +234,10 @@
       const hasNestedBlockNoLi = Boolean(el.querySelector && el.querySelector("p, h1, h2, h3, h4, h5, h6, blockquote"));
       if (hasNestedBlockNoLi) continue;
 
-      let text = "";
-      let tokens = [];
       const hasNestedLi = Boolean(el.querySelector && el.querySelector("li"));
-      if (hasNestedLi) {
-        const isLi = String(el.tagName || "").toUpperCase() === "LI";
-        if (!isLi) continue;
-        text = extractDirectListItemText(el);
-      } else {
-        const extracted = extractBlockWithTokens(el);
-        text = extracted.text;
-        tokens = extracted.tokens;
-      }
+      if (hasNestedLi && String(el.tagName || "").toUpperCase() !== "LI") continue;
+
+      const { text, tokens } = extractBlockWithTokens(el);
 
       if (isCodeOnlyElement(el, text)) continue;
       const proseWithoutTokens = text.replace(/\[\[NT_\d+\]\]/g, "").trim();
@@ -291,26 +295,76 @@
     }
   }
 
+  function isEditableOrNotionLeaf(el) {
+    if (!el) return false;
+    if (el.matches?.(NOTION_LEAF_SELECTOR)) return true;
+    const ce = typeof el.getAttribute === "function" ? el.getAttribute("contenteditable") : null;
+    return ce === "true" || ce === "" || ce === "plaintext-only" || el.isContentEditable === true;
+  }
+
+  function resolveEditableSiblingAnchor(blockEl, doc) {
+    if (!isEditableOrNotionLeaf(blockEl)) return null;
+    const parent = blockEl.parentNode || blockEl.parentElement;
+    if (!parent) return null;
+    let anchor = blockEl;
+    while (
+      anchor.parentElement &&
+      anchor.parentElement !== doc?.body &&
+      (anchor.parentElement.getAttribute?.("contenteditable") === "true" || anchor.parentElement.isContentEditable === true)
+    ) {
+      if ((anchor.parentElement.querySelectorAll?.(NOTION_LEAF_SELECTOR)?.length || 0) > 1) {
+        break;
+      }
+      anchor = anchor.parentElement;
+    }
+    return anchor.parentNode || anchor.parentElement ? anchor : null;
+  }
+
   function injectTranslation(blockEl, translatedText, doc = typeof document !== "undefined" ? document : null, lang = "", tokens = []) {
     if (!blockEl || !translatedText || !doc) return null;
     const resolvedLang = lang || state.targetLang || "vi";
     const resolvedDir = RTL_LANG_RE.test(resolvedLang) ? "rtl" : "ltr";
-    const existing = blockEl.querySelector?.(":scope > .vie-web-trans");
+    const siblingAnchor = resolveEditableSiblingAnchor(blockEl, doc);
+
+    const existing = siblingAnchor
+      ? (siblingAnchor.nextElementSibling?.classList?.contains?.("vie-web-trans")
+          ? siblingAnchor.nextElementSibling
+          : null)
+      : blockEl.querySelector?.(":scope > .vie-web-trans");
+
     if (existing) {
       existing.lang = resolvedLang;
       existing.dir = resolvedDir;
       renderTextWithTokens(existing, translatedText, tokens, doc);
       return existing;
     }
+
     const span = doc.createElement("span");
     span.className = "vie-web-trans";
     span.lang = resolvedLang;
     span.dir = resolvedDir;
     span.setAttribute("data-vie-web", "1");
+    if (siblingAnchor) {
+      span.setAttribute("contenteditable", "false");
+    }
     renderTextWithTokens(span, translatedText, tokens, doc);
 
-    span.addEventListener?.("mouseenter", () => blockEl.classList?.add("vie-web-orig-hovered"));
-    span.addEventListener?.("mouseleave", () => blockEl.classList?.remove("vie-web-orig-hovered"));
+    span.addEventListener?.("mouseenter", () => blockEl.classList?.add?.("vie-web-orig-hovered"));
+    span.addEventListener?.("mouseleave", () => blockEl.classList?.remove?.("vie-web-orig-hovered"));
+
+    if (siblingAnchor) {
+      if (typeof siblingAnchor.insertAdjacentElement === "function") {
+        siblingAnchor.insertAdjacentElement("afterend", span);
+      } else {
+        const parent = siblingAnchor.parentNode || siblingAnchor.parentElement;
+        if (parent && typeof parent.insertBefore === "function") {
+          parent.insertBefore(span, siblingAnchor.nextSibling || null);
+        } else {
+          parent?.appendChild?.(span);
+        }
+      }
+      return span;
+    }
 
     const nestedList =
       String(blockEl.tagName || "").toUpperCase() === "LI"
@@ -394,7 +448,7 @@
       <button type="button" class="vie-web-pill-btn" data-action="collapse" title="Thu gọn">▾</button>
       <button type="button" class="vie-web-pill-btn vie-web-pill-close" data-action="close" title="Tắt dịch trang">✕</button>
     `;
-    pill.addEventListener("click", (e) => {
+    pill.addEventListener?.("click", (e) => {
       const action = e.target.closest("button")?.dataset.action;
       if (action === "retry") {
         if (!state.inFlight && state.failedItems.length > 0) {
@@ -615,6 +669,10 @@
       clearTimeout(state.mutTimer);
       state.mutTimer = null;
     }
+    if (state.routeTimer) {
+      clearTimeout(state.routeTimer);
+      state.routeTimer = null;
+    }
     if (state.observer) {
       try { state.observer.disconnect(); } catch {}
       state.observer = null;
@@ -665,6 +723,10 @@
       clearTimeout(state.retranslateTimer);
       state.retranslateTimer = null;
     }
+    if (state.routeTimer) {
+      clearTimeout(state.routeTimer);
+      state.routeTimer = null;
+    }
     if (state.observer) {
       try { state.observer.disconnect(); } catch {}
       state.observer = null;
@@ -701,11 +763,49 @@
     if (typeof location !== "undefined" && location.href !== state.lastUrl) {
       state.lastUrl = location.href;
       retranslateActiveWebpage().catch(() => {});
+      if (state.routeTimer) clearTimeout(state.routeTimer);
+      state.routeTimer = setTimeout(() => {
+        state.routeTimer = null;
+        if (state.active) handleDynamicDomOrRouteChange();
+      }, 150);
+    } else {
+      handleDynamicDomOrRouteChange();
+      if (state.routeTimer) clearTimeout(state.routeTimer);
+      state.routeTimer = setTimeout(() => {
+        state.routeTimer = null;
+        if (state.active) handleDynamicDomOrRouteChange();
+      }, 150);
     }
   };
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("popstate", onRouteEvent);
-    window.addEventListener("hashchange", onRouteEvent);
+  if (typeof window !== "undefined") {
+    window.addEventListener?.("popstate", onRouteEvent);
+    window.addEventListener?.("hashchange", onRouteEvent);
+  }
+  const historyObj =
+    typeof history !== "undefined" ? history : typeof window !== "undefined" ? window.history : null;
+  if (historyObj && typeof historyObj === "object") {
+    try {
+      if (typeof historyObj.pushState === "function" && !historyObj.pushState.__vieWebPatched) {
+        const origPushState = historyObj.pushState;
+        const wrappedPushState = function (...args) {
+          const ret = origPushState.apply(this, args);
+          onRouteEvent();
+          return ret;
+        };
+        wrappedPushState.__vieWebPatched = true;
+        historyObj.pushState = wrappedPushState;
+      }
+      if (typeof historyObj.replaceState === "function" && !historyObj.replaceState.__vieWebPatched) {
+        const origReplaceState = historyObj.replaceState;
+        const wrappedReplaceState = function (...args) {
+          const ret = origReplaceState.apply(this, args);
+          onRouteEvent();
+          return ret;
+        };
+        wrappedReplaceState.__vieWebPatched = true;
+        historyObj.replaceState = wrappedReplaceState;
+      }
+    } catch {}
   }
 
   const onSettingsChanged = (changes, area) => {
@@ -757,6 +857,7 @@
     retranslateActiveWebpage,
     isActive,
     collectTranslatableBlocks,
+    extractBlockWithTokens,
     extractCleanBlockText,
     injectTranslation,
     isLikelyVietnamese

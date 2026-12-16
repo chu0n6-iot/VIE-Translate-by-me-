@@ -813,6 +813,7 @@ function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = [
   const patch = {
     provider: winningProvider,
     apiKey: cleanWin,
+    verifiedKey: cleanWin,
     backupKeys: nextBackups.join("\n")
   };
   if (winningProvider === "gemini") patch.geminiApiKey = cleanWin;
@@ -827,6 +828,8 @@ function promoteWorkingKey(settings, winningKey, winningProvider, failedKeys = [
   }
   if (prevProvider && prevProvider !== winningProvider) {
     patch.detectedModel = "";
+    patch.availableModels = [];
+    patch.model = "auto";
   }
 
   engineStats.keyRotations++;
@@ -2100,7 +2103,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (p === "ollama") {
         const base = msg.baseUrl;
-        const models = await self.VieOllama.discoverOllamaModels(base);
+        const models = await self.VieOllama.discoverOllamaModels(base, Boolean(msg.forceRefresh));
         if (!models.length) throw new Error("Local AI chạy rồi nhưng chưa có model. Chạy: ollama pull qwen2.5:7b");
         const modelToTest = msg.model && models.includes(msg.model) ? msg.model : models[0];
         const res = await self.VieOllama.translateWithOllama({ text: "Hello world!", baseUrl: base, preferredModel: modelToTest, targetLang: "vi" });
@@ -2176,7 +2179,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // Gemini
       self.VieGemini?.resetCooldowns?.(key);
       const models = await self.VieGemini.discoverGeminiModels(key);
-      const preferredModel = models.find((m) => m.includes("flash-lite")) || models[0] || "gemini-2.5-flash-lite";
+      const preferredModel = models[0] || "gemini-2.5-flash-lite";
       const modelToTest = msg.model && msg.model !== "auto" && models.includes(msg.model) ? msg.model : preferredModel;
       try {
         const res = await self.VieGemini.translateWithGeminiAuto({
@@ -2225,7 +2228,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const s = await self.VieStorage.getSettings();
       self.VieGemini?.resetCooldowns?.(key);
       const models = await self.VieGemini.discoverGeminiModels(key);
-      const preferredModel = models.find((m) => m.includes("flash-lite")) || models[0] || "gemini-2.5-flash-lite";
+      const preferredModel = models[0] || "gemini-2.5-flash-lite";
 
       let activeModel = preferredModel;
       let verified = false;
@@ -2374,6 +2377,141 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })()
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (msg.type === "SAVE_VOCAB") {
+    (async () => {
+      await bootHydrationPromise;
+      const raw = msg.entry && typeof msg.entry === "object" ? msg.entry : msg;
+      const word = String(raw.word || "").trim();
+      if (!word) return { ok: false, error: "EMPTY_WORD" };
+
+      const hintLang = String(raw.sourceLang || raw.lang || "").trim();
+      const sentence = String(raw.sentence || raw.context || "").trim();
+      const meaning = String(raw.meaning || raw.vi || raw.definition || "").trim();
+      const pron = String(raw.pron || raw.phonetic || "").trim();
+      const pos = String(raw.pos || "Từ vựng").trim() || "Từ vựng";
+
+      const speechTag = self.VieStorage?.detectLanguageForSpeech
+        ? self.VieStorage.detectLanguageForSpeech(word, hintLang || sentence)
+        : "";
+      const detectedLang = self.VieStorage?.normalizeSourceLangCode
+        ? (self.VieStorage.normalizeSourceLangCode(speechTag || hintLang, word) ||
+            self.VieStorage.normalizeSourceLangCode("", word) ||
+            "en")
+        : (hintLang || "en");
+
+      const stored = await new Promise((resolve) => {
+        try {
+          if (!chrome?.storage?.local?.get) return resolve({});
+          chrome.storage.local.get(
+            {
+              savedVocab: [],
+              toadStats: { xp: 0, streakDays: 0, lastStudyDate: "" }
+            },
+            (res) => resolve(res || {})
+          );
+        } catch {
+          resolve({});
+        }
+      });
+
+      const list = Array.isArray(stored.savedVocab) ? [...stored.savedVocab] : [];
+      const normWord = word.toLowerCase();
+      const existsIdx = list.findIndex((x) => {
+        if (!x || typeof x !== "object") return false;
+        const xWord = String(x.word || "").trim().toLowerCase();
+        if (xWord !== normWord) return false;
+        const xRawLang = String(x.sourceLang || x.lang || "").trim();
+        const xSpeech = !xRawLang && self.VieStorage?.detectLanguageForSpeech
+          ? self.VieStorage.detectLanguageForSpeech(x.word || "", x.sentence || "")
+          : "";
+        const xLang = self.VieStorage?.normalizeSourceLangCode
+          ? (self.VieStorage.normalizeSourceLangCode(xRawLang || xSpeech, x.word || "") || "en")
+          : (xRawLang || "en");
+        return xLang === detectedLang;
+      });
+
+      const prev = existsIdx >= 0 ? list[existsIdx] : null;
+      const isNewWord = existsIdx < 0;
+      const srsCarry = {};
+      if (prev) {
+        for (const k of ["srsReps", "srsEase", "srsInterval", "srsNextAt", "srsLastAt", "mastered"]) {
+          if (prev[k] !== undefined) srsCarry[k] = prev[k];
+        }
+      }
+      const pickArr = (a, b) => (Array.isArray(a) && a.length > 0 ? a : Array.isArray(b) ? b : []);
+
+      const entry = {
+        ...srsCarry,
+        word,
+        baseForm: String(raw.baseForm || prev?.baseForm || "").trim(),
+        lang: detectedLang,
+        sourceLang: detectedLang,
+        pron: pron || prev?.pron || "",
+        pos: pos && pos !== "Từ vựng" ? pos : (prev?.pos || pos || "Từ vựng"),
+        posCategory: String(raw.posCategory || prev?.posCategory || "").trim(),
+        meaning: meaning || prev?.meaning || "",
+        meanings: pickArr(raw.meanings, prev?.meanings),
+        usage: String(raw.usage || prev?.usage || "").trim(),
+        note: String(raw.note || prev?.note || "").trim(),
+        sentence: sentence || prev?.sentence || "",
+        cefr: String(raw.cefr || prev?.cefr || "").trim(),
+        posVariants: pickArr(raw.posVariants, prev?.posVariants),
+        examples: pickArr(raw.examples, prev?.examples),
+        funFact: String(raw.funFact || prev?.funFact || "").trim(),
+        collocations: pickArr(raw.collocations, prev?.collocations),
+        savedAt: prev?.savedAt || Date.now(),
+        ...(prev ? { updatedAt: Date.now() } : {})
+      };
+
+      if (!isNewWord) {
+        list[existsIdx] = entry;
+      } else {
+        list.unshift(entry);
+      }
+
+      const storagePatch = { savedVocab: list.slice(0, 300) };
+      if (isNewWord) {
+        const d = new Date();
+        const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const prevStats =
+          stored.toadStats && typeof stored.toadStats === "object"
+            ? stored.toadStats
+            : { xp: 0, streakDays: 0, lastStudyDate: "" };
+        let streakDays = Math.max(0, Number(prevStats.streakDays) || 0);
+        if (prevStats.lastStudyDate !== today) {
+          const prevDate = prevStats.lastStudyDate ? new Date(`${prevStats.lastStudyDate}T00:00:00Z`) : null;
+          const todayDate = new Date(`${today}T00:00:00Z`);
+          const diffDays =
+            prevDate && !Number.isNaN(prevDate.getTime())
+              ? Math.round((todayDate.getTime() - prevDate.getTime()) / 86400000)
+              : 99;
+          streakDays = diffDays === 1 ? streakDays + 1 : 1;
+        } else if (streakDays <= 0) {
+          streakDays = 1;
+        }
+        storagePatch.toadStats = {
+          xp: Math.max(0, (Number(prevStats.xp) || 0) + 5),
+          streakDays,
+          lastStudyDate: today
+        };
+      }
+
+      await new Promise((resolve) => {
+        try {
+          if (!chrome?.storage?.local?.set) return resolve();
+          chrome.storage.local.set(storagePatch, resolve);
+        } catch {
+          resolve();
+        }
+      });
+      syncSrsDueBadge();
+      return { ok: true, entry, isNewWord };
+    })()
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err?.message || "SAVE_VOCAB_FAILED" }));
     return true;
   }
 
@@ -3434,7 +3572,16 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
             const status =
               Number(err?.status) ||
               (isBillingError(err) ? 403 : isQuotaError(err) ? 429 : isAuthError(err) ? 401 : 500);
-            if (isBillingError(err) || isQuotaError(err) || isAuthError(err)) {
+            if (
+              status === 429 ||
+              status === 401 ||
+              status === 402 ||
+              status === 403 ||
+              isBillingError(err) ||
+              isQuotaError(err) ||
+              isAuthError(err) ||
+              isSilentQuotaOrTransientError(err)
+            ) {
               markKeyCooldown(k, err);
             }
             return {
@@ -3547,6 +3694,26 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
     chrome.storage.local.remove(["translationCache"]);
     sendResponse({ ok: true });
     return true;
+  }
+
+  if (msg.type === "CLEAR_TRANSLATE_CACHE") {
+    let cleared = 0;
+    for (const k of Array.from(cache.keys())) {
+      if (!String(k).startsWith("dict:")) {
+        cache.delete(k);
+        cleared++;
+      }
+    }
+    try {
+      if (cache.size === 0) {
+        chrome.storage?.local?.remove?.(["translationCache"]);
+      } else if (cleared > 0) {
+        const entries = Array.from(cache.entries()).slice(-MAX_CACHE_SIZE);
+        chrome.storage?.local?.set?.({ translationCache: entries });
+      }
+    } catch {}
+    sendResponse({ ok: true, cleared });
+    return false;
   }
 
   if (msg.type === "GET_UPDATE_STATUS") {
@@ -3666,7 +3833,10 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
 
   if (msg.type === "DISMISS_UPDATE") {
     self.VieUpdater.dismissUpdate(msg.updateId || "")
-      .then(() => sendResponse({ ok: true }))
+      .then(() => {
+        syncSrsDueBadge();
+        sendResponse({ ok: true });
+      })
       .catch(() => sendResponse({ ok: false }));
     return true;
   }
@@ -3872,9 +4042,66 @@ async function runAutoUpdateCycle({ forceGithub = false } = {}) {
   }
 }
 
-// Khởi tạo chữ ký ổ cứng, khôi phục nạp nóng tab sau khi reload, và đặt lịch kiểm tra GitHub 2 phút/lần
+function syncSrsDueBadge({ skipUpdateCheck = false } = {}) {
+  try {
+    if (
+      typeof chrome === "undefined" ||
+      !chrome.action ||
+      typeof chrome.action.setBadgeText !== "function" ||
+      !chrome.storage?.local?.get
+    ) {
+      return;
+    }
+    chrome.storage.local.get(
+      { savedVocab: [], vieUpdateState: null, autoCheckUpdates: true },
+      (res) => {
+        try {
+          if (!skipUpdateCheck) {
+            const uv = res?.vieUpdateState;
+            const updateId = uv?.remoteCommitSha || (uv?.remoteVersion ? `v${uv.remoteVersion}` : "");
+            const updateBadgeActive = Boolean(
+              res?.autoCheckUpdates !== false &&
+              uv?.hasUpdate &&
+              updateId &&
+              uv.dismissedCommitSha !== updateId
+            );
+            if (updateBadgeActive) {
+              if (typeof chrome.action.setBadgeBackgroundColor === "function") {
+                Promise.resolve(chrome.action.setBadgeBackgroundColor({ color: "#f59e0b" })).catch(() => {});
+              }
+              Promise.resolve(chrome.action.setBadgeText({ text: "MỚI" })).catch(() => {});
+              return;
+            }
+          }
+          const list = Array.isArray(res?.savedVocab) ? res.savedVocab : [];
+          const now = Date.now();
+          const dueCount = list.filter(
+            (item) => item && typeof item === "object" && (!item.srsNextAt || Number(item.srsNextAt) <= now)
+          ).length;
+          if (dueCount > 0) {
+            if (typeof chrome.action.setBadgeBackgroundColor === "function") {
+              Promise.resolve(chrome.action.setBadgeBackgroundColor({ color: "#0ea5e9" })).catch(() => {});
+            }
+            Promise.resolve(
+              chrome.action.setBadgeText({ text: dueCount > 99 ? "99+" : String(dueCount) })
+            ).catch(() => {});
+          } else {
+            Promise.resolve(chrome.action.setBadgeText({ text: "" })).catch(() => {});
+          }
+        } catch {}
+      }
+    );
+  } catch {}
+}
+self.VieSyncDueBadge = syncSrsDueBadge;
+
+// Khởi tạo chữ ký ổ cứng, khôi phục nạp nóng tab sau khi reload, và đặt lịch kiểm tra GitHub 2 phút/ần
 if (typeof chrome !== "undefined" && chrome.runtime?.id) {
   self.VieUpdater?.captureBootDiskSignature?.().catch(() => {});
+  syncSrsDueBadge();
+  try {
+    chrome.runtime?.onStartup?.addListener?.(() => syncSrsDueBadge());
+  } catch {}
 
   if (chrome.storage?.local) {
     chrome.storage.local.get({ viePendingHotReinject: null }, (res) => {
@@ -3946,10 +4173,14 @@ self.VieStorage?.onChanged?.((changes) => {
       }
     }
   }
+  if ("savedVocab" in changes || "vieUpdateState" in changes) {
+    syncSrsDueBadge();
+  }
 });
 
 // Context Menu (Right click to translate selected text or whole webpage)
 chrome.runtime.onInstalled.addListener((details) => {
+  syncSrsDueBadge();
   chrome.contextMenus.create({
     id: "vie_translate_selection",
     title: "🐸 Dịch với VIE-Translate Toad",

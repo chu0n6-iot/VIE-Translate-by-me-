@@ -178,6 +178,16 @@
         if (!res.ok) return [...FALLBACK_GEMINI_MODELS];
         const data = await res.json();
         const list = (data?.models || [])
+          .filter((m) => {
+            if (!m) return false;
+            if (
+              Array.isArray(m.supportedGenerationMethods) &&
+              !m.supportedGenerationMethods.includes("generateContent")
+            ) {
+              return false;
+            }
+            return true;
+          })
           .map((m) => (m.name || "").replace(/^models\//, ""))
           .filter((id) => id && scoreGeminiModel(id) > 0)
           .sort((a, b) => scoreGeminiModel(b) - scoreGeminiModel(a));

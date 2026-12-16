@@ -1,5 +1,19 @@
 # Changelog — VIE-Translate (Translate Toad AI)
 
+## [2.2.0] - 2026-12-15 (Round 3 Stability, Mobile Landscape, Cloze SRS & Local AI Scan)
+
+### ✨ Tính năng Mới (Round 3)
+- **Cloze Quiz & Slow TTS (`popup/popup.html`, `popup/popup.js`, `background/background.js`)**: Bổ sung chế độ `🧩 Điền từ` (che từ vựng trong câu ví dụ kèm gợi ý/kiểm tra), nút nghe chậm `🐢 0.75x`, và đồng bộ số thẻ SRS cần ôn lên icon badge (không ghi đè badge `"MỚI"`).
+- **Local AI Port Scanner & Capability Badges (`popup/ollama.js`, `popup/openai.js`, `popup/whisper.js`, `background/background.js`)**: Nút `🔍 Quét AI Local` tự dò cổng `11434`/`1234`/`1337`/`8000`/`8001` (phân biệt `/v1/models` với Whisper `/health`), gắn nhãn `Vision`/`Text`/`Embed`, ép `forceRefresh: true` khi test Ollama và thêm `CLEAR_TRANSLATE_CACHE` khi đổi model.
+- **Bilingual Transcript, Touch Gestures & Selection `⭐` Lock (`content/player-toolbar.js`, `content/content.js`, `content/captions.js`, `content/dom.js`)**: Hydrate bản dịch từ `VieContent.getCachedTranslation` và thêm nút `🔁` lặp từng câu trong `📜 Bản ghi`; vuốt ngang `±1` câu (`stepCue`) & chạm đúp lặp câu (`loopCurrentCue`); khóa trạng thái `⭐ Đã lưu` qua preview → AI final.
+- **Compact Stream Chat & Tone Chips (`content/chat-translate.js`, `content/overlay.css`)**: Thêm chế độ `💬 Gọn` (`.vie-chat-compact`) và chip giọng điệu (`Tự nhiên` / `Lịch sự` / `Hài hước`) cho ô nhập chat.
+
+### 🔧 Sửa lỗi (Round 3)
+- **Video & Mobile Landscape (`content/player-toolbar.js`, `content/dom.js`, `content/overlay.css`, `content/content.js`, `content/captions.js`)**: Portal bottom-sheet khi `vh <= 480` (`812x375` landscape) và hỗ trợ `--vie-vi-max` lên `26px` cho khung cao `>= 800px`; sửa kẹt ẩn phụ đề cùng chữ sau 5s im lặng (`autoHiddenForSilence`); kích hoạt `activeCueTiming` + `hasTimedCueActive` cho HTML5 `<track>` Auto-Pause tại `cue.end`.
+- **Manga, Web & Chat (`content/manga.js`, `content/overlay.css`, `content/webpage.js`, `content/chat-translate.js`)**: Sửa crash `paintSingleBubbleRecord` trong `repaintCaptureCanvas` sang 2-pass `paintBubbleBackground` + `paintBubbleText`; mở `overflow: visible` cho `.vie-manga-region`; nối `SAVE_VOCAB` (+5 XP, dedupe) cho X-Ray; ưu tiên font hỗ trợ dấu tiếng Việt trước `Anime Ace BB`; hỗ trợ nested `<li>` `[[NT_n]]`, sibling sau Notion `contenteditable`, Gmail `div.a3s`, Twitch `[data-a-target="chat-message-text"]`/`[data-a-target="chat-input"]` và YT `#input[contenteditable]`.
+- **API & Failover (`api/gemini.js`, `background/background.js`)**: Sửa `ReferenceError: apiKey` trong `transcribeSegmentsWithGeminiAudio` sang `geminiKey`; lọc model thiếu `generateContent` khi discovery và ưu tiên `models[0]` trong `TEST_API`/`AUTO_IMPORT_API_KEY`; đồng bộ `verifiedKey` & xóa model cũ trong `promoteWorkingKey`, gắn cooldown khi `TEST_ALL_POOL_KEYS` gặp `503/429/403`.
+- **Kiểm tra Tự động (`test/run_tests.js`)**: Nâng bộ test lên **72/72 bài kiểm tra đạt 100% PASSED**.
+
 ## [2.1.0] - 2026-12-10 (Round 2 Stability, Learning Studio & Multi-Platform Polish)
 
 ### ✨ Tính năng Mới (Round 2)

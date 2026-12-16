@@ -8113,6 +8113,820 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 76 (Tự động hóa Zero-Manual, Vision Failover & 0-Key Guard) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 76 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 77. Test Round 3 Video, Mobile, Manga, Web & Chat Regression & Features ---
+console.log("7️⃣7️⃣ Kiểm tra hồi quy & tính năng Round 3 (Video/Mobile landscape, Silence recovery, Track Auto-Pause, Manga X-Ray/Font, Chat & Webpage)...");
+await (async () => {
+  const makeEl71 = (tag = "div", cls = "") => {
+    const classes = new Set(String(cls || "").split(/\s+/).filter(Boolean));
+    const listeners = {};
+    const attrs = {};
+    const styleProps = {};
+    let _innerHTML = "";
+    const el = {
+      tagName: tag.toUpperCase(),
+      children: [],
+      parentElement: null,
+      parentNode: null,
+      isConnected: true,
+      dataset: {},
+      style: {
+        setProperty: (k, v) => { styleProps[k] = String(v); },
+        getPropertyValue: (k) => styleProps[k] || ""
+      },
+      classList: {
+        add: (...cs) => cs.forEach((c) => c && classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => {
+          const next = f === undefined ? !classes.has(c) : Boolean(f);
+          if (next) classes.add(c); else classes.delete(c);
+          return next;
+        },
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      removeAttribute: (k) => { delete attrs[k]; },
+      appendChild: (ch) => {
+        if (!ch) return ch;
+        if (ch.parentElement && ch.parentElement !== el) ch.remove?.();
+        ch.parentElement = el;
+        ch.parentNode = el;
+        ch.isConnected = true;
+        el.children.push(ch);
+        return ch;
+      },
+      insertBefore: (ch, ref) => {
+        if (!ch) return ch;
+        if (ch.parentElement && ch.parentElement !== el) ch.remove?.();
+        ch.parentElement = el;
+        ch.parentNode = el;
+        const idx = ref ? el.children.indexOf(ref) : -1;
+        if (idx >= 0) el.children.splice(idx, 0, ch);
+        else el.children.push(ch);
+        return ch;
+      },
+      insertAdjacentElement: (pos, ch) => {
+        const p = el.parentElement;
+        if (pos === "afterend" && p) {
+          const idx = p.children.indexOf(el);
+          p.insertBefore(ch, idx >= 0 ? p.children[idx + 1] || null : null);
+        }
+        return ch;
+      },
+      remove: () => {
+        if (el.parentElement) {
+          const i = el.parentElement.children.indexOf(el);
+          if (i >= 0) el.parentElement.children.splice(i, 1);
+          el.parentElement = null;
+          el.parentNode = null;
+        }
+        el.isConnected = false;
+      },
+      contains: (node) => {
+        let cur = node;
+        while (cur) {
+          if (cur === el) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      },
+      closest: (sel) => {
+        const parts = String(sel).split(",").map((s) => s.trim()).filter(Boolean);
+        let cur = el;
+        while (cur) {
+          if (parts.some((p) => cur.matches(p))) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      matches: (sel) => {
+        const parts = String(sel).split(",").map((s) => s.trim().replace(/^:scope\s*>\s*/, "")).filter(Boolean);
+        return parts.some((p) => {
+          if (p === "*") return true;
+          let rest = p;
+          const tagM = rest.match(/^([a-zA-Z0-9_-]+)/);
+          if (tagM) {
+            if (el.tagName !== tagM[1].toUpperCase()) return false;
+            rest = rest.slice(tagM[0].length);
+          }
+          while (rest.length) {
+            if (rest.startsWith(".")) {
+              const m = rest.match(/^\.([a-zA-Z0-9_-]+)/);
+              if (!m || !classes.has(m[1])) return false;
+              rest = rest.slice(m[0].length);
+            } else if (rest.startsWith("#")) {
+              const m = rest.match(/^#([a-zA-Z0-9_-]+)/);
+              if (!m || el.id !== m[1]) return false;
+              rest = rest.slice(m[0].length);
+            } else if (rest.startsWith("[")) {
+              const m = rest.match(/^\[([a-zA-Z0-9_-]+)(?:=["']?([^"'\]]*)["']?)?\]/);
+              if (!m) return false;
+              const camel = m[1].replace(/^data-/, "").replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+              const val = el.getAttribute(m[1]) ?? (m[1].startsWith("data-") && camel in el.dataset ? String(el.dataset[camel]) : null);
+              if (m[2] === undefined ? val === null : val !== m[2]) return false;
+              rest = rest.slice(m[0].length);
+            } else {
+              return false;
+            }
+          }
+          return true;
+        });
+      },
+      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+      querySelectorAll: (sel) => {
+        const out = [];
+        const walk = (node) => {
+          for (const ch of node.children) {
+            if (ch.matches(sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); },
+      dispatchEvent: (evObj) => {
+        const list = listeners[evObj?.type] || [];
+        for (const fn of list) fn(evObj);
+      },
+      click: () => {
+        const list = listeners.click || [];
+        for (const fn of list) fn({ type: "click", target: el, currentTarget: el, preventDefault: () => {}, stopPropagation: () => {} });
+      },
+      get nextElementSibling() {
+        if (!el.parentElement) return null;
+        const idx = el.parentElement.children.indexOf(el);
+        return idx >= 0 ? el.parentElement.children[idx + 1] || null : null;
+      },
+      get nextSibling() { return el.nextElementSibling; },
+      get innerHTML() { return _innerHTML; },
+      set innerHTML(v) { _innerHTML = String(v || ""); },
+      get className() { return Array.from(classes).join(" "); },
+      set className(v) {
+        classes.clear();
+        String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 812, height: 375, right: 812, bottom: 375 })
+    };
+    return el;
+  };
+
+  // 71A: BUG-R3-VM-01 & shared CSS (overflow:visible, max-height:480px sheet, 26px clamp, portal at vh<=480)
+  const css71 = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+  const mangaRegCss = css71.match(/\.vie-manga-region\s*\{[^}]*\}/);
+  assert.ok(mangaRegCss && mangaRegCss[0].includes("overflow: visible") && !mangaRegCss[0].includes("overflow: hidden"), ".vie-manga-region phải dùng overflow: visible!");
+  assert.ok(css71.includes("(max-height: 480px)") && css71.includes("--vie-vi-max") && css71.includes("26px"), "overlay.css phải có @media (max-height: 480px) và hỗ trợ clamp 26px!");
+  assert.ok(css71.includes("width: fit-content;"), "overlay.css phải giữ width: fit-content!");
+  assert.ok(css71.includes(".vie-chat-bilingual-card.vie-chat-compact") && css71.includes(".vie-chat-tone-chips") && css71.includes(".vie-transcript-row-wrap") && css71.includes(".vie-transcript-loop-btn"), "overlay.css phải có CSS R3 cho compact chat, tone chips và transcript loop!");
+
+  const body71 = makeEl71("body");
+  const html71 = makeEl71("html");
+  const player71 = makeEl71("div", "vie-player-host");
+  const video71 = makeEl71("video");
+  video71.currentTime = 1.2;
+  video71.paused = false;
+  video71.ended = false;
+  video71._container = player71;
+  player71.appendChild(video71);
+  body71.appendChild(player71);
+
+  const doc71 = {
+    documentElement: html71,
+    body: body71,
+    addEventListener: () => {},
+    createElement: (t) => makeEl71(t),
+    querySelectorAll: (s) => body71.querySelectorAll(s),
+    getElementById: (id) => body71.querySelectorAll("*").find((n) => n.id === id) || null
+  };
+
+  const cachedMap71 = new Map([["Hello R3", { vi: "Xin chào bản ghi" }]]);
+  const ctxTb71 = createSandbox({
+    innerWidth: 812,
+    innerHeight: 375,
+    matchMedia: (q) => ({ matches: q.includes("hover: none") || q.includes("pointer: coarse") }),
+    getComputedStyle: () => ({ position: "relative", overflow: "visible", overflowX: "visible", overflowY: "visible" }),
+    document: doc71,
+    addEventListener: () => {},
+    chrome: { runtime: { id: "t71", getURL: (p) => `chrome-extension://t71/${p}` } }
+  });
+  ctxTb71.VieStorage = {
+    DEFAULT_SETTINGS: { enabled: true, dualSub: true, targetLang: "vi", translationStyle: "natural", subSize: "100", subBoxFit: "auto", subBgStyle: "toad", subBottomPos: "6", provider: "gemini" },
+    SUPPORTED_LANGUAGES: [{ code: "vi", label: "🇻🇳 Tiếng Việt", name: "Tiếng Việt" }],
+    setSettings: () => {}
+  };
+  ctxTb71.VieDOM = { getContainer: (v) => v._container, applySettingsToDOM: () => {}, playUiSound: () => {} };
+  const cues71 = [{ start: 1.0, end: 3.5, text: "Hello R3" }, { start: 4.0, end: 6.0, text: "Next line" }];
+  let loopedArgs71 = null;
+  ctxTb71.VieCaptions = {
+    ytCueState: { cues: cues71, isLyrics: false },
+    getActiveCuesForVideo: () => cues71,
+    getVideoState: () => ({ subMuted: false, subSyncOffset: 0, syncedCues: cues71, hasReceivedAnySubtitle: true }),
+    loopCueByTime: (_v, s, e) => { loopedArgs71 = [s, e]; }
+  };
+  ctxTb71.VieContent = {
+    getCachedTranslation: (txt) => cachedMap71.get(txt) || null
+  };
+  loadModule(ctxTb71, "content/player-toolbar.js");
+
+  const inst71 = ctxTb71.ViePlayerToolbar.mountForVideo(video71, ctxTb71.VieStorage.DEFAULT_SETTINGS);
+  inst71.button.click();
+  assert.strictEqual(inst71.panel.classList.contains("vie-panel-portaled"), true, "812x375 landscape (vh<=480) phải portal .vie-player-panel!");
+  assert.strictEqual(inst71.panel.classList.contains("vie-panel-bottom-sheet"), true, "812x375 landscape phải bật bottom-sheet!");
+  assert.strictEqual(inst71.panel.style.position, "fixed");
+
+  // Transcript Drawer bilingual hydration + row loop button (IDEA-R3-VM-02)
+  const navTarget71 = { dataset: { nav: "transcript" }, closest: (s) => (s.includes("[data-nav]") ? navTarget71 : null) };
+  inst71.panel.dispatchEvent({ type: "click", target: navTarget71, preventDefault: () => {}, stopPropagation: () => {} });
+  assert.ok(inst71.panel.innerHTML.includes("Xin chào bản ghi"), "Bản ghi phải tự hydrate bản dịch từ VieContent.getCachedTranslation!");
+  assert.ok(inst71.panel.innerHTML.includes("vie-transcript-loop-btn") && inst71.panel.innerHTML.includes('data-loop-cue="1.00,3.50"'), "Bản ghi phải có nút 🔁 lặp từng câu!");
+  const loopTarget71 = { dataset: { loopCue: "1.00,3.50" }, closest: (s) => (s.includes("[data-loop-cue]") ? loopTarget71 : null) };
+  inst71.panel.dispatchEvent({ type: "click", target: loopTarget71, preventDefault: () => {}, stopPropagation: () => {} });
+  assert.deepStrictEqual(loopedArgs71, [1, 3.5]);
+
+  // 71B: BUG-R3-VM-02 (silence auto-hide recovery) & IDEA-R3-VM-01 (getCachedTranslation)
+  const timeouts71 = [];
+  const overlayClasses71 = new Set();
+  const renderedVi71 = [];
+  const overlay71 = {
+    classList: {
+      add: (c) => overlayClasses71.add(c),
+      remove: (c) => overlayClasses71.delete(c),
+      contains: (c) => overlayClasses71.has(c)
+    },
+    dataset: {},
+    querySelector: (s) => (s === ".vie-orig" || s === ".vie-vi" ? { style: {}, classList: { toggle: () => {} } } : null),
+    matches: () => false
+  };
+  const st71c = { subMuted: false, lastSendAt: 0, reqSeq: 0, lastRenderedSeq: 0, lastFinalRenderedSeq: 0 };
+  const vid71c = { paused: false, ended: false, _vieOverlay: overlay71, addEventListener: () => {} };
+  const ctxCon71 = createSandbox({
+    setTimeout: (fn, ms) => { const id = timeouts71.length + 1; timeouts71.push({ id, fn, ms, cleared: false }); return id; },
+    clearTimeout: (id) => { const x = timeouts71.find((t) => t.id === id); if (x) x.cleared = true; },
+    addEventListener: () => {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    chrome: {
+      runtime: {
+        id: "t71c",
+        sendMessage: (msg, cb) => cb({ vi: msg.fastPreviewOnly ? "Đợi đây" : "Đợi ở đây", isFinalAi: !msg.fastPreviewOnly }),
+        onMessage: { addListener: () => {} }
+      },
+      storage: { local: { get: (d, cb) => cb({ ...d, enabled: true, dualSub: true, targetLang: "vi" }), set: () => {} }, onChanged: { addListener: () => {} } }
+    },
+    document: { readyState: "complete", getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {}, body: { appendChild: () => {} } }
+  });
+  ctxCon71.VieStorage = {
+    DEFAULT_SETTINGS: { enabled: true, dualSub: true, provider: "gemini", targetLang: "vi", secondaryLang: "orig" },
+    getSettings: async () => ({ enabled: true, dualSub: true, provider: "gemini", targetLang: "vi", secondaryLang: "orig" }),
+    onChanged: () => {},
+    getCacheKey: (t, s) => `${s?.targetLang || "vi"}:${t}`,
+    isAiMetaOrPromptLeak: () => false
+  };
+  ctxCon71.VieDOM = {
+    applySettingsToDOM: () => {},
+    getOrCreateOverlay: () => overlay71,
+    hideOverlay: () => { overlayClasses71.add("vie-hidden"); },
+    formatSubtitleDecorations: (o, v) => ({ formattedOrig: o, formattedVi: v }),
+    renderInteractiveWords: () => {},
+    renderStableViText: (_el, t) => renderedVi71.push(t)
+  };
+  ctxCon71.VieCaptions = {
+    getVideoState: () => st71c,
+    normalizeSubtitleText: (t) => String(t || "").trim(),
+    getVideoTitle: () => "Movie",
+    recordLiveHistoryCue: () => {},
+    updateOverlaySyncUI: () => {},
+    ensureInit: () => {},
+    attachVideo: () => {}
+  };
+  loadModule(ctxCon71, "content/content.js");
+  await new Promise((r) => setImmediate(r));
+
+  ctxCon71.VieContent.onCaptionReceived(vid71c, "Wait here", true);
+  assert.ok(ctxCon71.VieContent.getCachedTranslation("Wait here", "vi"), "VieContent.getCachedTranslation phải trả về bản dịch đã cache!");
+  const silenceTimer71 = timeouts71.filter((t) => !t.cleared && t.ms === 5000).pop();
+  assert.ok(silenceTimer71, "Phải đặt timer 5s tự ẩn im lặng!");
+  silenceTimer71.fn();
+  assert.strictEqual(st71c.autoHiddenForSilence, true);
+  assert.strictEqual(overlayClasses71.has("vie-hidden"), true);
+
+  const countBeforeResume71 = renderedVi71.length;
+  ctxCon71.VieContent.onCaptionReceived(vid71c, "Wait here", true);
+  assert.strictEqual(overlayClasses71.has("vie-hidden"), false, "Sau khi autoHiddenForSilence, câu giống hệt quay lại PHẢI hiện lại!");
+  assert.strictEqual(st71c.autoHiddenForSilence, false);
+  assert.ok(renderedVi71.length > countBeforeResume71, "Không được return sớm khóa mất phụ đề cùng nội dung!");
+
+  // 71C: BUG-R3-VM-03 (captions.js bindTextTrack cue.end Auto-Pause) & IDEA-R3-VM-01 (loopCueByTime / stepCue)
+  const intervals71 = [];
+  const capEvs71 = {};
+  const trackEvs71 = {};
+  const trackCue71 = { startTime: 0, endTime: 1.5, text: "Hold on!" };
+  const textTrack71 = {
+    kind: "subtitles",
+    mode: "showing",
+    cues: [trackCue71, { startTime: 2.0, endTime: 4.0, text: "Next cue" }],
+    activeCues: [trackCue71],
+    addEventListener: (ev, fn) => { trackEvs71[ev] = fn; }
+  };
+  const tracksList71 = [textTrack71];
+  tracksList71.addEventListener = () => {};
+  const vid71cap = {
+    currentTime: 0.3,
+    paused: false,
+    ended: false,
+    _vieAutoPause: true,
+    pause: () => { vid71cap.paused = true; },
+    play: () => { vid71cap.paused = false; return Promise.resolve(); },
+    closest: () => null,
+    addEventListener: (ev, fn) => { (capEvs71[ev] ||= []).push(fn); },
+    textTracks: tracksList71
+  };
+  const ctxCap71 = createSandbox({
+    setInterval: (fn, ms) => { const id = intervals71.length + 1; intervals71.push({ id, fn, ms, cleared: false }); return id; },
+    clearInterval: (id) => { const x = intervals71.find((i) => i.id === id); if (x) x.cleared = true; },
+    location: { hostname: "example.com", href: "https://example.com/vjs" },
+    document: { querySelectorAll: () => [], querySelector: () => null, addEventListener: () => {} },
+    addEventListener: () => {},
+    chrome: { runtime: { id: "t71cap", lastError: null, sendMessage: (_m, cb) => cb && cb({ results: {} }) } }
+  });
+  ctxCap71.VieDOM = { getContainer: () => null, hideOverlay: () => {}, closeDictAndCoach: () => {} };
+  loadModule(ctxCap71, "utils/storage.js");
+  loadModule(ctxCap71, "content/captions.js");
+
+  ctxCap71.VieCaptions.watchVideo(vid71cap, () => {});
+  const st71cap = ctxCap71.VieCaptions.getVideoState(vid71cap);
+  assert.strictEqual(st71cap.hasTimedCueActive, true, "bindTextTrack phải bật hasTimedCueActive = true!");
+  assert.strictEqual(st71cap.activeCueTiming?.end, 1.5, "bindTextTrack phải ghi activeCueTiming.end = 1.5!");
+  vid71cap.currentTime = 1.55;
+  (capEvs71.timeupdate || []).forEach((fn) => fn());
+  assert.strictEqual(vid71cap.paused, true, "Auto-Pause trên HTML5 <track> phải dừng đúng tại cue.end!");
+
+  assert.strictEqual(ctxCap71.VieCaptions.loopCueByTime(vid71cap, 2.0, 4.0), true);
+  assert.strictEqual(vid71cap._vieLoopA, 2.0);
+  assert.strictEqual(vid71cap._vieLoopB, 4.0);
+  assert.strictEqual(ctxCap71.VieCaptions.loopCueByTime(vid71cap, 2.0, 4.0), false);
+  assert.strictEqual(vid71cap._vieLoopA, null);
+
+  vid71cap.currentTime = 0.5;
+  assert.strictEqual(ctxCap71.VieCaptions.stepCue(vid71cap, 1), true);
+  assert.ok(vid71cap.currentTime >= 2.0, "stepCue(+1) phải nhảy tới cue tiếp theo!");
+  assert.strictEqual(ctxCap71.VieCaptions.stepCue(vid71cap, -1), true);
+  assert.ok(vid71cap.currentTime < 1.0, "stepCue(-1) phải lùi về cue trước!");
+
+  // 71D: Selection ⭐ lock across preview -> final AI re-renders + 26px --vie-vi-max clamp
+  const docEl71d = makeEl71("html");
+  let hdrSaveBtn71 = null;
+  let bubbleEl71 = null;
+  const domCtx71 = createSandbox({
+    innerWidth: 1280,
+    innerHeight: 800,
+    scrollX: 0,
+    scrollY: 0,
+    speechSynthesis: { getVoices: () => [], cancel: () => {}, speak: () => {} },
+    getComputedStyle: () => ({ position: "relative" }),
+    document: {
+      documentElement: docEl71d,
+      addEventListener: () => {},
+      querySelectorAll: () => [],
+      createElement: (tag) => {
+        const node = makeEl71(tag);
+        const origDesc = Object.getOwnPropertyDescriptor(node, "innerHTML");
+        Object.defineProperty(node, "innerHTML", {
+          get: () => origDesc.get.call(node),
+          set: (html) => {
+            origDesc.set.call(node, html);
+            if (String(html).includes("vie-quick-save-hdr-btn")) {
+              bubbleEl71 = node;
+              hdrSaveBtn71 = makeEl71("button", String(html).includes("⭐ Đã lưu") ? "vie-quick-mini-btn vie-quick-save-hdr-btn vie-dict-saved saved" : "vie-quick-mini-btn vie-quick-save-hdr-btn");
+              hdrSaveBtn71.textContent = String(html).includes("⭐ Đã lưu") ? "⭐ Đã lưu" : "⭐";
+              node.children.push(hdrSaveBtn71);
+            }
+          }
+        });
+        return node;
+      }
+    },
+    chrome: {
+      runtime: { id: "t71d", sendMessage: (_m, cb) => cb && cb({ ok: true }) },
+      storage: { local: { get: (_d, cb) => cb({ savedVocab: [] }), set: (_u, cb) => cb && cb() }, onChanged: { addListener: () => {} } }
+    }
+  });
+  loadModule(domCtx71, "utils/storage.js");
+  loadModule(domCtx71, "content/dom.js");
+
+  domCtx71.VieDOM.showQuickTranslatePopup("ephemeral", { x: 120, y: 120 }, { vi: "thoáng qua", provider: "gtx" });
+  hdrSaveBtn71.click();
+  assert.strictEqual(bubbleEl71.dataset.savedLocked, "1");
+  domCtx71.VieDOM.showQuickTranslatePopup("ephemeral", { x: 120, y: 120 }, { vi: "ngắn ngủi, thoáng qua", provider: "gemini" });
+  assert.strictEqual(hdrSaveBtn71.textContent, "⭐ Đã lưu", "Khi AI trả về đè preview, nút ⭐ Đã lưu phải giữ nguyên!");
+
+  const ov71d = makeEl71("div", "vie-overlay");
+  const parent71d = makeEl71("div");
+  parent71d.getBoundingClientRect = () => ({ left: 0, top: 0, width: 2560, height: 1080, right: 2560, bottom: 1080 });
+  parent71d.appendChild(ov71d);
+  const domCtx71ov = createSandbox({
+    getComputedStyle: () => ({ position: "relative" }),
+    document: { addEventListener: () => {}, querySelectorAll: (s) => (s === ".vie-overlay" ? [ov71d] : []) }
+  });
+  loadModule(domCtx71ov, "utils/storage.js");
+  loadModule(domCtx71ov, "content/dom.js");
+  domCtx71ov.VieDOM.applySettingsToDOM({ enabled: true, dualSub: true, targetLang: "vi", secondaryLang: "orig" });
+  assert.strictEqual(ov71d.style.getPropertyValue("--vie-vi-max"), "26px", "Player >= 800px phải nâng --vie-vi-max lên 26px!");
+
+  // 71E: BUG-R3-MWC-01/02/03 & IDEA-R3-MWC-01/02/03 (Manga, Chat, Webpage)
+  const mangaSrc71 = fs.readFileSync(path.join(ROOT_DIR, "content/manga.js"), "utf8");
+  assert.strictEqual(mangaSrc71.includes("paintSingleBubbleRecord"), false, "manga.js không được gọi hàm đã xóa paintSingleBubbleRecord!");
+  assert.ok(mangaSrc71.includes("paintBubbleBackground") && mangaSrc71.includes("paintBubbleText"), "manga.js phải dùng pipeline 2-pass paintBubbleBackground + paintBubbleText!");
+
+  const mangaMsgs71 = [];
+  const mangaBody71 = makeEl71("body");
+  const ctxManga71 = createSandbox({
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { hostname: "example.com", pathname: "/read", search: "", href: "https://example.com/read" },
+    document: {
+      title: "Manga R3",
+      body: mangaBody71,
+      createElement: (t) => makeEl71(t),
+      querySelectorAll: (s) => mangaBody71.querySelectorAll(s),
+      getElementById: () => null,
+      addEventListener: () => {}
+    },
+    chrome: {
+      runtime: {
+        id: "t71m",
+        sendMessage: (msg, cb) => {
+          mangaMsgs71.push(msg);
+          if (msg.type === "LOOKUP_WORD") cb({ ok: true, word: msg.word, meaning: "chạy", pos: "Verb", pron: "hashiru" });
+          else if (msg.type === "SAVE_VOCAB") cb({ ok: true, entry: msg.entry });
+          else cb({ ok: true });
+        },
+        onMessage: { addListener: () => {} }
+      }
+    }
+  });
+  loadModule(ctxManga71, "content/manga.js");
+  assert.notStrictEqual(ctxManga71.VieManga.pickComicFont({ vi: "ĐƯỢC RỒI!" }), "Anime Ace BB", "Chữ tiếng Việt có dấu phải ưu tiên font hỗ trợ đầy đủ dấu trước Anime Ace BB!");
+  const xrayCard = ctxManga71.VieManga.openMangaXrayCard(makeEl71("div"), "走るよ", "Chạy thôi");
+  const tokBtn71 = xrayCard.querySelectorAll("button").find((b) => b.textContent === "走るよ" || b.textContent === "走る");
+  assert.ok(tokBtn71, "X-Ray card phải tạo nút từng từ!");
+  tokBtn71.click();
+  await new Promise((r) => setTimeout(r, 10));
+  const lookupSent71 = mangaMsgs71.find((m) => m.type === "LOOKUP_WORD");
+  assert.ok(lookupSent71 && lookupSent71.sentence === "走るよ", "openMangaXrayCard phải gửi kèm sentence khi tra từ!");
+  const saveXrayBtn = xrayCard.querySelectorAll("button").find((b) => b.textContent.includes("Lưu"));
+  saveXrayBtn.click();
+  await new Promise((r) => setTimeout(r, 10));
+  const saveVocabSent71 = mangaMsgs71.find((m) => m.type === "SAVE_VOCAB");
+  assert.ok(saveVocabSent71 && saveVocabSent71.entry?.sentence === "走るよ", "Nút ⭐ Lưu trong X-Ray phải gửi SAVE_VOCAB!");
+
+  // Chat-translate R3
+  const chatBody71 = makeEl71("body");
+  const chatHtml71 = makeEl71("html");
+  const ytParent71 = makeEl71("div");
+  const ytInp71 = makeEl71("div");
+  ytInp71.id = "input";
+  ytInp71.setAttribute("contenteditable", "");
+  ytParent71.appendChild(ytInp71);
+  const twParent71 = makeEl71("div");
+  const twInp71 = makeEl71("textarea");
+  twInp71.setAttribute("data-a-target", "chat-input");
+  twParent71.appendChild(twInp71);
+  chatBody71.appendChild(ytParent71);
+  chatBody71.appendChild(twParent71);
+
+  const chatSentMsgs71 = [];
+  const ctxChat71 = createSandbox({
+    MutationObserver: class { observe() {} disconnect() {} },
+    document: {
+      documentElement: chatHtml71,
+      body: chatBody71,
+      head: makeEl71("head"),
+      createElement: (t) => makeEl71(t),
+      getElementById: (id) => chatBody71.querySelectorAll("*").find((n) => n.id === id) || null,
+      querySelector: (sel) => (sel.includes("chat-input") || sel.includes("#input") ? ytInp71 : null),
+      querySelectorAll: (sel) => {
+        if (sel.includes("chat-input") || sel.includes("#input")) return [ytInp71, twInp71];
+        if (sel.includes("chat-message-text")) return [];
+        return chatBody71.querySelectorAll(sel);
+      },
+      addEventListener: () => {}
+    },
+    chrome: {
+      runtime: { id: "t71chat", sendMessage: (m, cb) => { chatSentMsgs71.push(m); cb && cb({ vi: "Translated" }); }, onMessage: { addListener: () => {} } },
+      storage: { local: { get: (_d, cb) => cb({ targetLang: "vi", chatReplyLang: "en" }), set: () => {} }, onChanged: { addListener: () => {} } }
+    }
+  });
+  loadModule(ctxChat71, "content/chat-translate.js");
+  assert.ok(ctxChat71.VieChatTranslate.BUBBLE_SELECTOR.includes('[data-a-target="chat-message-text"]'), "BUBBLE_SELECTOR phải có [data-a-target='chat-message-text']!");
+  assert.ok(ctxChat71.VieChatTranslate.COMPOSER_INPUT_SELECTOR.includes('#input[contenteditable=""]') && ctxChat71.VieChatTranslate.COMPOSER_INPUT_SELECTOR.includes('textarea[data-a-target="chat-input"]'));
+  ctxChat71.VieChatTranslate.enable();
+  ctxChat71.VieChatTranslate.attachComposerHelpers(ctxChat71.document);
+  assert.strictEqual(ytParent71.querySelectorAll(".vie-chat-tone-chips").length, 1, "YT Live #input[contenteditable=''] phải gắn được composer + tone chips!");
+  assert.strictEqual(twParent71.querySelectorAll(".vie-chat-tone-chip").length, 3, "Twitch chat-input phải gắn đủ 3 tone chips!");
+  const politeChip = twParent71.querySelectorAll(".vie-chat-tone-chip").find((b) => b.dataset.replyTone === "polite");
+  politeChip.click();
+  assert.strictEqual(politeChip.classList.contains("active"), true);
+  ctxChat71.VieChatTranslate.setCompactMode(true);
+  assert.strictEqual(chatHtml71.classList.contains("vie-chat-compact"), true);
+  ctxChat71.VieChatTranslate.disable();
+
+  // Webpage R3: nested <li> token preservation, Notion sibling injection, Gmail div.a3s
+  const webSrc71 = fs.readFileSync(path.join(ROOT_DIR, "content/webpage.js"), "utf8");
+  assert.ok(webSrc71.includes("div.a3s div:not(:has(") && webSrc71.includes("div.a3s:not(:has("), "webpage.js phải hỗ trợ Gmail div.a3s!");
+
+  const webBody71 = makeEl71("body");
+  const webDoc71 = {
+    documentElement: makeEl71("html"),
+    body: webBody71,
+    createElement: (t) => makeEl71(t),
+    createTextNode: (txt) => ({ nodeType: 3, textContent: txt }),
+    querySelectorAll: () => []
+  };
+  const ctxWeb71 = createSandbox({ document: webDoc71, addEventListener: () => {} });
+  loadModule(ctxWeb71, "content/webpage.js");
+
+  // Nested <li> with cloneNode keeping outer <code> as [[NT_0]] and stripping nested <ul>
+  const nestedUl = makeEl71("ul");
+  const outerLi71 = makeEl71("li");
+  outerLi71.appendChild(nestedUl);
+  const codeNode71 = {
+    isConnected: true,
+    outerHTML: "<code>npm test</code>",
+    parentElement: null,
+    replaceWith: (tn) => { outerLiClone._replaced = tn.textContent; }
+  };
+  const outerLiClone = {
+    querySelectorAll: (s) => (s.includes("ul") ? [nestedUl] : s.includes("code") ? [codeNode71] : []),
+    get textContent() { return `Run ${outerLiClone._replaced || "npm test"} now.`; }
+  };
+  outerLi71.cloneNode = () => outerLiClone;
+  const tokRes71 = ctxWeb71.VieWebpage.extractBlockWithTokens(outerLi71);
+  assert.ok(tokRes71.text.includes("[[NT_0]]") && tokRes71.tokens[0] === "<code>npm test</code>", "Nested <li> phải giữ nguyên [[NT_0]] token cho <code> bên ngoài!");
+
+  // Notion sibling after contenteditable="true"
+  const notionRow = makeEl71("div", "notion-text-block");
+  const ceWrap = makeEl71("div");
+  ceWrap.setAttribute("contenteditable", "true");
+  const notionLeaf = makeEl71("div");
+  notionLeaf.setAttribute("data-content-editable-leaf", "true");
+  notionLeaf.matches = (s) => s.includes("data-content-editable-leaf");
+  ceWrap.appendChild(notionLeaf);
+  notionRow.appendChild(ceWrap);
+  webBody71.appendChild(notionRow);
+
+  const injectedNotion = ctxWeb71.VieWebpage.injectTranslation(notionLeaf, "Bản dịch Notion", webDoc71, "vi");
+  assert.strictEqual(injectedNotion.parentElement, notionRow, "Bản dịch Notion phải chèn làm sibling sau contenteditable='true', không lồng vào trong!");
+  assert.strictEqual(injectedNotion.getAttribute("contenteditable"), "false");
+  assert.strictEqual(ceWrap.querySelectorAll(".vie-web-trans").length, 0);
+
+  console.log("   ✅ Đã kiểm tra xong Test 77 (Round 3 Video, Mobile, Manga, Chat & Webpage) chuẩn 100%!\n");
+})();
+
+// --- 78. Test Round 3 API, Backend & Popup Regression & Features ---
+console.log("7️⃣8️⃣ Kiểm tra hồi quy & tính năng Round 3 (Gemini Audio 503, Discovery generateContent, Pool Cooldown, SAVE_VOCAB, SRS Badge & Local Scan)...");
+await (async () => {
+  // 72A: BUG-R3-LAI-01 (transcribeSegmentsWithGeminiAudio 503 failover, zero ReferenceError) & BUG-R3-LAI-02 (filter bidiGenerateContent-only)
+  const audioCalls72 = [];
+  const ctxGem72 = createSandbox({
+    fetch: async (url) => {
+      audioCalls72.push(url);
+      if (url.includes("/v1beta/models?")) {
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: {
+            models: [
+              { name: "models/gemini-2.0-flash-live-001", supportedGenerationMethods: ["bidiGenerateContent"] },
+              { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] }
+            ]
+          }
+        });
+      }
+      if (url.includes("gemini-4-hydrogen:generateContent")) {
+        return makeMockResponse({ ok: false, status: 503, jsonData: { error: { message: "overloaded" } } });
+      }
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: {
+          candidates: [{ content: { parts: [{ text: JSON.stringify({ segments: [{ start: 0, end: 2.1, orig: "Hi", vi: "Chào" }] }) }] } }]
+        }
+      });
+    }
+  });
+  loadModule(ctxGem72, "utils/storage.js");
+  loadModule(ctxGem72, "api/gemini.js");
+
+  const disc72 = await ctxGem72.VieGemini.discoverGeminiModels("AIzaR3DiscoveryKey");
+  assert.strictEqual(disc72.includes("gemini-2.0-flash-live-001"), false, "Phải loại bỏ Live model chỉ có bidiGenerateContent!");
+  assert.strictEqual(disc72[0], "gemini-4-hydrogen", "gemini-4-hydrogen phải đứng đầu #1!");
+
+  const audioSegRes = await ctxGem72.VieGemini.transcribeSegmentsWithGeminiAudio({
+    audioBase64: "AAAA",
+    mimeType: "audio/webm",
+    geminiKey: "AIzaR3DiscoveryKey",
+    targetLang: "vi"
+  });
+  assert.strictEqual(audioSegRes.segments.length, 1, "transcribeSegmentsWithGeminiAudio failover 503 phải chạy thành công không ReferenceError!");
+  assert.strictEqual(audioSegRes.segments[0].vi, "Chào");
+
+  // 72B: background.js TEST_API models[0], promoteWorkingKey verifiedKey sync, TEST_ALL_POOL_KEYS cooldown, SAVE_VOCAB +5 XP, SRS Badge & CLEAR_TRANSLATE_CACHE
+  let msgHandler72 = null;
+  let badgeTextLog72 = [];
+  let stored72 = {
+    provider: "gemini",
+    apiKey: "AIzaFailing503Key",
+    geminiApiKey: "AIzaFailing503Key",
+    verifiedKey: "AIzaFailing503Key",
+    backupKeys: "gsk_WorkingBackupKey",
+    availableModels: ["gemini-2.5-flash"],
+    model: "gemini-2.5-flash",
+    detectedModel: "gemini-2.5-flash",
+    targetLang: "vi",
+    fallbackToFree: true,
+    savedVocab: [],
+    toadStats: { xp: 0, streakDays: 0, lastStudyDate: "" },
+    vieUpdateState: null,
+    autoCheckUpdates: true
+  };
+  let poolFailCount72 = 0;
+  const mockFetch72 = async (url, opts) => {
+    if (url.includes("/v1beta/models?")) {
+      return makeMockResponse({
+        ok: true,
+        status: 200,
+        jsonData: {
+          models: [
+            { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] }
+          ]
+        }
+      });
+    }
+    if (url.includes("generativelanguage.googleapis.com") && url.includes("AIzaTestModels0")) {
+      return makeMockResponse({ ok: true, status: 200, jsonData: { candidates: [{ content: { parts: [{ text: "Xin chào!" }] } }] } });
+    }
+    if (url.includes("generativelanguage.googleapis.com") && url.includes("AIzaFailing503Key")) {
+      poolFailCount72++;
+      return makeMockResponse({ ok: false, status: 503, jsonData: { error: { message: "unavailable" } } });
+    }
+    if (url.includes("api.groq.com/openai/v1/models")) {
+      return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "llama-3.3-70b-versatile" }] } });
+    }
+    if (url.includes("api.groq.com/openai/v1/chat/completions")) {
+      const b = JSON.parse(opts.body);
+      const content = b.messages[b.messages.length - 1].content;
+      if (content.includes("CacheCheck72")) {
+        return makeMockResponse({ ok: true, status: 200, jsonData: { choices: [{ message: { content: "Kiểm tra cache 72" } }] } });
+      }
+      return makeMockResponse({ ok: true, status: 200, jsonData: { choices: [{ message: { content: "Xin chào từ Groq Backup" } }] } });
+    }
+    return makeMockResponse({ ok: false, status: 404, jsonData: {} });
+  };
+
+  const ctxBg72 = createSandbox({
+    fetch: mockFetch72,
+    chrome: {
+      action: {
+        setBadgeText: ({ text }) => { badgeTextLog72.push(text); return Promise.resolve(); },
+        setBadgeBackgroundColor: () => Promise.resolve()
+      },
+      storage: {
+        local: {
+          get: (keys, cb) => {
+            if (keys && "translationCache" in keys) return cb({ translationCache: [] });
+            const out = { ...keys };
+            for (const k of Object.keys(stored72)) {
+              if (!keys || k in keys) out[k] = stored72[k];
+            }
+            cb(out);
+          },
+          set: (u, cb) => { stored72 = { ...stored72, ...u }; cb && cb(); },
+          remove: () => {}
+        },
+        onChanged: { addListener: () => {} }
+      },
+      runtime: {
+        id: "t72bg",
+        onMessage: { addListener: (fn) => { msgHandler72 = fn; } },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        lastError: null
+      },
+      contextMenus: { create: () => {}, onClicked: { addListener: () => {} } },
+      alarms: { create: () => {}, onAlarm: { addListener: () => {} } }
+    },
+    importScripts: (...paths) => paths.forEach((p) => loadModule(ctxBg72, p.replace(/^\//, "")))
+  });
+  loadModule(ctxBg72, "background/background.js");
+  await new Promise((r) => setTimeout(r, 20));
+  const send72 = (m) => new Promise((r) => msgHandler72(m, { tab: { id: 72 } }, r));
+
+  // TEST_API uses models[0] (gemini-4-hydrogen)
+  const testApi72 = await send72({ type: "TEST_API", provider: "gemini", apiKey: "AIzaTestModels0" });
+  assert.strictEqual(testApi72.ok, true);
+  assert.strictEqual(testApi72.modelUsed, "gemini-4-hydrogen", "TEST_API phải chọn models[0] thay vì ép flash-lite!");
+
+  // Live 503 failover calls promoteWorkingKey (verifiedKey + cleared availableModels) & recordAutoModelSwitch (active Groq model)
+  const rotRes72 = await send72({ type: "TRANSLATE", text: "CacheCheck72" });
+  assert.strictEqual(rotRes72.vi, "Kiểm tra cache 72");
+  assert.strictEqual(stored72.provider, "groq");
+  assert.strictEqual(stored72.verifiedKey, "gsk_WorkingBackupKey", "promoteWorkingKey phải đồng bộ verifiedKey!");
+  assert.deepStrictEqual(Array.from(stored72.availableModels), [], "promoteWorkingKey đổi hãng phải xóa stale availableModels!");
+  assert.strictEqual(stored72.model, "llama-3.3-70b-versatile");
+  assert.strictEqual(stored72.detectedModel, "llama-3.3-70b-versatile");
+
+  // TEST_ALL_POOL_KEYS sets keyCooldown on 503 so subsequent TRANSLATE skips the dead key
+  await send72({ type: "RESET_COOLDOWNS" });
+  stored72.provider = "gemini";
+  stored72.apiKey = "AIzaFailing503Key";
+  stored72.geminiApiKey = "AIzaFailing503Key";
+  stored72.backupKeys = "gsk_WorkingBackupKey";
+  const poolRes72 = await send72({ type: "TEST_ALL_POOL_KEYS" });
+  assert.strictEqual(poolRes72.ok, true);
+  const failed503Entry = poolRes72.results.find((r) => r.status === 503);
+  assert.ok(failed503Entry && !failed503Entry.ok, "TEST_ALL_POOL_KEYS phải báo lỗi 503!");
+
+  const callsBeforeSkip72 = poolFailCount72;
+  const skipRes72 = await send72({ type: "TRANSLATE", text: "SkipCooled503Line" });
+  assert.strictEqual(poolFailCount72, callsBeforeSkip72, "Key vừa 503 trong TEST_ALL_POOL_KEYS phải nằm trong cooldown và được bỏ qua!");
+  assert.strictEqual(skipRes72.vi, "Xin chào từ Groq Backup");
+
+  // SAVE_VOCAB dedupe + sourceLang detection + +5 XP + SRS due badge
+  const sv1 = await send72({
+    type: "SAVE_VOCAB",
+    entry: { word: "冒険", meaning: "phiêu lưu", pos: "Noun", phonetic: "ぼうけん", sentence: "冒険が始まる" }
+  });
+  assert.strictEqual(sv1.ok, true);
+  assert.strictEqual(sv1.isNewWord, true);
+  assert.strictEqual(sv1.entry.sourceLang, "ja");
+  assert.strictEqual(stored72.savedVocab.length, 1);
+  assert.strictEqual(stored72.toadStats.xp, 5, "SAVE_VOCAB từ mới phải cộng +5 Toad XP!");
+
+  const sv2 = await send72({
+    type: "SAVE_VOCAB",
+    entry: { word: "冒険", meaning: "cuộc phiêu lưu", pos: "Noun", sentence: "冒険が始まる" }
+  });
+  assert.strictEqual(sv2.isNewWord, false);
+  assert.strictEqual(stored72.savedVocab.length, 1, "SAVE_VOCAB từ trùng phải dedupe!");
+  assert.strictEqual(stored72.toadStats.xp, 5, "Lưu đè từ đã có không được cộng lặp +5 XP!");
+
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(badgeTextLog72[badgeTextLog72.length - 1], "1", "SRS due badge phải hiện số thẻ cần ôn (1)!");
+
+  // Don't clobber "MỚI" update badge
+  stored72.vieUpdateState = { hasUpdate: true, remoteCommitSha: "deadbeef", dismissedCommitSha: "" };
+  ctxBg72.VieSyncDueBadge();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(badgeTextLog72[badgeTextLog72.length - 1], "MỚI", "SRS due badge không được ghi đè badge 'MỚI' khi có cập nhật!");
+
+  // CLEAR_TRANSLATE_CACHE clears translation cache entries cleanly
+  const clr72 = await send72({ type: "CLEAR_TRANSLATE_CACHE" });
+  assert.strictEqual(clr72.ok, true);
+  assert.ok(clr72.cleared >= 1, "CLEAR_TRANSLATE_CACHE phải xóa được mục dịch đã cache!");
+
+  // 72C: Popup Cloze Quiz (#fcClozeModeBtn), Slow TTS (#fcSpeakSlowBtn) & Local AI Scanner (popup/ollama.js)
+  const popupHtml72 = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
+  const popupJs72 = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
+  assert.ok(popupHtml72.includes('id="fcClozeModeBtn"') && popupHtml72.includes('id="localAiScanBtn"') && popupHtml72.includes('id="openaiLocalScanBtn"') && popupHtml72.includes('id="whisperScanBtn"'), "popup.html phải có #fcClozeModeBtn và các nút Quét AI Local!");
+  assert.ok(popupJs72.includes('id="fcSpeakSlowBtn"') && popupJs72.includes("0.75"), "popup.js phải có nút #fcSpeakSlowBtn 0.75x!");
+
+  const ctxOl72 = createSandbox({
+    fetch: async (url) => {
+      if (url === "http://localhost:11434/api/tags") {
+        return makeMockResponse({ ok: true, status: 200, jsonData: { models: [{ name: "qwen2.5vl:7b" }, { name: "nomic-embed-text" }] } });
+      }
+      if (url === "http://localhost:1234/v1/models") {
+        return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "llama-3.2-3b-instruct" }] } });
+      }
+      if (url === "http://localhost:8000/health") {
+        return makeMockResponse({ ok: true, status: 200, jsonData: { ok: true, device: "cuda", model: "large-v3", supports_verbose_json: true } });
+      }
+      if (url === "http://localhost:8001/v1/models") {
+        return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "vllm-qwen" }] } });
+      }
+      return makeMockResponse({ ok: false, status: 404, jsonData: {} });
+    },
+    document: { getElementById: () => null, querySelectorAll: () => [] }
+  });
+  loadModule(ctxOl72, "popup/ollama.js");
+  assert.strictEqual(ctxOl72.VieLocalScan.classifyModelCapabilities("qwen2.5vl:7b").primary, "Vision");
+  assert.strictEqual(ctxOl72.VieLocalScan.classifyModelCapabilities("nomic-embed-text").primary, "Embed");
+  assert.strictEqual(ctxOl72.VieLocalScan.classifyModelCapabilities("llama-3.2-3b-instruct").primary, "Text");
+
+  const scanned72 = await ctxOl72.VieLocalScan.scanLocalAiPorts([11434, 1234, 8000, 8001]);
+  assert.strictEqual(scanned72.find((s) => s.port === 11434)?.kind, "ollama");
+  assert.strictEqual(scanned72.find((s) => s.port === 1234)?.kind, "openai");
+  assert.strictEqual(scanned72.find((s) => s.port === 8000)?.kind, "whisper");
+  assert.strictEqual(scanned72.find((s) => s.port === 8000)?.supports_verbose_json, true);
+  assert.strictEqual(scanned72.find((s) => s.port === 8001)?.kind, "openai");
+
+  console.log("   ✅ Đã kiểm tra xong Test 78 (Round 3 API, Backend & Popup) chuẩn 100%!\n");
+})();
+
+
+console.log("🎉 TOÀN BỘ 78 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+process.exit(0);
 
 })();

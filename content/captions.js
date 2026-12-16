@@ -188,6 +188,7 @@
         hasDetectedAudioOnset: false,
         autoSyncedWithLiveAudio: false,
         activeTrack: null,
+        activeCueTiming: null,
         playbackTicker: null,
         activeAutoPauseCueKey: "",
         activeAutoPauseEnd: 0,
@@ -347,6 +348,7 @@
       st.activeAutoPauseCueKey = "";
       st.activeAutoPauseEnd = 0;
       st.lastAutoPausedCueKey = "";
+      st.activeCueTiming = null;
       st.hasTimedCueActive = false;
       if (st.mseFollowupTimer) { clearTimeout(st.mseFollowupTimer); st.mseFollowupTimer = null; }
       if (st.hideTimer) { clearTimeout(st.hideTimer); st.hideTimer = null; }
@@ -2008,6 +2010,8 @@
         state.syncedCuesKeys = new Set();
         state.syncedCuesLang = "";
         state.liveHistoryCues = [];
+        state.activeCueTiming = null;
+        state.hasTimedCueActive = false;
         state.mediaTranscribeInFlight = false;
       }
       state.lastSrcSetAt = Date.now();
@@ -2026,7 +2030,9 @@
     const state = getVideoState(video);
     const cues = state.syncedCues;
     if (!Array.isArray(cues) || !cues.length) {
-      state.hasTimedCueActive = false;
+      if (!state.activeCueTiming) {
+        state.hasTimedCueActive = false;
+      }
       return false;
     }
 
@@ -3090,8 +3096,24 @@
       }
       const cues = track.activeCues ? Array.from(track.activeCues) : [];
       const text = cues.map((c) => normalizeSubtitleText(c.text || "")).filter(Boolean).join(" ");
-      if (text) {
+      if (text && cues.length > 0) {
         st.hasReceivedAnySubtitle = true;
+        const activeCue = cues[cues.length - 1];
+        const cueStart = Number(activeCue?.startTime);
+        const cueEnd = Number(activeCue?.endTime);
+        if (Number.isFinite(cueStart) && Number.isFinite(cueEnd) && cueEnd > cueStart) {
+          st.activeCueTiming = { start: cueStart, end: cueEnd, text };
+          st.hasTimedCueActive = true;
+          const offset = st.subSyncOffset || 0;
+          handleTimedCueAutoPause(video, st, st.activeCueTiming, cueEnd + offset);
+          ensureVideoPlaybackTicker(video);
+        }
+      } else {
+        if (st.activeCueTiming) {
+          handleTimedCueAutoPause(video, st, null, 0);
+        }
+        st.activeCueTiming = null;
+        st.hasTimedCueActive = Boolean(st.syncedCues?.length > 0 || (isYouTube() && ytCueState.cues.length > 0));
       }
 
       let nextText = "";
@@ -3141,6 +3163,17 @@
     return false;
   }
 
+  function syncActiveTrackCueTiming(video, state) {
+    if (!video || !state?.activeCueTiming) return;
+    if ((isYouTube() && ytCueState.cues.length > 0) || state.syncedCues?.length > 0) return;
+    const offset = state.subSyncOffset || 0;
+    const t = Math.max(0, (Number(video.currentTime) || 0) - offset);
+    const timing = state.activeCueTiming;
+    const cue = t >= timing.start - 0.15 && t <= timing.end + 0.65 ? timing : null;
+    state.hasTimedCueActive = true;
+    handleTimedCueAutoPause(video, state, cue, cue ? timing.end + offset : 0);
+  }
+
   function ensureVideoPlaybackTicker(video) {
     if (!video || typeof setInterval !== "function") return;
     const state = getVideoState(video);
@@ -3149,6 +3182,7 @@
       !video.ended &&
       video.isConnected !== false &&
       (state.syncedCues?.length > 0 ||
+        Boolean(state.activeCueTiming) ||
         (typeof video._vieLoopA === "number" && typeof video._vieLoopB === "number") ||
         Boolean(video._vieAutoPause));
 
@@ -3179,7 +3213,11 @@
         }
       }
       if (!isYouTube()) {
-        renderVideoSyncedCuesByTime(video);
+        if (!renderVideoSyncedCuesByTime(video)) {
+          syncActiveTrackCueTiming(video, state);
+        }
+      } else {
+        syncActiveTrackCueTiming(video, state);
       }
     }, 65);
   }
@@ -3212,6 +3250,51 @@
     return [];
   }
 
+  function loopCueByTime(video, startSec, endSec, labels = {}) {
+    if (!video) return false;
+    const a = Math.max(0, Number(startSec) || 0);
+    const b = Math.max(a + 0.5, Number(endSec) || (a + 2.0));
+    const ov = getScopedVideoOverlay(video);
+    const loopBtn = ov?.querySelector?.(".vie-learn-loop-btn");
+
+    if (
+      typeof video._vieLoopA === "number" &&
+      typeof video._vieLoopB === "number" &&
+      Math.abs(video._vieLoopA - a) < 0.2 &&
+      Math.abs(video._vieLoopB - b) < 0.2
+    ) {
+      video._vieLoopA = null;
+      video._vieLoopB = null;
+      if (loopBtn) {
+        loopBtn.classList?.remove?.("active");
+        loopBtn.textContent = "🔁 Lặp A-B";
+      }
+      ensureVideoPlaybackTicker(video);
+      showSyncToast(video, labels.offToast || "⏹️ Đã tắt Lặp câu thoại");
+      return false;
+    }
+
+    video._vieLoopA = a;
+    video._vieLoopB = b;
+    try { video.currentTime = a; } catch {}
+    if (video.paused) {
+      try {
+        const p = video.play?.();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } catch {}
+    }
+    if (loopBtn) {
+      loopBtn.classList?.add?.("active");
+      loopBtn.textContent = `🔁 ${a.toFixed(0)}-${b.toFixed(0)}s`;
+    }
+    ensureVideoPlaybackTicker(video);
+    showSyncToast(
+      video,
+      labels.onToast || `🔁 Đang lặp câu thoại (${a.toFixed(1)}s – ${b.toFixed(1)}s)`
+    );
+    return true;
+  }
+
   function loopCurrentCue(video) {
     if (!video) return false;
     const st = getVideoState(video);
@@ -3230,42 +3313,43 @@
     }
     const a = cue ? Math.max(0, cue.start + offset) : Math.max(0, cur - 2.5);
     const b = cue ? Math.max(a + 0.5, cue.end + offset) : Math.max(a + 0.6, cur + 0.2);
+    return loopCueByTime(video, a, b, {
+      offToast: "⏹️ Đã tắt Lặp câu hiện tại",
+      onToast: `🔁 Đang lặp câu hiện tại (${a.toFixed(1)}s – ${b.toFixed(1)}s)`
+    });
+  }
 
-    const ov = getScopedVideoOverlay(video);
-    const loopBtn = ov?.querySelector?.(".vie-learn-loop-btn");
+  function stepCue(video, dir = 1) {
+    if (!video) return false;
+    const st = getVideoState(video);
+    const cues = getActiveCuesForVideo(video);
+    const cur = Number(video.currentTime) || 0;
+    const offset = st.subSyncOffset || 0;
+    const t = Math.max(0, cur - offset);
+    const step = Number(dir) < 0 ? -1 : 1;
 
-    if (
-      typeof video._vieLoopA === "number" &&
-      typeof video._vieLoopB === "number" &&
-      Math.abs(video._vieLoopA - a) < 0.2 &&
-      Math.abs(video._vieLoopB - b) < 0.2
-    ) {
-      video._vieLoopA = null;
-      video._vieLoopB = null;
-      if (loopBtn) {
-        loopBtn.classList?.remove?.("active");
-        loopBtn.textContent = "🔁 Lặp A-B";
-      }
-      ensureVideoPlaybackTicker(video);
-      showSyncToast(video, "⏹️ Đã tắt Lặp câu hiện tại");
-      return false;
+    if (!cues.length) {
+      const nextTime = Math.max(0, cur + step * 3);
+      try { video.currentTime = nextTime; } catch {}
+      showSyncToast(video, step < 0 ? "⏪ Lùi 3s" : "⏩ Tiến 3s");
+      return true;
     }
 
-    video._vieLoopA = a;
-    video._vieLoopB = b;
-    try { video.currentTime = a; } catch {}
-    if (video.paused) {
-      try {
-        const p = video.play?.();
-        if (p && typeof p.catch === "function") p.catch(() => {});
-      } catch {}
+    const idx = findCueIndexAtTime(cues, t);
+    const targetIdx = step > 0
+      ? (idx < 0 ? 0 : Math.min(cues.length - 1, idx + 1))
+      : (idx <= 0 ? 0 : idx - 1);
+    const targetCue = cues[targetIdx];
+    if (!targetCue) return false;
+
+    const seekAt = Math.max(0, (Number(targetCue.start) || 0) + offset + 0.02);
+    try { video.currentTime = seekAt; } catch {}
+    st.lastCueText = "";
+    st.lastText = "";
+    if (!renderYouTubeByTime(video) && !renderVideoSyncedCuesByTime(video)) {
+      resyncActiveCaptions(video);
     }
-    if (loopBtn) {
-      loopBtn.classList?.add?.("active");
-      loopBtn.textContent = `🔁 ${a.toFixed(0)}-${b.toFixed(0)}s`;
-    }
-    ensureVideoPlaybackTicker(video);
-    showSyncToast(video, `🔁 Đang lặp câu hiện tại (${a.toFixed(1)}s – ${b.toFixed(1)}s)`);
+    showSyncToast(video, step < 0 ? "⏮️ Câu trước" : "⏭️ Câu tiếp theo");
     return true;
   }
 
@@ -3461,10 +3545,14 @@
 
     video.addEventListener("timeupdate", () => {
       syncVideoSourceState(video);
-      if (!renderYouTubeByTime(video)) {
-        renderVideoSyncedCuesByTime(video);
-      }
       const curSt = getVideoState(video);
+      if (!renderYouTubeByTime(video)) {
+        if (!renderVideoSyncedCuesByTime(video)) {
+          syncActiveTrackCueTiming(video, curSt);
+        }
+      } else {
+        syncActiveTrackCueTiming(video, curSt);
+      }
       if (
         !isYouTube() &&
         !curSt.mediaTranscribeInFlight &&
@@ -3529,7 +3617,9 @@
     syncVideoNativeCcVisibility,
     ensureVideoPlaybackTicker,
     getActiveCuesForVideo,
+    loopCueByTime,
     loopCurrentCue,
+    stepCue,
     ytCueState
   };
 })(typeof self !== "undefined" ? self : this);

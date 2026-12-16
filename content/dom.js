@@ -514,13 +514,19 @@
       await chrome.storage.local.set(storagePatch);
       if (saveBtnEl) {
         const isMiniHdr = Boolean(saveBtnEl.classList?.contains?.("vie-quick-save-hdr-btn"));
-        const resetLabel = isMiniHdr ? "⭐" : "⭐ Lưu từ";
-        saveBtnEl.textContent = isMiniHdr ? "✓" : "✓ Đã lưu!";
-        saveBtnEl.classList.add("vie-dict-saved");
-        setTimeout(() => {
-          saveBtnEl.textContent = resetLabel;
-          saveBtnEl.classList.remove("vie-dict-saved");
-        }, 1600);
+        const keepSaved = Boolean(saveBtnEl.dataset?.keepSaved === "1");
+        saveBtnEl.textContent = keepSaved ? "⭐ Đã lưu" : (isMiniHdr ? "✓" : "✓ Đã lưu!");
+        saveBtnEl.classList?.add?.("vie-dict-saved", "saved");
+        if (saveBtnEl.dataset) saveBtnEl.dataset.saved = "1";
+        if (!keepSaved) {
+          const resetLabel = isMiniHdr ? "⭐" : "⭐ Lưu từ";
+          setTimeout(() => {
+            if (saveBtnEl.dataset?.keepSaved === "1") return;
+            saveBtnEl.textContent = resetLabel;
+            saveBtnEl.classList?.remove?.("vie-dict-saved", "saved");
+            if (saveBtnEl.dataset) delete saveBtnEl.dataset.saved;
+          }, 1600);
+        }
       }
     } catch {}
   }
@@ -1149,7 +1155,7 @@
     const card = dictCard || getDictCardForOverlay(overlay);
     const owner = overlay || card?._ownerOverlay || null;
     if (!card) return;
-    card.classList?.remove?.("vie-dict-portaled", "vie-dict-mobile-sheet");
+    card.classList?.remove?.("vie-dict-portaled", "vie-dict-mobile-sheet", "vie-dict-sheet");
     if (card.style) {
       card.style.position = "";
       card.style.left = "";
@@ -1252,8 +1258,12 @@
       }
     } catch {}
 
-    const isCoarsePointer = Boolean(typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches);
-    const isSmallViewport = vw <= 600 || (isCoarsePointer && vw <= 640);
+    const isCoarseOrNoHover = Boolean(
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      (window.matchMedia("(hover: none)")?.matches || window.matchMedia("(pointer: coarse)")?.matches)
+    );
+    const isSmallViewport = vw <= 600 || vh <= 480 || (isCoarseOrNoHover && (vw <= 640 || vh <= 540));
     const isCompactClippedPlayer = Boolean(
       playerRect &&
       playerRect.height > 0 &&
@@ -1304,7 +1314,7 @@
 
       const useMobileSheet = isSmallViewport || (isCompactClippedPlayer && vw <= 680);
       if (useMobileSheet) {
-        card.classList?.add?.("vie-dict-mobile-sheet");
+        card.classList?.add?.("vie-dict-mobile-sheet", "vie-dict-sheet");
         card.removeAttribute?.("data-flip-down");
         if (card.style) {
           card.style.position = "fixed";
@@ -1320,7 +1330,7 @@
         return;
       }
 
-      card.classList?.remove?.("vie-dict-mobile-sheet");
+      card.classList?.remove?.("vie-dict-mobile-sheet", "vie-dict-sheet");
       const flipDown = Boolean(ovRect && (vpTopHeadroom < 240 || bottomPct >= 55) && vpBottomHeadroom > vpTopHeadroom);
       const centerX = ovRect && ovRect.width > 0 ? ovRect.left + ovRect.width / 2 : vw / 2;
       const fixedLeft = Math.max(8, Math.min(vw - desiredCardW - 8, centerX - desiredCardW / 2));
@@ -1423,6 +1433,7 @@
       overlay.style?.setProperty?.("--vie-cqw", `${(rect.width / 100).toFixed(3)}px`);
       const effW = rect.height > 0 ? Math.min(rect.width, rect.height * 1.78) : rect.width;
       overlay.style?.setProperty?.("--vie-eff-cqw", `${(effW / 100).toFixed(3)}px`);
+      overlay.style?.setProperty?.("--vie-vi-max", rect.height >= 800 ? "26px" : "23px");
     }
     if (rect.width > 0 && rect.height > 0) {
       const aspect = rect.width / rect.height;
@@ -1638,19 +1649,97 @@
       }
     }
 
+    let swipeState = null;
+    let lastViTouchTapAt = 0;
+    let lastDoubleTapLoopAt = 0;
+    const SWIPE_EXCLUDED_SEL = ".vie-move-grip, .vie-drag-handle, .vie-resize-w, .vie-resize-e, .vie-resize-se, .vie-dict-card, .vie-learn-bar, button";
+
     overlay.addEventListener("pointerdown", (e) => {
       if (e?.pointerType === "touch") {
         overlay._lastTouchAt = Date.now();
+        if (!swipeState && !overlay.classList?.contains?.("vie-is-manipulating") && !e.target?.closest?.(SWIPE_EXCLUDED_SEL)) {
+          swipeState = { x: e.clientX, y: e.clientY, at: Date.now(), source: "pointer", pointerId: e.pointerId };
+        }
       }
     }, { passive: true });
-    overlay.addEventListener("touchstart", () => {
+    overlay.addEventListener("pointerup", (e) => {
+      if (e?.pointerType !== "touch" || !swipeState || swipeState.source !== "pointer" || swipeState.pointerId !== e.pointerId) return;
+      const s = swipeState;
+      swipeState = null;
+      if (overlay.classList?.contains?.("vie-is-manipulating")) return;
+      const dx = e.clientX - s.x;
+      const dy = e.clientY - s.y;
+      const dt = Date.now() - s.at;
+      if (Math.abs(dx) >= 45 && Math.abs(dy) < 25 && dt < 900) {
+        overlay._lastSwipeAt = Date.now();
+        playUiSound("tick");
+        root.VieCaptions?.stepCue?.(video, dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+    overlay.addEventListener("pointercancel", () => {
+      if (swipeState?.source === "pointer") swipeState = null;
+    }, { passive: true });
+
+    overlay.addEventListener("touchstart", (e) => {
       overlay._lastTouchAt = Date.now();
+      if (e.touches && e.touches.length !== 1) {
+        swipeState = null;
+        return;
+      }
+      if (overlay.classList?.contains?.("vie-is-manipulating") || e.target?.closest?.(SWIPE_EXCLUDED_SEL)) {
+        swipeState = null;
+        return;
+      }
+      const t = e.touches?.[0];
+      if (t) {
+        swipeState = { x: t.clientX, y: t.clientY, at: Date.now(), source: "touch" };
+      }
+    }, { passive: true });
+    overlay.addEventListener("touchend", (e) => {
+      if (!swipeState || swipeState.source !== "touch") return;
+      const s = swipeState;
+      swipeState = null;
+      if (overlay.classList?.contains?.("vie-is-manipulating")) return;
+      const t = e.changedTouches?.[0];
+      if (!t) return;
+      const dx = t.clientX - s.x;
+      const dy = t.clientY - s.y;
+      const dt = Date.now() - s.at;
+      if (Math.abs(dx) >= 45 && Math.abs(dy) < 25 && dt < 900) {
+        overlay._lastSwipeAt = Date.now();
+        playUiSound("tick");
+        root.VieCaptions?.stepCue?.(video, dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+    overlay.addEventListener("touchcancel", () => {
+      if (swipeState?.source === "touch") swipeState = null;
     }, { passive: true });
 
     viEl?.addEventListener("click", (e) => {
       const sel = window.getSelection?.()?.toString().trim();
       if (sel) return;
       e.stopPropagation();
+      const now = Date.now();
+      if (now - (overlay._lastSwipeAt || 0) < 350) return;
+
+      const isTouchContext = Boolean(
+        now - (overlay._lastTouchAt || 0) < 900 ||
+        (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: none)")?.matches)
+      );
+      if (isTouchContext) {
+        if (now - lastViTouchTapAt < 380) {
+          lastViTouchTapAt = 0;
+          lastDoubleTapLoopAt = now;
+          if (overlay.classList.contains("vie-dict-open")) {
+            closeDictAndCoach(video, overlay, dictCard, false);
+          }
+          playUiSound("tick");
+          root.VieCaptions?.loopCurrentCue?.(video);
+          return;
+        }
+        lastViTouchTapAt = now;
+      }
+
       const willOpen = !overlay.classList.contains("vie-dict-open");
       if (willOpen) {
         overlay.classList.add("vie-dict-open");
@@ -1664,6 +1753,24 @@
       } else {
         closeDictAndCoach(video, overlay, dictCard, true);
       }
+    });
+
+    viEl?.addEventListener("dblclick", (e) => {
+      const now = Date.now();
+      const isTouchContext = Boolean(
+        now - (overlay._lastTouchAt || 0) < 1200 ||
+        (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: none)")?.matches)
+      );
+      if (!isTouchContext) return;
+      e.stopPropagation();
+      if (now - lastDoubleTapLoopAt < 450) return;
+      lastViTouchTapAt = 0;
+      lastDoubleTapLoopAt = now;
+      if (overlay.classList.contains("vie-dict-open")) {
+        closeDictAndCoach(video, overlay, dictCard, false);
+      }
+      playUiSound("tick");
+      root.VieCaptions?.loopCurrentCue?.(video);
     });
 
     overlay.addEventListener("mouseenter", () => {
@@ -1783,6 +1890,7 @@
         video._vieAutoPause = !video._vieAutoPause;
         video._vieLastAutoPauseOrig = (origEl.dataset.rawText || origEl.textContent || "").trim();
         autoPauseBtn.classList.toggle("active", Boolean(video._vieAutoPause));
+        root.VieCaptions?.ensureVideoPlaybackTicker?.(video);
         root.ViePlayerToolbar?.syncVideoUI?.(video);
         root.VieCaptions?.showSyncToast?.(
           video,
@@ -2973,6 +3081,23 @@
     const isPendingTrans = transText.startsWith("⏳") || transText === "Đang dịch...";
     const showDictBtn = Boolean(result?.isSingleWord || isShortLookupable) && !transText.startsWith("⏳");
 
+    const prevSavedState = el._savedState && typeof el._savedState === "object" ? el._savedState : null;
+    const isSameSelection = Boolean(
+      cleanSel &&
+      ((prevSavedState && prevSavedState.word === cleanSel) || el.dataset?.savedWord === cleanSel)
+    );
+    if (!isSameSelection) {
+      el._savedState = { word: cleanSel, saved: false };
+      if (el.dataset) {
+        el.dataset.savedWord = cleanSel;
+        delete el.dataset.savedLocked;
+      }
+    }
+    const isSavedLocked = Boolean(
+      isSameSelection &&
+      (el._savedState?.saved || el.dataset?.savedLocked === "1")
+    );
+
     el.innerHTML = `
       <div class="vie-quick-popup">
         <div class="vie-quick-header">
@@ -2981,7 +3106,7 @@
             ${provLabel ? `<span class="vie-quick-provider">${escapeHtml(provLabel)}</span>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:4px;">
-            <button type="button" class="vie-quick-mini-btn vie-quick-save-hdr-btn" title="Lưu nhanh vào Sổ từ vựng">⭐</button>
+            <button type="button" class="vie-quick-mini-btn vie-quick-save-hdr-btn ${isSavedLocked ? "vie-dict-saved saved" : ""}" data-keep-saved="1" data-saved="${isSavedLocked ? "1" : "0"}" title="Lưu nhanh vào Sổ từ vựng">${isSavedLocked ? "⭐ Đã lưu" : "⭐"}</button>
             <button type="button" class="vie-quick-mini-btn vie-quick-speak" title="Nghe phát âm">🔊</button>
             <button type="button" class="vie-quick-mini-btn vie-quick-copy" title="Sao chép bản dịch">📋</button>
             <button type="button" class="vie-quick-close" title="Đóng">✕</button>
@@ -3009,6 +3134,17 @@
       e.stopPropagation();
       if (!cleanSel) return;
       const hdrBtn = e.currentTarget;
+      el._savedState = { word: cleanSel, saved: true };
+      if (el.dataset) {
+        el.dataset.savedWord = cleanSel;
+        el.dataset.savedLocked = "1";
+      }
+      if (hdrBtn.dataset) {
+        hdrBtn.dataset.keepSaved = "1";
+        hdrBtn.dataset.saved = "1";
+      }
+      hdrBtn.textContent = "⭐ Đã lưu";
+      hdrBtn.classList?.add?.("vie-dict-saved", "saved");
       const docLang = getDocLangFallback(cleanSel);
       const { sourceLang } = inferSpeechAndSourceLang(cleanSel, cleanSel);
       const effectiveLang = sourceLang || (docLang ? bcp47ToSourceLang(docLang, cleanSel) : "");
@@ -3105,6 +3241,20 @@
         const saveBtn = dictBox.querySelector(".vie-dict-save");
         saveBtn?.addEventListener("click", (ev) => {
           ev.stopPropagation();
+          el._savedState = { word: cleanSel, saved: true };
+          if (el.dataset) {
+            el.dataset.savedWord = cleanSel;
+            el.dataset.savedLocked = "1";
+          }
+          const hdrBtn = el.querySelector(".vie-quick-save-hdr-btn");
+          if (hdrBtn) {
+            hdrBtn.textContent = "⭐ Đã lưu";
+            hdrBtn.classList?.add?.("vie-dict-saved", "saved");
+            if (hdrBtn.dataset) {
+              hdrBtn.dataset.keepSaved = "1";
+              hdrBtn.dataset.saved = "1";
+            }
+          }
           saveWordToVocab({ ...res, sourceLang: srcLang, word: res.word || cleanSel, sentence: cleanSel }, saveBtn);
         });
       });

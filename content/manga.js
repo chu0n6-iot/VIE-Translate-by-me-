@@ -287,6 +287,93 @@
     });
   }
 
+  async function retranslateWithSeriesProfile() {
+    const activeImgs = [];
+    for (const [img, ocr] of state.cachedOcr.entries()) {
+      if (!img?.isConnected) {
+        state.cachedOcr.delete(img);
+        state.scannedImages.delete(img);
+        continue;
+      }
+      const wasScanned = state.scannedImages.has(img) || img.dataset?.vieTranslated === "1";
+      delete ocr.translations;
+      if (Array.isArray(ocr.regions)) {
+        ocr.regions.forEach((r) => {
+          if (r && "translation" in r) r.translation = "";
+        });
+      }
+      state.scannedImages.delete(img);
+      if (img.dataset) delete img.dataset.vieTranslated;
+      if (state.active || wasScanned) {
+        activeImgs.push([img, ocr]);
+      } else {
+        state.cachedOcr.delete(img);
+      }
+    }
+
+    if (!state.active && !activeImgs.length) {
+      state.preflightDone = false;
+    }
+
+    for (const [img, ocr] of activeImgs) {
+      if (!img.isConnected) continue;
+      setPageBadge(img, "⏳ Đang dịch lại xưng hô...");
+      try {
+        if (Array.isArray(ocr.regions) && ocr.regions.length) {
+          ocr.translations = await translateMangaOcr(ocr, { forceRefine: true });
+          await renderRegions(img, ocr);
+          state.scannedImages.add(img);
+        }
+      } catch (err) {
+        console.warn("[VIE Manga] Series profile retranslate:", err);
+      } finally {
+        setPageBadge(img, "");
+      }
+    }
+
+    const captureOverlays = typeof document !== "undefined"
+      ? Array.from(document.querySelectorAll?.(".vie-manga-capture-overlay") || [])
+      : [];
+    for (const ov of captureOverlays) {
+      if (!ov?._ocr || !Array.isArray(ov._ocr.regions) || !ov._ocr.regions.length) continue;
+      delete ov._ocr.translations;
+      ov._ocr.regions.forEach((r) => {
+        if (r && "translation" in r) r.translation = "";
+      });
+      try {
+        const newTrans = await translateMangaOcr(ov._ocr, { forceRefine: true });
+        if (Array.isArray(ov._records)) {
+          ov._ocr.regions.forEach((r, idx) => {
+            const vi = String(newTrans[idx]?.vi || newTrans[idx] || "").trim();
+            const rec =
+              ov._records.find((x) => x.origIndex === idx) ||
+              ov._records.find((x) => x.orig === String(r.text || "").trim());
+            if (rec && vi) {
+              rec.vi = vi;
+              const ta = rec.el?.querySelector?.("textarea");
+              if (ta) ta.value = vi;
+              if (rec.el) rec.el.title = `Gốc: ${rec.orig}\nDịch: ${rec.vi}\n(Nháy đúp để sửa • Kéo để di chuyển)`;
+            }
+          });
+        }
+        ov._repaintCaptureCanvas?.();
+      } catch (err) {
+        console.warn("[VIE Manga] Capture overlay retranslate:", err);
+      }
+    }
+
+    if (state.textTranslations.size > 0) {
+      state.textTranslations.clear();
+      hideTextTranslations();
+      if (state.active && state.forceEnabled && isSocialOrArticlePlatform()) {
+        const n = await scanTextBlocks();
+        if (n > 0) showTextTranslations();
+      }
+    }
+
+    updateToolbarScanSummary();
+  }
+
   function saveSeriesProfile(pronouns, glossary) {
     const slug = getMangaSeriesSlug();
     state.seriesProfile = {
@@ -335,11 +422,11 @@
         <button type="button" class="vie-manga-pop-save" data-series-save>✓ Lưu cho bộ này</button>
       </div>
     `;
-    pop.querySelector("[data-series-close]")?.addEventListener("click", () => {
+    pop.querySelector("[data-series-close]")?.addEventListener?.("click", () => {
       root.VieDOM?.playUiSound?.("tick");
       pop.remove();
     });
-    pop.querySelector("[data-series-save]")?.addEventListener("click", async () => {
+    pop.querySelector("[data-series-save]")?.addEventListener?.("click", async () => {
       const pronouns = pop.querySelector("[data-series-pronouns]")?.value || "";
       const rawGloss = pop.querySelector("[data-series-glossary]")?.value || "";
       const glossary = rawGloss
@@ -355,7 +442,19 @@
       await saveSeriesProfile(pronouns, glossary);
       root.VieDOM?.playUiSound?.("chime");
       pop.remove();
-      showMangaNotice("✅ Đã lưu xưng hô & từ điển cho bộ truyện này!", 2500);
+      const hasActiveWork =
+        state.active ||
+        state.scannedImages.size > 0 ||
+        state.cachedOcr.size > 0 ||
+        Boolean(document.querySelector?.(".vie-manga-capture-overlay")) ||
+        state.textTranslations.size > 0;
+      if (hasActiveWork) {
+        showMangaNotice("⏳ Đã lưu xưng hô — đang dịch lại các trang đang mở...", 3000);
+        await retranslateWithSeriesProfile();
+        showMangaNotice("✅ Đã áp dụng xưng hô & từ điển cho các trang đang mở!", 2800);
+      } else {
+        showMangaNotice("✅ Đã lưu xưng hô & từ điển cho bộ truyện này!", 2500);
+      }
     });
     document.body.appendChild(pop);
   }
@@ -451,7 +550,7 @@
         </div>
       </div>`;
     document.body.appendChild(toolbar);
-    toolbar.addEventListener("click", (e) => {
+    toolbar.addEventListener?.("click", (e) => {
       const btn = e.target.closest("button");
       const action = btn?.dataset?.action;
       if (!action) return;
@@ -1522,9 +1621,10 @@
     let left = 0;
     let top = 0;
     let moved = false;
-    el.addEventListener("pointerdown", (e) => {
+    el.addEventListener?.("pointerdown", (e) => {
+      if (e.target?.closest?.(".vie-manga-region-minibar")) return;
       if (e.target.tagName === "TEXTAREA" && el.classList.contains("editing")) return;
-      el.setPointerCapture(e.pointerId);
+      el.setPointerCapture?.(e.pointerId);
       const rect = el.getBoundingClientRect();
       startX = e.clientX;
       startY = e.clientY;
@@ -1532,8 +1632,8 @@
       top = rect.top;
       moved = false;
     });
-    el.addEventListener("pointermove", (e) => {
-      if (!el.hasPointerCapture(e.pointerId)) return;
+    el.addEventListener?.("pointermove", (e) => {
+      if (!el.hasPointerCapture?.(e.pointerId)) return;
       const parentRect = el.parentElement.getBoundingClientRect();
       const imgRect = img.getBoundingClientRect();
       const dx = e.clientX - startX;
@@ -1546,9 +1646,9 @@
       record.x = parseFloat(el.style.left);
       record.y = parseFloat(el.style.top);
     });
-    el.addEventListener("pointerup", (e) => {
-      if (el.hasPointerCapture(e.pointerId)) {
-        try { el.releasePointerCapture(e.pointerId); } catch {}
+    el.addEventListener?.("pointerup", (e) => {
+      if (el.hasPointerCapture?.(e.pointerId)) {
+        try { el.releasePointerCapture?.(e.pointerId); } catch {}
       }
       if (moved && typeof onRepaint === "function") {
         onRepaint();
@@ -1637,6 +1737,8 @@
     ctx.closePath();
   }
 
+  const MANGA_VN_DIACRITICS_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+
   let comicFontsPromise = null;
   function ensureMangaComicFontsLoaded() {
     if (comicFontsPromise) return comicFontsPromise;
@@ -1648,6 +1750,8 @@
         { family: "Anime Ace BB", file: "assets/fonts/animeace2_bld.ttf", weight: "700", style: "normal" },
         { family: "Anime Ace BB", file: "assets/fonts/animeace2_ital.ttf", weight: "400", style: "italic" },
         { family: "Anime Ace BB", file: "assets/fonts/animeace2_ital.ttf", weight: "700", style: "italic" },
+        { family: "Patrick Hand", file: "assets/fonts/PatrickHand-Regular.ttf", weight: "400", style: "normal" },
+        { family: "Patrick Hand", file: "assets/fonts/PatrickHand-Regular.ttf", weight: "700", style: "normal" },
         { family: "VieComicVN", file: "assets/fonts/PatrickHand-Regular.ttf", weight: "400", style: "normal" },
         { family: "VieComicVN", file: "assets/fonts/PatrickHand-Regular.ttf", weight: "700", style: "normal" }
       ];
@@ -1667,20 +1771,31 @@
   }
 
   function pickComicFont(record) {
-    // Prioritize Vietnamese-complete Anime Ace if installed, then bundled Anime Ace BB + VieComicVN (Patrick Hand)
-    const preferredFonts =
-      record.font === "brush" || record.type === "sfx"
-        ? ["Impact", "SVN-Anime Ace", "Anime Ace BB", "VieComicVN", "Comic Sans MS", "CC Wild Words", "Segoe UI", "Arial"]
-        : ["SVN-Anime Ace", "UVN Anime Ace", "Anime Ace BB", "VieComicVN", "Comic Sans MS", "Segoe UI", "Arial"];
+    const text = String(record?.vi || "");
+    const hasVnDiacritics = MANGA_VN_DIACRITICS_RE.test(text);
+    const isSfxOrBrush = record?.font === "brush" || record?.type === "sfx";
+    // When Vietnamese diacritics are present, prefer Vietnamese-complete fonts BEFORE ASCII "Anime Ace BB"
+    // so Vietnamese glyphs never mix fallback font sizes
+    const preferredFonts = hasVnDiacritics
+      ? ["SVN-Anime Ace", "UVN Anime Ace", "Patrick Hand", "VieComicVN", "Segoe UI", "Noto Sans", "Arial", "Anime Ace BB"]
+      : isSfxOrBrush
+      ? ["Impact", "SVN-Anime Ace", "Anime Ace BB", "Patrick Hand", "VieComicVN", "Comic Sans MS", "CC Wild Words", "Segoe UI", "Noto Sans", "Arial"]
+      : ["SVN-Anime Ace", "UVN Anime Ace", "Anime Ace BB", "Patrick Hand", "VieComicVN", "Comic Sans MS", "Segoe UI", "Noto Sans", "Arial"];
 
+    const hasFontCheck = typeof document !== "undefined" && typeof document.fonts?.check === "function";
+    const fontsLoadedAttempted = Boolean(comicFontsPromise);
     return (
-      preferredFonts.find(
-        (name) =>
-          name === "Anime Ace BB" ||
-          name === "VieComicVN" ||
-          (typeof document.fonts?.check === "function" && document.fonts.check(`16px "${name}"`)) ||
-          name === "Arial"
-      ) || "Anime Ace BB"
+      preferredFonts.find((name) => {
+        if (hasFontCheck) {
+          try {
+            if (document.fonts.check(`16px "${name}"`)) return true;
+            if (fontsLoadedAttempted && (name === "Patrick Hand" || name === "VieComicVN" || name === "Anime Ace BB")) {
+              return false;
+            }
+          } catch {}
+        }
+        return name === "Patrick Hand" || name === "VieComicVN" || name === "Anime Ace BB" || name === "Arial";
+      }) || (hasVnDiacritics ? "Patrick Hand" : "Anime Ace BB")
     );
   }
 
@@ -1778,6 +1893,10 @@
       : Math.max(9, Math.round(9.5 * displayScale));
     const maxFont = Math.max(34, Math.round(42 * displayScale));
     const fontName = pickComicFont(record);
+    const hasVnDiacritics = MANGA_VN_DIACRITICS_RE.test(text);
+    const fallbackStack = hasVnDiacritics
+      ? '"Patrick Hand", "VieComicVN", "Segoe UI", "Noto Sans", Arial, sans-serif'
+      : '"Patrick Hand", "VieComicVN", "Comic Sans MS", "Segoe UI", "Noto Sans", Arial, sans-serif';
     const padX = Math.max(4, Math.min(16, Math.round(w * 0.065)));
     const padY = Math.max(3, Math.min(12, Math.round(h * 0.065)));
     const availW = Math.max(14, w - padX * 2);
@@ -1794,7 +1913,7 @@
     ctx.textBaseline = "middle";
 
     const wrapText = (size) => {
-      ctx.font = `${style} ${weight} ${size}px "${fontName}", "VieComicVN", "Comic Sans MS", "Segoe UI", Arial, sans-serif`;
+      ctx.font = `${style} ${weight} ${size}px "${fontName}", ${fallbackStack}`;
       const paragraphs = text.split(/\n+/);
       const lines = [];
       for (const para of paragraphs) {
@@ -1958,9 +2077,11 @@
     root.VieDOM?.playUiSound?.("pop");
     const card = document.createElement("div");
     card.className = "vie-manga-xray-card";
-    const r = anchorEl.getBoundingClientRect();
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 720;
+    const r = typeof anchorEl?.getBoundingClientRect === "function"
+      ? anchorEl.getBoundingClientRect()
+      : { left: 16, top: 80, bottom: 110 };
+    const vw = (typeof window !== "undefined" && window.innerWidth) || 1280;
+    const vh = (typeof window !== "undefined" && window.innerHeight) || 720;
     const cardW = Math.min(304, Math.max(220, vw - 16));
     const left = Math.max(8, Math.min(vw - cardW - 8, r.left));
     const top = r.bottom + 8 + 188 <= vh ? r.bottom + 8 : Math.max(8, Math.min(vh - 220, r.top - 176));
@@ -1979,20 +2100,33 @@
     dictResEl.className = "vie-manga-xray-dict";
     dictResEl.textContent = "Chạm vào từng từ gốc để tra nghĩa nhanh:";
 
+    let selectedEntry = null;
+    let saveBtn = null;
+
     tokens.forEach((tok) => {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "vie-manga-xray-chip";
       chip.textContent = tok;
-      chip.addEventListener("click", async (ev) => {
-        ev.stopPropagation();
+      chip.addEventListener?.("click", async (ev) => {
+        ev?.stopPropagation?.();
         root.VieDOM?.playUiSound?.("word");
         tokensWrap.querySelectorAll(".vie-manga-xray-chip").forEach((c) => c.classList.remove("is-active"));
         chip.classList.add("is-active");
         dictResEl.textContent = `⏳ Đang tra "${tok}"...`;
-        const res = await sendMessage({ type: "LOOKUP_WORD", word: tok, context: origText }, 15000);
+        const res = await sendMessage({ type: "LOOKUP_WORD", word: tok, sentence: origText, context: origText }, 15000);
         const meaning = res?.vi || res?.meaning || res?.definition || res?.summary || "Không tìm thấy nghĩa.";
-        dictResEl.textContent = `${tok}: ${meaning}`;
+        const phonetic = res?.pron || res?.phonetic || "";
+        const pos = res?.pos || "";
+        selectedEntry = {
+          word: res?.word || tok,
+          meaning,
+          pos,
+          phonetic,
+          sentence: origText
+        };
+        dictResEl.textContent = `${tok}${phonetic ? ` (${phonetic})` : ""}: ${meaning}`;
+        if (saveBtn) saveBtn.textContent = "⭐ Lưu sổ từ";
       });
       tokensWrap.appendChild(chip);
     });
@@ -2005,8 +2139,8 @@
     speakBtn.type = "button";
     speakBtn.className = "vie-manga-xray-btn";
     speakBtn.textContent = "🔊 Đọc gốc";
-    speakBtn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
+    speakBtn.addEventListener?.("click", (ev) => {
+      ev?.stopPropagation?.();
       try {
         if (typeof speechSynthesis !== "undefined") {
           speechSynthesis.cancel();
@@ -2015,25 +2149,33 @@
         }
       } catch {}
     });
-    const saveBtn = document.createElement("button");
+    saveBtn = document.createElement("button");
     saveBtn.type = "button";
     saveBtn.className = "vie-manga-pop-save";
     saveBtn.textContent = "⭐ Lưu sổ từ";
-    saveBtn.addEventListener("click", async (ev) => {
-      ev.stopPropagation();
+    saveBtn.addEventListener?.("click", async (ev) => {
+      ev?.stopPropagation?.();
       root.VieDOM?.playUiSound?.("chime");
-      await sendMessage({ type: "SAVE_VOCAB", word: origText, vi: translatedText, context: origText }, 10000);
-      saveBtn.textContent = "✅ Đã lưu";
+      const entry = selectedEntry || {
+        word: origText,
+        meaning: translatedText || "",
+        pos: "",
+        phonetic: "",
+        sentence: origText
+      };
+      const res = await sendMessage({ type: "SAVE_VOCAB", entry }, 10000);
+      saveBtn.textContent = res?.ok === false ? "⚠️ Lỗi lưu" : "✅ Đã lưu";
     });
     actions.appendChild(speakBtn);
     actions.appendChild(saveBtn);
     card.appendChild(actions);
 
-    card.querySelector("[data-xray-close]")?.addEventListener("click", () => {
+    card.querySelector("[data-xray-close]")?.addEventListener?.("click", () => {
       root.VieDOM?.playUiSound?.("tick");
       card.remove();
     });
     document.body.appendChild(card);
+    return card;
   }
 
   async function renderRegions(img, ocr) {
@@ -2099,22 +2241,22 @@
       };
       state.regions.push(record);
       records.push(record);
-      ta.addEventListener("input", () => {
+      ta.addEventListener?.("input", () => {
         record.vi = ta.value;
         el.title = `Gốc: ${record.orig}\nDịch: ${record.vi}\n(Nháy đúp để sửa • Kéo để di chuyển)`;
         scheduleRepaint();
       });
-      ta.addEventListener("blur", () => {
+      ta.addEventListener?.("blur", () => {
         el.classList.remove("editing");
         paintTranslatedPage(img, records);
       });
-      ta.addEventListener("keydown", (e) => {
+      ta.addEventListener?.("keydown", (e) => {
         if (e.key === "Escape") {
           el.classList.remove("editing");
           ta.blur();
         }
       });
-      miniBar.addEventListener("click", (e) => {
+      miniBar.addEventListener?.("click", (e) => {
         e.stopPropagation();
         const act = e.target.closest("button")?.dataset.regAct;
         if (act === "edit") {
@@ -2126,13 +2268,13 @@
           openMangaXrayCard(el, record.orig, record.vi);
         }
       });
-      el.addEventListener("click", (e) => {
+      el.addEventListener?.("click", (e) => {
         if (el.classList.contains("editing")) return;
         if (e.target.closest(".vie-manga-region-minibar")) return;
         miniBar.style.display = miniBar.style.display === "none" ? "inline-flex" : "none";
       });
-      ta.addEventListener("dblclick", (e) => e.stopPropagation());
-      el.addEventListener("dblclick", () => {
+      ta.addEventListener?.("dblclick", (e) => e.stopPropagation());
+      el.addEventListener?.("dblclick", () => {
         miniBar.style.display = "none";
         el.classList.add("editing");
         ta.focus();
@@ -2597,6 +2739,7 @@
 
   async function renderCaptureOverlay(cropCanvas, rect, ocr, translations) {
     if (!document.body) return;
+    await ensureMangaComicFontsLoaded().catch(() => {});
     const overlay = document.createElement("div");
     overlay.className = "vie-manga-capture-overlay";
     const bodyPos = typeof getComputedStyle === "function" ? getComputedStyle(document.body).position : "static";
@@ -2608,7 +2751,7 @@
     overlay.style.width = `${Math.round(rect.width)}px`;
     overlay.style.height = `${Math.round(rect.height)}px`;
 
-    const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+    const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "vie-manga-capture-close";
@@ -2616,7 +2759,7 @@
     closeBtn.title = "Đóng lớp dịch vùng này";
     if (rect.top < 16) closeBtn.style.top = "6px";
     if (rect.left + rect.width > vw - 16) closeBtn.style.right = "6px";
-    closeBtn.addEventListener("click", () => {
+    closeBtn.addEventListener?.("click", () => {
       state.regions = state.regions.filter((r) => r.captureOverlay !== overlay);
       overlay.remove();
       updateToolbarScanSummary();
@@ -2639,6 +2782,7 @@
       const vi = String(translations[i]?.vi || translations[i] || r.translation || "").trim();
       if (!vi) return;
       records.push({
+        origIndex: i,
         orig,
         vi,
         type: r.type || r.kind || "dialogue",
@@ -2653,30 +2797,52 @@
     });
 
     if (records.length) {
-      const analysisCtx = cropCanvas.getContext("2d");
+      const analysisCtx = cropCanvas?.getContext?.("2d") || null;
       const paintCanvas = document.createElement("canvas");
       paintCanvas.className = "vie-manga-inpaint-canvas";
-      paintCanvas.width = cropCanvas.width;
-      paintCanvas.height = cropCanvas.height;
-      const ctx = paintCanvas.getContext("2d");
+      paintCanvas.width = cropCanvas?.width || Math.max(1, Math.round(rect.width || 300));
+      paintCanvas.height = cropCanvas?.height || Math.max(1, Math.round(rect.height || 200));
+      const ctx = paintCanvas.getContext?.("2d") || null;
       const displayScale = Math.max(1, paintCanvas.width / Math.max(1, rect.width || paintCanvas.width));
 
       const repaintCaptureCanvas = () => {
+        if (!ctx) return;
         ctx.clearRect(0, 0, paintCanvas.width, paintCanvas.height);
+        const items = [];
         records.forEach((record) => {
-          const info = analyzeRegionPixels(analysisCtx, paintCanvas.width, paintCanvas.height, record);
-          paintSingleBubbleRecord(ctx, info, record, displayScale);
+          const text = String(record.vi || "").replace(/\r/g, "").trim();
+          if (!text) return;
+          const info = analysisCtx
+            ? analyzeRegionPixels(analysisCtx, paintCanvas.width, paintCanvas.height, record)
+            : {
+                x: Math.round((paintCanvas.width * record.x) / 100),
+                y: Math.round((paintCanvas.height * record.y) / 100),
+                w: Math.round((paintCanvas.width * record.w) / 100),
+                h: Math.round((paintCanvas.height * record.h) / 100),
+                bgColor: record.bgTone === "dark" ? [22, 22, 26] : [255, 255, 255],
+                isDark: record.bgTone === "dark",
+                textColor: record.bgTone === "dark" ? "#f8fafc" : "#111111",
+                isTransparentSfx: record.type === "sfx" || record.bgTone === "transparent"
+              };
+          items.push({ record, info });
         });
+        resolveBubbleOverlaps(items);
+        // Pass 1: paint all bubble backgrounds first so neighbors never wipe out text
+        items.forEach(({ info, record }) => paintBubbleBackground(ctx, info, record));
+        // Pass 2: paint all texts cleanly on top
+        items.forEach(({ info, record }) => paintBubbleText(ctx, info, record, displayScale));
       };
 
       repaintCaptureCanvas();
       overlay._cropCanvas = cropCanvas;
       overlay._paintCanvas = paintCanvas;
       overlay._records = records;
+      overlay._ocr = ocr;
+      overlay._repaintCaptureCanvas = repaintCaptureCanvas;
       overlay.appendChild(paintCanvas);
 
-      speakBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
+      speakBtn.addEventListener?.("click", (e) => {
+        e?.stopPropagation?.();
         const spoken = records.map((rec) => rec.vi || rec.orig).filter(Boolean).join(". ");
         if (!spoken) return;
         try {
@@ -2706,36 +2872,62 @@
         const ta = document.createElement("textarea");
         ta.value = rec.vi;
         box.appendChild(ta);
+
+        const miniBar = document.createElement("div");
+        miniBar.className = "vie-manga-region-minibar";
+        miniBar.style.cssText = "display:none;position:absolute;top:-26px;left:0;z-index:20;background:rgba(15,23,42,0.92);border-radius:6px;padding:2px 4px;gap:4px;white-space:nowrap;";
+        miniBar.innerHTML = `<button type="button" data-reg-act="edit" style="background:none;border:none;color:#f8fafc;cursor:pointer;font-size:11px;">✏️ Sửa</button><button type="button" data-reg-act="xray" style="background:none;border:none;color:#38bdf8;cursor:pointer;font-size:11px;">🔍 Soi gốc</button>`;
+        box.appendChild(miniBar);
+
         overlay.appendChild(box);
 
         rec.el = box;
         rec.captureOverlay = overlay;
         state.regions.push(rec);
 
-        ta.addEventListener("input", () => {
+        ta.addEventListener?.("input", () => {
           rec.vi = ta.value;
           box.title = `Gốc: ${rec.orig}\nDịch: ${rec.vi}\n(Nháy đúp để sửa • Kéo để di chuyển)`;
           scheduleRepaint();
         });
-        ta.addEventListener("blur", () => {
-          box.classList.remove("editing");
+        ta.addEventListener?.("blur", () => {
+          box.classList?.remove?.("editing");
           repaintCaptureCanvas();
         });
-        ta.addEventListener("keydown", (e) => {
+        ta.addEventListener?.("keydown", (e) => {
           if (e.key === "Escape") {
-            box.classList.remove("editing");
-            ta.blur();
+            box.classList?.remove?.("editing");
+            ta.blur?.();
           }
         });
-        ta.addEventListener("dblclick", (e) => e.stopPropagation());
-        box.addEventListener("dblclick", () => {
-          box.classList.add("editing");
-          ta.focus();
+        miniBar.addEventListener?.("click", (e) => {
+          e?.stopPropagation?.();
+          const act = e.target?.closest?.("button")?.dataset?.regAct;
+          if (act === "edit") {
+            miniBar.style.display = "none";
+            box.classList?.add?.("editing");
+            ta.focus?.();
+          } else if (act === "xray") {
+            miniBar.style.display = "none";
+            openMangaXrayCard(box, rec.orig, rec.vi);
+          }
+        });
+        box.addEventListener?.("click", (e) => {
+          if (box.classList?.contains?.("editing")) return;
+          if (e.target?.closest?.(".vie-manga-region-minibar")) return;
+          miniBar.style.display = miniBar.style.display === "none" ? "inline-flex" : "none";
+        });
+        ta.addEventListener?.("dblclick", (e) => e?.stopPropagation?.());
+        box.addEventListener?.("dblclick", () => {
+          miniBar.style.display = "none";
+          box.classList?.add?.("editing");
+          ta.focus?.();
         });
         makeDraggable(box, overlay, rec, repaintCaptureCanvas);
       });
     }
     document.body.appendChild(overlay);
+    return overlay;
   }
 
   async function captureVisibleScreenAndScan(cropRect = null) {
@@ -2924,20 +3116,20 @@
     let sx = 0, sy = 0, dragging = false;
 
     const cleanup = () => {
-      window.removeEventListener("keydown", onKey);
+      if (typeof window !== "undefined") window.removeEventListener?.("keydown", onKey);
       backdrop.remove();
     };
-    backdrop.querySelector(".vie-manga-snip-cancel")?.addEventListener("click", (e) => {
-      e.stopPropagation();
+    backdrop.querySelector(".vie-manga-snip-cancel")?.addEventListener?.("click", (e) => {
+      e?.stopPropagation?.();
       cleanup();
     });
     const onKey = (e) => {
       if (e.key === "Escape") cleanup();
     };
-    window.addEventListener("keydown", onKey);
+    if (typeof window !== "undefined") window.addEventListener?.("keydown", onKey);
 
-    backdrop.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".vie-manga-snip-cancel")) return;
+    backdrop.addEventListener?.("pointerdown", (e) => {
+      if (e.target.closest?.(".vie-manga-snip-cancel")) return;
       dragging = true;
       sx = e.clientX;
       sy = e.clientY;
@@ -2946,10 +3138,10 @@
       box.style.top = `${sy}px`;
       box.style.width = "0px";
       box.style.height = "0px";
-      backdrop.setPointerCapture(e.pointerId);
+      backdrop.setPointerCapture?.(e.pointerId);
     });
 
-    backdrop.addEventListener("pointermove", (e) => {
+    backdrop.addEventListener?.("pointermove", (e) => {
       if (!dragging) return;
       const left = Math.min(sx, e.clientX);
       const top = Math.min(sy, e.clientY);
@@ -2961,7 +3153,7 @@
       box.style.height = `${height}px`;
     });
 
-    backdrop.addEventListener("pointerup", (e) => {
+    backdrop.addEventListener?.("pointerup", (e) => {
       if (!dragging) return;
       dragging = false;
       const left = Math.min(sx, e.clientX);
@@ -3001,7 +3193,7 @@
     const cleanup = () => {
       state.tapModeActive = false;
       state.tapCleanup = null;
-      window.removeEventListener("keydown", onKey);
+      if (typeof window !== "undefined") window.removeEventListener?.("keydown", onKey);
       backdrop.remove();
       const curTapBtn = document.getElementById("vie-manga-toolbar")?.querySelector('[data-action="tap"]');
       if (curTapBtn) {
@@ -3014,9 +3206,9 @@
     const onKey = (e) => {
       if (e.key === "Escape") cleanup();
     };
-    window.addEventListener("keydown", onKey);
-    backdrop.querySelector(".vie-manga-snip-cancel")?.addEventListener("click", (e) => {
-      e.stopPropagation();
+    if (typeof window !== "undefined") window.addEventListener?.("keydown", onKey);
+    backdrop.querySelector(".vie-manga-snip-cancel")?.addEventListener?.("click", (e) => {
+      e?.stopPropagation?.();
       cleanup();
     });
 
@@ -3024,22 +3216,22 @@
     let pointerStart = null;
     let pointerMovedDist = 0;
 
-    backdrop.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".vie-manga-snip-cancel, .vie-manga-snip-hint")) {
+    backdrop.addEventListener?.("pointerdown", (e) => {
+      if (e.target.closest?.(".vie-manga-snip-cancel, .vie-manga-snip-hint")) {
         pointerStart = null;
         return;
       }
       pointerStart = { x: e.clientX, y: e.clientY };
       pointerMovedDist = 0;
     });
-    backdrop.addEventListener("pointermove", (e) => {
+    backdrop.addEventListener?.("pointermove", (e) => {
       if (!pointerStart) return;
       const d = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
       if (d > pointerMovedDist) pointerMovedDist = d;
     });
 
-    backdrop.addEventListener("click", async (e) => {
-      if (e.target.closest(".vie-manga-snip-cancel, .vie-manga-snip-hint")) return;
+    backdrop.addEventListener?.("click", async (e) => {
+      if (e.target.closest?.(".vie-manga-snip-cancel, .vie-manga-snip-hint")) return;
       if (pointerMovedDist >= 10) {
         pointerMovedDist = 0;
         return;
@@ -3047,8 +3239,8 @@
       if (tapBusy) return;
       tapBusy = true;
       try {
-        const vw = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 1280);
-        const vh = Math.max(320, window.innerHeight || document.documentElement.clientHeight || 720);
+        const vw = Math.max(320, window.innerWidth || document.documentElement?.clientWidth || 1280);
+        const vh = Math.max(320, window.innerHeight || document.documentElement?.clientHeight || 720);
         const boxW = Math.round(Math.min(260, vw * 0.56));
         const boxH = Math.round(Math.min(200, vh * 0.34));
         const left = Math.max(0, Math.min(vw - boxW, Math.round(e.clientX - boxW / 2)));
@@ -3341,8 +3533,8 @@
       }
     } catch {}
 
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      window.addEventListener("keydown", (e) => {
+    if (typeof window !== "undefined") {
+      window.addEventListener?.("keydown", (e) => {
         if (e.altKey && !e.ctrlKey && !e.metaKey && String(e.key || "").toLowerCase() === "x") {
           e.preventDefault();
           startSnipSelection();
@@ -3353,13 +3545,13 @@
           syncTranslationVisibilityUI();
         }
       });
-      window.addEventListener("keyup", (e) => {
+      window.addEventListener?.("keyup", (e) => {
         if (e.key === "Alt" && state.altPeeking) {
           state.altPeeking = false;
           syncTranslationVisibilityUI();
         }
       });
-      window.addEventListener("blur", () => {
+      window.addEventListener?.("blur", () => {
         if (state.altPeeking) {
           state.altPeeking = false;
           syncTranslationVisibilityUI();
@@ -3428,6 +3620,13 @@
       translateMangaOcr,
       analyzeRegionPixels,
       resolveBubbleOverlaps,
+      paintBubbleBackground,
+      paintBubbleText,
+      pickComicFont,
+      openMangaXrayCard,
+      saveSeriesProfile,
+      toggleSeriesPopover,
+      retranslateWithSeriesProfile,
       paintTranslatedPage,
       evaluateMangaQuality
     };

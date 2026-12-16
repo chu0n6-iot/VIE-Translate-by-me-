@@ -172,7 +172,12 @@
       </div>
       <label for="openaiModel">Model:</label>
       <select id="openaiModel"><option value="">(tự chọn model tốt nhất / :free)</option></select>
-      <button type="button" id="openaiTestBtn" class="btn-change-key" style="margin-top:6px;">🔄 Kiểm tra kết nối &amp; nạp model</button>
+      <div id="openaiModelBadges" class="model-cap-badges"></div>
+      <div class="local-action-row" style="margin-top:6px;">
+        <button type="button" id="openaiTestBtn" class="btn-change-key">🔄 Kiểm tra kết nối &amp; nạp model</button>
+        <button type="button" id="openaiLocalScanBtn" class="btn-change-key local-scan-btn" title="Quét AI Local trên cổng 11434 / 1234 / 1337 / 8000 / 8001">🔍 Quét AI Local</button>
+      </div>
+      <div id="openaiLocalScanResults" class="local-scan-results"></div>
       <div id="openaiStatus" class="ollama-hint"></div>
       <div id="openaiPresetNote" class="ollama-hint">
         💡 <b>OpenRouter (:free):</b> Miễn phí 15+ model <code>:free</code> &amp; <code>openrouter/free</code> (Gemma 4 31B, Nemotron 3.5, GLM 5.3, Llama 3.3 70B) tại <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>.
@@ -192,7 +197,12 @@
       <input type="text" id="ollamaUrl" value="http://localhost:11434" spellcheck="false" placeholder="http://localhost:11434 hoặc http://localhost:1234/v1" />
       <label for="ollamaModel">Model AI:</label>
       <select id="ollamaModel"><option value="">(tự chọn model tốt nhất)</option></select>
-      <button type="button" id="ollamaTestBtn" class="btn-change-key">🔄 Kiểm tra &amp; tải danh sách model</button>
+      <div id="ollamaModelBadges" class="model-cap-badges"></div>
+      <div class="local-action-row">
+        <button type="button" id="ollamaTestBtn" class="btn-change-key">🔄 Kiểm tra &amp; tải danh sách model</button>
+        <button type="button" id="localAiScanBtn" class="btn-change-key local-scan-btn" title="Tự dò cổng Ollama 11434, LM Studio 1234, Jan 1337, vLLM/Whisper 8000/8001">🔍 Quét AI Local</button>
+      </div>
+      <div id="localScanResults" class="local-scan-results"></div>
       <div id="ollamaStatus" class="ollama-hint"></div>
       <div class="ollama-hint">
         💡 <b>Khuyên dùng:</b> <code>qwen3:4b</code> / <code>gemma4:e4b</code> / <code>qwen2.5:3b</code> (siêu nhẹ, dịch tiếng Việt cực chuẩn, tốc độ 50+ token/s) hoặc <code>qwen3:8b</code> (điện ảnh).<br />
@@ -215,7 +225,10 @@
       <input type="text" id="whisperGpuUrl" value="http://localhost:8000" spellcheck="false" />
       <label for="whisperCpuUrl">Server CPU:</label>
       <input type="text" id="whisperCpuUrl" value="http://localhost:8001" spellcheck="false" />
-      <button type="button" id="whisperTestBtn" class="btn-change-key">🔄 Kiểm tra kết nối</button>
+      <div class="local-action-row">
+        <button type="button" id="whisperTestBtn" class="btn-change-key">🔄 Kiểm tra kết nối</button>
+        <button type="button" id="whisperScanBtn" class="btn-change-key local-scan-btn" title="Tự dò cổng Whisper 8000/8001 & AI Local 11434/1234/1337">🔍 Quét AI Local</button>
+      </div>
       <div id="whisperStatus"></div>
       Chạy server: <code>python tools/whisper_server.py --device cuda --port 8000 --model large-v3</code><br />
       và/hoặc <code>python tools/whisper_server.py --device cpu --port 8001 --model small</code>
@@ -687,6 +700,10 @@
 
     <!-- SUB-PANE 2: FLASHCARD TRAINER -->
     <div id="paneFlashcardSub" class="vocab-subpane" style="display: none;">
+      <div class="flashcard-mode-header">
+        <button type="button" id="fcClozeModeBtn" class="fc-due-toggle" aria-pressed="false" title="Chế độ Cloze Quiz: che từ vựng trong câu ví dụ để luyện nhớ chủ động">🧩 Điền từ</button>
+        <span class="fc-mode-hint">Che từ trong câu ví dụ &amp; nghe chậm 0.75x</span>
+      </div>
       <div id="flashcardStage" class="flashcard-stage"></div>
     </div>
 

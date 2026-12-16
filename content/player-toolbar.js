@@ -419,8 +419,12 @@
         }
       } catch {}
 
-      const isCoarsePointer = Boolean(typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches);
-      const isNarrowViewport = vw <= 600 || (isCoarsePointer && vw <= 640);
+      const isCoarseOrNoHover = Boolean(
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        (window.matchMedia("(hover: none)")?.matches || window.matchMedia("(pointer: coarse)")?.matches)
+      );
+      const isNarrowViewport = vw <= 600 || vh <= 480 || (isCoarseOrNoHover && (vw <= 640 || vh <= 540));
       const isCompactContainer = Boolean(
         cRect &&
         cRect.width > 0 &&
@@ -446,7 +450,7 @@
             top: "auto",
             width: "auto",
             maxWidth: "none",
-            maxHeight: "62dvh"
+            maxHeight: "60dvh"
           });
           return;
         }
@@ -580,6 +584,10 @@
     const chatOn = Boolean(root.VieChatTranslate?.isActive?.());
     const curRate = Number(video?.playbackRate || 1).toFixed(2);
     const cuesLen = root.VieCaptions?.getActiveCuesForVideo?.(video)?.length || 0;
+    const loopSig =
+      typeof video?._vieLoopA === "number" && typeof video?._vieLoopB === "number"
+        ? `${video._vieLoopA.toFixed(2)}-${video._vieLoopB.toFixed(2)}`
+        : "";
     return [
       inst?.subView || "main",
       subOn ? "1" : "0",
@@ -606,7 +614,8 @@
       syncOffset.toFixed(1),
       chatOn ? "1" : "0",
       curRate,
-      String(cuesLen)
+      String(cuesLen),
+      loopSig
     ].join("|");
   }
 
@@ -736,26 +745,49 @@
     const st = root.VieCaptions?.getVideoState?.(video);
     const offset = Number(st?.subSyncOffset || 0) || 0;
     const t = Math.max(0, (Number(video?.currentTime) || 0) - offset);
-    const filtered = cues.filter(
-      (c) =>
+    const targetLang = currentSettings?.targetLang || "vi";
+    const resolved = cues.map((c) => {
+      const cueVi = (c.vi && (!c.viLang || !targetLang || c.viLang === targetLang)) ? c.vi : "";
+      const cached = cueVi ? null : root.VieContent?.getCachedTranslation?.(c.text || "", targetLang);
+      const hydratedVi = cueVi || (typeof cached === "string" ? cached : (cached?.vi || ""));
+      if (hydratedVi && !c.vi) {
+        c.vi = hydratedVi;
+        c.viLang = targetLang;
+      }
+      return { cue: c, vi: hydratedVi };
+    });
+    const filtered = resolved.filter(
+      ({ cue: c, vi }) =>
         !q ||
         String(c.text || "").toLowerCase().includes(q) ||
-        String(c.vi || "").toLowerCase().includes(q)
+        String(vi || "").toLowerCase().includes(q)
     );
     if (!filtered.length) {
       return `<div class="vie-transcript-empty">Không tìm thấy câu phù hợp với "${escapeHtml(query)}".</div>`;
     }
     return filtered
       .slice(0, 500)
-      .map((c) => {
+      .map(({ cue: c, vi }) => {
         const isActive = t >= c.start && t <= c.end;
         const seekAt = Math.max(0, c.start + offset + 0.02);
+        const rawStart = Number(c.start) || 0;
+        const rawEnd = Number(c.end) > rawStart ? Number(c.end) : rawStart + 2.0;
+        const loopStart = Math.max(0, rawStart + offset);
+        const loopEnd = Math.max(loopStart + 0.5, rawEnd + offset);
+        const isLoopingThis =
+          typeof video?._vieLoopA === "number" &&
+          typeof video?._vieLoopB === "number" &&
+          Math.abs(video._vieLoopA - loopStart) < 0.25 &&
+          Math.abs(video._vieLoopB - loopEnd) < 0.25;
         return `
-          <button type="button" class="vie-transcript-row ${isActive ? "is-active" : ""}" data-seek="${seekAt.toFixed(2)}">
-            <span class="vie-transcript-ts">${escapeHtml(formatTranscriptTime(c.start + offset))}</span>
-            <span class="vie-transcript-orig">${escapeHtml(c.text || "")}</span>
-            ${c.vi ? `<span class="vie-transcript-vi">${escapeHtml(c.vi)}</span>` : ""}
-          </button>
+          <div class="vie-transcript-row-wrap">
+            <button type="button" class="vie-transcript-row ${isActive ? "is-active" : ""}" data-seek="${seekAt.toFixed(2)}">
+              <span class="vie-transcript-ts">${escapeHtml(formatTranscriptTime(c.start + offset))}</span>
+              <span class="vie-transcript-orig">${escapeHtml(c.text || "")}</span>
+              ${vi ? `<span class="vie-transcript-vi">${escapeHtml(vi)}</span>` : ""}
+            </button>
+            <button type="button" class="vie-transcript-loop-btn ${isLoopingThis ? "active" : ""}" data-loop-cue="${loopStart.toFixed(2)},${loopEnd.toFixed(2)}" title="Lặp đoạn câu này">🔁</button>
+          </div>
         `;
       })
       .join("");
@@ -981,10 +1013,16 @@
         });
       }
     } else if (inst.subView === "transcript") {
+      const prevDrawer = inst.panel.querySelector?.(".vie-transcript-drawer");
+      const prevScroll = prevDrawer ? prevDrawer.scrollTop || 0 : -1;
       inst.panel.innerHTML = renderTranscriptSubView(inst);
       const drawer = inst.panel.querySelector?.(".vie-transcript-drawer");
-      const activeRow = drawer?.querySelector?.(".vie-transcript-row.is-active");
-      try { activeRow?.scrollIntoView?.({ block: "nearest" }); } catch {}
+      if (drawer && prevScroll >= 0) {
+        drawer.scrollTop = prevScroll;
+      } else {
+        const activeRow = drawer?.querySelector?.(".vie-transcript-row.is-active");
+        try { activeRow?.scrollIntoView?.({ block: "nearest" }); } catch {}
+      }
       const searchInput = inst.panel.querySelector?.(".vie-transcript-search");
       if (searchInput) {
         searchInput.addEventListener("input", (e) => {
@@ -1005,7 +1043,7 @@
 
   function handlePanelClick(inst, e) {
     const target = e.target.closest?.(
-      "[data-action], [data-nav], [data-size], [data-rate], [data-seek], [data-style], [data-provider], [data-lang], [data-pos], [data-bg], [data-font], [data-opacity], [data-stroke], [data-align], [data-sync]"
+      "[data-action], [data-nav], [data-size], [data-rate], [data-seek], [data-loop-cue], [data-style], [data-provider], [data-lang], [data-pos], [data-bg], [data-font], [data-opacity], [data-stroke], [data-align], [data-sync]"
     );
     if (!target) return;
     e.preventDefault();
@@ -1018,6 +1056,18 @@
       if (inst.subView !== "lang") inst.langSearch = "";
       if (inst.subView !== "transcript") inst.transcriptSearch = "";
       root.VieDOM?.playUiSound?.("pop");
+      renderPanelContent(inst);
+      return;
+    }
+
+    if (target.dataset.loopCue !== undefined) {
+      const [sRaw, eRaw] = String(target.dataset.loopCue || "").split(",");
+      const startSec = Number(sRaw);
+      const endSec = Number(eRaw);
+      root.VieDOM?.playUiSound?.("tick");
+      if (Number.isFinite(startSec) && Number.isFinite(endSec)) {
+        root.VieCaptions?.loopCueByTime?.(video, startSec, endSec);
+      }
       renderPanelContent(inst);
       return;
     }

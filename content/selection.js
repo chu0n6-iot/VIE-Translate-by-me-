@@ -183,12 +183,12 @@
       }, delayMs);
     };
 
-    document.addEventListener("mouseup", (e) => {
+    document.addEventListener?.("mouseup", (e) => {
       isPointerDown = false;
       scheduleSelectionEvaluate(getDeepTarget(e), 30);
     });
 
-    document.addEventListener("mousemove", (e) => {
+    document.addEventListener?.("mousemove", (e) => {
       if (isPointerDown && e.buttons === 0) {
         isPointerDown = false;
       }
@@ -200,7 +200,7 @@
       touchMovedDist = 0;
     });
 
-    document.addEventListener("touchmove", (e) => {
+    document.addEventListener?.("touchmove", (e) => {
       if (!touchStartPos || !e.touches || e.touches.length === 0) return;
       const t = e.touches[0];
       const dx = t.clientX - touchStartPos.x;
@@ -209,7 +209,7 @@
       if (dist > touchMovedDist) touchMovedDist = dist;
     }, { passive: true });
 
-    document.addEventListener("touchend", (e) => {
+    document.addEventListener?.("touchend", (e) => {
       isPointerDown = false;
       const moved = touchMovedDist;
       touchStartPos = null;
@@ -218,17 +218,17 @@
       scheduleSelectionEvaluate(getDeepTarget(e), 160);
     }, { passive: true });
 
-    document.addEventListener("touchcancel", () => {
+    document.addEventListener?.("touchcancel", () => {
       isPointerDown = false;
       touchStartPos = null;
       touchMovedDist = 0;
     }, { passive: true });
 
-    document.addEventListener("dragend", () => {
+    document.addEventListener?.("dragend", () => {
       isPointerDown = false;
     });
 
-    document.addEventListener("selectionchange", () => {
+    document.addEventListener?.("selectionchange", () => {
       if (!isEnabled || isPointerDown) return;
       if (scTimer) clearTimeout(scTimer);
       scTimer = setTimeout(() => {
@@ -262,7 +262,7 @@
       }, 220);
     });
 
-    document.addEventListener("click", (e) => {
+    document.addEventListener?.("click", (e) => {
       const deepTarget = toElement(getDeepTarget(e));
       if (deepTarget?.closest?.("#vie-selection-bubble .vie-quick-close")) {
         selectionReqId++;
@@ -282,10 +282,10 @@
         hideBubbleAndCancel();
       }
     };
-    document.addEventListener("mousedown", onPressStart);
-    document.addEventListener("touchstart", onPressStart, { passive: true });
+    document.addEventListener?.("mousedown", onPressStart);
+    document.addEventListener?.("touchstart", onPressStart, { passive: true });
 
-    document.addEventListener("keydown", (e) => {
+    document.addEventListener?.("keydown", (e) => {
       if (e.key === "Escape") {
         isPointerDown = false;
         if (lastSelectedText) dismissedText = lastSelectedText;
@@ -293,7 +293,7 @@
       }
     });
 
-    chrome.runtime.onMessage.addListener((msg) => {
+    chrome?.runtime?.onMessage?.addListener?.((msg) => {
       if (msg?.type === "TRIGGER_SELECTION_TRANSLATE" && msg.text) {
         const scrollX = window.scrollX || window.pageXOffset || 0;
         const scrollY = window.scrollY || window.pageYOffset || 0;
