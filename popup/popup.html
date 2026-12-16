@@ -429,6 +429,14 @@
       <div style="font-size: 11px; color: #94a3b8; line-height: 1.35;">Nhận diện khi có 2 giọng nói khác nhau, tách riêng dòng trên/dưới với màu phân biệt, không bị dịch đè.</div>
     </div>
 
+    <div class="field" style="margin-top: 8px; padding: 8px 10px; background: rgba(11, 19, 36, 0.52); border-radius: 9px; border: 1px solid rgba(125,211,252,0.16);">
+      <label class="toggle-pill" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; margin-bottom: 4px;">
+        <span style="font-size: 12px; font-weight: 600; color: #f8fafc;">🔇 Lọc tạp âm CC ([Music], [Applause], ...):</span>
+        <input type="checkbox" id="filterNonSpeechSubtitles" checked style="accent-color: #34d399; width: 16px; height: 16px; cursor: pointer;">
+      </label>
+      <div style="font-size: 11px; color: #94a3b8; line-height: 1.35;">Ẩn tức thì nhãn hiệu ứng nền không phải lời thoại và khớp nhịp 1:1 theo thời gian thực của video.</div>
+    </div>
+
     <details class="hotkey-guide">
       <summary>⌨️ Bảng phím tắt nhanh (Power-User Hotkeys)</summary>
       <div class="hotkey-grid">
@@ -462,6 +470,8 @@
           <option value="toad">Viền vàng</option>
           <option value="glass">Kính mờ</option>
           <option value="dark">Hộp đen</option>
+          <option value="emerald">Ngọc lục</option>
+          <option value="cinema">Điện ảnh</option>
           <option value="outline">Không nền</option>
         </select>
       </div>
@@ -469,6 +479,9 @@
         <label for="subFont">Phông chữ:</label>
         <select id="subFont">
           <option value="default">Mặc định</option>
+          <option value="cinematic">Điện ảnh</option>
+          <option value="comic">Truyện tranh</option>
+          <option value="handwritten">Viết tay</option>
           <option value="serif">Có chân</option>
           <option value="mono">Mono</option>
           <option value="rounded">Bo tròn</option>
@@ -494,6 +507,35 @@
           <option value="spacious">Thoáng rộng</option>
         </select>
       </div>
+    </div>
+
+    <div class="grid-2" style="margin-top: 6px;">
+      <div>
+        <label for="subLineOrder">Thứ tự dòng:</label>
+        <select id="subLineOrder">
+          <option value="orig_top">Gốc trên / Dịch dưới</option>
+          <option value="vi_top">Dịch trên / Gốc dưới</option>
+        </select>
+      </div>
+      <div>
+        <label for="subTextAlign">Căn lề phụ đề:</label>
+        <select id="subTextAlign">
+          <option value="center">Chính giữa</option>
+          <option value="left">Căn trái</option>
+          <option value="right">Căn phải</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field" style="margin-top: 6px; margin-bottom: 4px;">
+      <label for="subTextStroke">Độ nét viền chữ (Outline):</label>
+      <select id="subTextStroke">
+        <option value="none">Không viền</option>
+        <option value="soft">Viền mảnh</option>
+        <option value="normal" selected>Tiêu chuẩn</option>
+        <option value="bold">Viền đậm</option>
+        <option value="heavy">Siêu nét (Độ tương phản cao)</option>
+      </select>
     </div>
 
     <div style="display:flex;align-items:center;gap:5px;margin:7px 0 6px;flex-wrap:wrap;">
@@ -533,6 +575,27 @@
             <b id="subLeftVal" style="font-size:11px;color:#fef08a;">50%</b>
           </div>
           <input type="range" id="subLeftPos" min="12" max="88" step="1" value="50" title="Vị trí ngang trái - giữa - phải (50% là chính giữa)">
+        </div>
+        <div>
+          <div class="label-row" style="margin-bottom:2px;">
+            <label for="subBgOpacity" style="font-size:11px;">Độ đậm nền:</label>
+            <b id="subBgOpacityVal" style="font-size:11px;color:#fef08a;">86%</b>
+          </div>
+          <input type="range" id="subBgOpacity" min="20" max="100" step="2" value="86" title="Độ đậm nền khung phụ đề">
+        </div>
+        <div>
+          <div class="label-row" style="margin-bottom:2px;">
+            <label for="subBorderRadius" style="font-size:11px;">Bo góc khung:</label>
+            <b id="subBorderRadiusVal" style="font-size:11px;color:#fef08a;">10px</b>
+          </div>
+          <input type="range" id="subBorderRadius" min="0" max="24" step="1" value="10" title="Bo tròn góc khung phụ đề">
+        </div>
+        <div style="grid-column: span 2;">
+          <div class="label-row" style="margin-bottom:2px;">
+            <label for="subLineGap" style="font-size:11px;">Khoảng cách 2 dòng:</label>
+            <b id="subLineGapVal" style="font-size:11px;color:#fef08a;">2px</b>
+          </div>
+          <input type="range" id="subLineGap" min="0" max="16" step="1" value="2" title="Khoảng cách giữa dòng gốc và dòng dịch">
         </div>
       </div>
       <div style="margin-top:5px;font-size:10.5px;color:#94a3b8;">

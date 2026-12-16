@@ -110,7 +110,32 @@
     { value: "toad", label: "Toad" },
     { value: "dark", label: "Tối đặc" },
     { value: "glass", label: "Kính mờ" },
+    { value: "emerald", label: "Ngọc lục" },
+    { value: "cinema", label: "Điện ảnh" },
     { value: "outline", label: "Không nền" }
+  ];
+
+  const FONT_STYLE_OPTIONS = [
+    { value: "default", label: "Mặc định" },
+    { value: "cinematic", label: "Điện ảnh" },
+    { value: "comic", label: "Truyện" },
+    { value: "handwritten", label: "Viết tay" },
+    { value: "serif", label: "Serif" },
+    { value: "mono", label: "Mono" }
+  ];
+
+  const STROKE_OPTIONS = [
+    { value: "none", label: "Không" },
+    { value: "soft", label: "Mảnh" },
+    { value: "normal", label: "Vừa" },
+    { value: "bold", label: "Đậm" },
+    { value: "heavy", label: "Siêu nét" }
+  ];
+
+  const ALIGN_OPTIONS = [
+    { value: "left", label: "Trái" },
+    { value: "center", label: "Giữa" },
+    { value: "right", label: "Phải" }
   ];
 
   function normalizeBgStyle(val) {
@@ -213,6 +238,14 @@
         const cs = window.getComputedStyle(bar);
         if (cs && (cs.display === "none" || cs.visibility === "hidden")) return false;
       }
+      const chromeBottom = bar.closest?.(".ytp-chrome-bottom");
+      if (chromeBottom) {
+        if (chromeBottom.style?.display === "none" || chromeBottom.style?.visibility === "hidden") return false;
+        if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+          const cbCs = window.getComputedStyle(chromeBottom);
+          if (cbCs && (cbCs.display === "none" || cbCs.visibility === "hidden")) return false;
+        }
+      }
     } catch {}
     try {
       const pathname = typeof location !== "undefined" ? String(location.pathname || "") : "";
@@ -221,7 +254,7 @@
         Boolean(bar.closest?.("#shorts-player, ytd-reel-video-renderer, ytd-shorts"));
       if (isShortsDom && typeof bar.getBoundingClientRect === "function") {
         const rect = bar.getBoundingClientRect();
-        if (rect && rect.width === 0 && rect.height === 0) return false;
+        if (rect && (rect.width === 0 || rect.height === 0)) return false;
       }
     } catch {}
     return true;
@@ -274,7 +307,8 @@
     try {
       const r = container.getBoundingClientRect();
       if (r && r.width > 0 && r.height > 0) {
-        container.classList?.toggle?.("vie-compact-video", r.width < 380 || r.height < 230);
+        const isCompact = r.width < 320 || r.height < 230 || (r.width < 380 && r.height <= r.width * 1.15);
+        container.classList?.toggle?.("vie-compact-video", isCompact);
       }
     } catch {}
   }
@@ -387,7 +421,12 @@
 
       const isCoarsePointer = Boolean(typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches);
       const isNarrowViewport = vw <= 600 || (isCoarsePointer && vw <= 640);
-      const isCompactContainer = Boolean(cRect && cRect.width > 0 && cRect.height > 0 && (cRect.width < 380 || cRect.height < 280));
+      const isCompactContainer = Boolean(
+        cRect &&
+        cRect.width > 0 &&
+        cRect.height > 0 &&
+        (cRect.width < 320 || cRect.height < 280 || (cRect.width < 380 && cRect.height <= cRect.width * 1.15))
+      );
       const isClippedPlayer = Boolean(hasOverflowHidden && cRect && cRect.height > 0 && cRect.height < 380);
       const portalHost = getPanelPortalHost(inst);
 
@@ -556,6 +595,12 @@
       String(s.subSize || "100"),
       s.subBoxFit === "fixed" ? "fixed" : "auto",
       normalizeBgStyle(s.subBgStyle),
+      s.subFont || "default",
+      String(s.subBgOpacity || "86"),
+      s.subTextStroke || "normal",
+      s.subLineOrder || "orig_top",
+      s.subTextAlign || "center",
+      s.filterNonSpeechSubtitles !== false ? "1" : "0",
       String(s.subBottomPos ?? "6"),
       video?._vieAutoPause ? "1" : "0",
       syncOffset.toFixed(1),
@@ -800,7 +845,13 @@
     const dualOn = isDualSubEffective(s);
     const boxFitAuto = s.subBoxFit !== "fixed";
     const autoPauseOn = Boolean(video?._vieAutoPause);
+    const noiseFilterOn = s.filterNonSpeechSubtitles !== false;
+    const viTopOn = s.subLineOrder === "vi_top";
     const curBg = normalizeBgStyle(s.subBgStyle);
+    const curFont = s.subFont || "default";
+    const curOpacity = String(s.subBgOpacity || "86");
+    const curStroke = s.subTextStroke || "normal";
+    const curAlign = s.subTextAlign || "center";
     const curPos = String(s.subBottomPos ?? "6");
     const st = root.VieCaptions?.getVideoState?.(video);
     const syncOffset = Number(st?.subSyncOffset ?? st?.syncOffsetSec ?? 0) || 0;
@@ -826,6 +877,20 @@
         </button>
       </div>
 
+      <div class="vie-pp-row vie-pp-row-toggle" data-action="toggle-line-order">
+        <span class="vie-pp-label">Đưa tiếng Việt lên trên</span>
+        <button type="button" class="vie-pp-switch ${viTopOn ? "on" : ""}" data-action="toggle-line-order" role="switch" aria-checked="${viTopOn ? "true" : "false"}">
+          <span class="vie-pp-switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="vie-pp-row vie-pp-row-toggle" data-action="toggle-noise-filter">
+        <span class="vie-pp-label">Lọc tạp âm CC ([Music]...)</span>
+        <button type="button" class="vie-pp-switch ${noiseFilterOn ? "on" : ""}" data-action="toggle-noise-filter" role="switch" aria-checked="${noiseFilterOn ? "true" : "false"}">
+          <span class="vie-pp-switch-thumb"></span>
+        </button>
+      </div>
+
       <div class="vie-pp-row vie-pp-row-toggle" data-action="toggle-autopause">
         <span class="vie-pp-label">Tự dừng sau mỗi câu</span>
         <button type="button" class="vie-pp-switch ${autoPauseOn ? "on" : ""}" data-action="toggle-autopause" role="switch" aria-checked="${autoPauseOn ? "true" : "false"}">
@@ -847,6 +912,30 @@
         <div class="vie-pp-sec-title">Kiểu nền</div>
         <div class="vie-pp-chip-grid">
           ${BG_STYLE_OPTIONS.map((b) => `<button type="button" class="vie-pp-opt-chip ${curBg === b.value ? "active" : ""}" data-bg="${b.value}">${b.label}</button>`).join("")}
+        </div>
+      </div>
+
+      <div class="vie-pp-section">
+        <div class="vie-pp-sec-title">Phông chữ</div>
+        <div class="vie-pp-chip-grid">
+          ${FONT_STYLE_OPTIONS.map((f) => `<button type="button" class="vie-pp-opt-chip ${curFont === f.value ? "active" : ""}" data-font="${f.value}">${f.label}</button>`).join("")}
+        </div>
+      </div>
+
+      <div class="vie-pp-section">
+        <div class="vie-pp-sec-title">Độ mờ nền & Viền chữ</div>
+        <div class="vie-pp-chip-grid">
+          ${["60", "75", "86", "95"].map((op) => `<button type="button" class="vie-pp-opt-chip ${curOpacity === op ? "active" : ""}" data-opacity="${op}">${op}%</button>`).join("")}
+        </div>
+        <div class="vie-pp-chip-grid" style="margin-top:5px;">
+          ${STROKE_OPTIONS.map((stOpt) => `<button type="button" class="vie-pp-opt-chip ${curStroke === stOpt.value ? "active" : ""}" data-stroke="${stOpt.value}">${stOpt.label}</button>`).join("")}
+        </div>
+      </div>
+
+      <div class="vie-pp-section">
+        <div class="vie-pp-sec-title">Căn lề phụ đề</div>
+        <div class="vie-pp-chip-grid">
+          ${ALIGN_OPTIONS.map((a) => `<button type="button" class="vie-pp-opt-chip ${curAlign === a.value ? "active" : ""}" data-align="${a.value}">${a.label}</button>`).join("")}
         </div>
       </div>
 
@@ -915,7 +1004,9 @@
   }
 
   function handlePanelClick(inst, e) {
-    const target = e.target.closest?.("[data-action], [data-nav], [data-size], [data-rate], [data-seek], [data-style], [data-provider], [data-lang], [data-pos], [data-bg], [data-sync]");
+    const target = e.target.closest?.(
+      "[data-action], [data-nav], [data-size], [data-rate], [data-seek], [data-style], [data-provider], [data-lang], [data-pos], [data-bg], [data-font], [data-opacity], [data-stroke], [data-align], [data-sync]"
+    );
     if (!target) return;
     e.preventDefault();
     e.stopPropagation();
@@ -938,6 +1029,7 @@
       const st = root.VieCaptions?.getVideoState?.(video);
       if (st) {
         st.lastCueText = "";
+        st.lastCueIndex = -1;
         st.lastText = "";
       }
       if (!root.VieCaptions?.renderYouTubeByTime?.(video) && !root.VieCaptions?.renderVideoSyncedCuesByTime?.(video)) {
@@ -1004,6 +1096,34 @@
       return;
     }
 
+    if (target.dataset.font) {
+      root.VieDOM?.playUiSound?.("pop");
+      saveSettingPatch({ subFont: target.dataset.font });
+      renderPanelContent(inst);
+      return;
+    }
+
+    if (target.dataset.opacity) {
+      root.VieDOM?.playUiSound?.("pop");
+      saveSettingPatch({ subBgOpacity: target.dataset.opacity });
+      renderPanelContent(inst);
+      return;
+    }
+
+    if (target.dataset.stroke) {
+      root.VieDOM?.playUiSound?.("pop");
+      saveSettingPatch({ subTextStroke: target.dataset.stroke });
+      renderPanelContent(inst);
+      return;
+    }
+
+    if (target.dataset.align) {
+      root.VieDOM?.playUiSound?.("pop");
+      saveSettingPatch({ subTextAlign: target.dataset.align });
+      renderPanelContent(inst);
+      return;
+    }
+
     if (target.dataset.sync !== undefined) {
       const delta = Number(target.dataset.sync);
       if (delta === 0) root.VieCaptions?.resetSubSyncOffset?.(video);
@@ -1032,6 +1152,17 @@
         patch.secondaryLang = "orig";
       }
       saveSettingPatch(patch);
+      renderPanelContent(inst);
+    } else if (action === "toggle-line-order") {
+      const nextOrder = currentSettings?.subLineOrder === "vi_top" ? "orig_top" : "vi_top";
+      root.VieDOM?.playUiSound?.(nextOrder === "vi_top" ? "toggle_on" : "toggle_off");
+      saveSettingPatch({ subLineOrder: nextOrder });
+      renderPanelContent(inst);
+    } else if (action === "toggle-noise-filter") {
+      const nextFilter = currentSettings?.filterNonSpeechSubtitles === false;
+      root.VieDOM?.playUiSound?.(nextFilter ? "toggle_on" : "toggle_off");
+      saveSettingPatch({ filterNonSpeechSubtitles: nextFilter });
+      root.VieCaptions?.resyncActiveCaptions?.(video);
       renderPanelContent(inst);
     } else if (action === "toggle-boxfit") {
       const nextFit = currentSettings?.subBoxFit === "fixed" ? "auto" : "fixed";

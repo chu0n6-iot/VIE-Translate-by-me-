@@ -675,6 +675,8 @@
     }
 
     .preview-sub-box {
+      display: flex;
+      flex-direction: column;
       max-width: 94%;
       padding: 5px 12px;
       border-radius: 9px;
@@ -685,12 +687,14 @@
     }
 
     .preview-orig {
+      order: 1;
       font-size: 11px;
       margin-bottom: 2px;
       line-height: 1.25;
     }
 
     .preview-vi {
+      order: 2;
       font-size: 14px;
       font-weight: 650;
       line-height: 1.3;

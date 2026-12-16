@@ -144,6 +144,7 @@
     if (!state) {
       state = {
         lastCueText: "",
+        lastCueIndex: -1,
         lastText: "",
         reqSeq: 0,
         lastRenderedSeq: 0,
@@ -198,22 +199,45 @@
     return state;
   }
 
+  function shouldFilterNonSpeechCaptions() {
+    const cur = root.VieContent?.getCurrentSettings?.();
+    if (cur && typeof cur.filterNonSpeechSubtitles === "boolean") {
+      return cur.filterNonSpeechSubtitles;
+    }
+    const cached = root.VieStorage?.getCachedSettings?.();
+    if (cached && typeof cached.filterNonSpeechSubtitles === "boolean") {
+      return cached.filterNonSpeechSubtitles;
+    }
+    return true;
+  }
+
   function normalizeSubtitleText(rawText, enableMultiSpeaker = true) {
+    const filterNonSpeech = shouldFilterNonSpeechCaptions();
     const deglue = (t) => t
       .replace(/([a-z]{3,})([A-Z][a-z])/g, "$1 $2")
       .replace(/([a-z]{2,}\.)([A-Z])/g, "$1 $2")
       .replace(/([,!?;:])([A-Za-z])/g, "$1 $2");
     if (root.VieStorage?.formatMultiSpeakerDialogue) {
-      return root.VieStorage.formatMultiSpeakerDialogue(rawText, enableMultiSpeaker)
+      return root.VieStorage.formatMultiSpeakerDialogue(rawText, enableMultiSpeaker, filterNonSpeech)
         .split("\n")
         .map((l) => deglue(l).replace(/\s+/g, " ").trim())
         .filter(Boolean)
         .join("\n");
     }
-    return (rawText || "")
+    let s = (rawText || "")
       .replace(/\n+/g, " ")
       .replace(/<[^>]+>/g, " ")
-      .replace(/\{[^}]+\}/g, " ")
+      .replace(/\{[^}]+\}/g, " ");
+    if (filterNonSpeech) {
+      s = s
+        .replace(
+          /[\[(【（]\s*[♪♫♬♩♯*\s]*(?:(?:[a-z\s-]{0,20}\b)?music(?:\s+(?:playing|continues|fades|starts|stops|ends))?|instrumental|bgm|applause|cheering|cheers|laughter|laughing|laughs|chuckles?|giggles?|sighs?|gasps?|coughs?|groans?|silence|inaudible|sound\s+effects?|sfx|nhạc(?:\s+nền|\s+dạo)?|âm\s+nhạc|vỗ\s+tay|tiếng\s+(?:nhạc|vỗ\s+tay|cười)|音楽|拍手|笑い|음악|박수|웃음|音乐|掌声|笑声)[♪♫♬♩♯*\s.,!…]*\s*[\])】）]/giu,
+          " "
+        )
+        .replace(/[\[(【（]\s*[♪♫♬♩♯\s.,…!\-–—~*>|]+\s*[\])】）]/gu, " ");
+      if (!/[\p{L}\p{N}]/u.test(s.replace(/\s+/g, " ").trim())) return "";
+    }
+    return s
       .replace(/([a-z]{3,})([A-Z][a-z])/g, "$1 $2")
       .replace(/([a-z]{2,}\.)([A-Z])/g, "$1 $2")
       .replace(/([,!?;:])([A-Za-z])/g, "$1 $2")
@@ -532,13 +556,17 @@
     if (!Array.isArray(events) || events.length < 4) return false;
     let noEndPunct = 0;
     let totalLen = 0;
+    let count = 0;
     for (const ev of events) {
-      const t = String(ev?.text || "").trim();
+      const t = normalizeSubtitleText(ev?.text || "");
+      if (!t) continue;
+      count++;
       totalLen += t.length;
       if (!/[.?!…。？！♪]$/.test(t)) noEndPunct++;
     }
-    const frac = noEndPunct / events.length;
-    const avgLen = totalLen / events.length;
+    if (count < 4) return false;
+    const frac = noEndPunct / count;
+    const avgLen = totalLen / count;
     return frac >= 0.5 || (avgLen < 48 && frac >= 0.4);
   }
 
@@ -546,6 +574,7 @@
     if (!Array.isArray(events) || !events.length) return [];
     const sorted = events.slice().sort((a, b) => (Number(a?.start) || 0) - (Number(b?.start) || 0));
     const out = [];
+    const noiseBoundaries = [];
     let cur = null;
     const flush = () => {
       if (cur) out.push(cur);
@@ -554,18 +583,28 @@
     let lastRawClean = "";
     let lastRawStart = -999;
     for (const ev of sorted) {
+      const evStart = Math.max(0, Number(ev?.start) || 0);
+      const evEnd = Number(ev?.end) > evStart ? Number(ev.end) : evStart + 2.0;
       const rawEvText = String(ev?.text || "").trim();
       const startsNewSpeaker = /^([-–—]|>>)/.test(rawEvText);
-      const cleanEvText = rawEvText.replace(/^>>+\s*/, "").trim();
-      if (!cleanEvText) continue;
-      if (cleanEvText === lastRawClean && Math.abs((Number(ev.start) || 0) - lastRawStart) < 0.3) continue;
+      const cleanEvText = normalizeSubtitleText(rawEvText, false).replace(/^>>+\s*/, "").trim();
+      if (!cleanEvText) {
+        // Khi có nhãn [Music]/[Applause]/... xen vào, cắt mốc kết thúc của câu trước đúng 1:1 tại evStart
+        noiseBoundaries.push(evStart);
+        if (cur && evStart > cur.start) {
+          cur.end = Math.min(cur.end, Math.max(cur.start + 0.45, evStart));
+          flush();
+        }
+        continue;
+      }
+      if (cleanEvText === lastRawClean && Math.abs(evStart - lastRawStart) < 0.3) continue;
       lastRawClean = cleanEvText;
-      lastRawStart = Number(ev.start) || 0;
+      lastRawStart = evStart;
 
       if (cur) {
-        const gap = ev.start - cur.end;
-        const elapsedSinceStart = ev.start - cur.start;
-        const tooLong = cur.text.length >= 85 || ev.end - cur.start > 6.5;
+        const gap = evStart - cur.end;
+        const elapsedSinceStart = evStart - cur.start;
+        const tooLong = cur.text.length >= 85 || evEnd - cur.start > 6.5;
         const trimmedCur = cur.text.trim();
         const isAbbrev = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sen|Rep|Jr|Sr|St|vs|etc|Inc|Ltd|U\.S)\.$/.test(trimmedCur);
         const endsSentence = !isAbbrev && /[.?!…。？！…”♪]$/.test(trimmedCur);
@@ -578,7 +617,7 @@
             const line1 = line1Base.startsWith("-") ? line1Base : `- ${line1Base}`;
             const line2 = cleanEvText.startsWith("-") ? cleanEvText : `- ${cleanEvText}`;
             cur.text = `${line1}\n${line2}`;
-            cur.end = Math.max(cur.end, ev.end);
+            cur.end = Math.max(cur.end, evEnd);
             flush();
             continue;
           } else {
@@ -594,17 +633,23 @@
         }
       }
       if (!cur) {
-        cur = { start: ev.start, end: ev.end, text: cleanEvText };
+        cur = { start: evStart, end: evEnd, text: cleanEvText };
       } else {
         cur.text = `${cur.text} ${cleanEvText}`;
-        cur.end = Math.max(cur.end, ev.end);
+        cur.end = Math.max(cur.end, evEnd);
       }
     }
     flush();
     for (let i = 0; i < out.length; i++) {
       const next = out[i + 1];
-      const maxEnd = next ? next.start : out[i].end + 1.5;
-      out[i].end = Math.min(Math.max(out[i].end, out[i].end + 1.5), maxEnd);
+      let endTime = Math.max(out[i].start + 0.45, out[i].end);
+      for (const nb of noiseBoundaries) {
+        if (nb > out[i].start + 0.45 && nb < endTime) {
+          endTime = nb;
+          break;
+        }
+      }
+      out[i].end = next ? Math.min(endTime, next.start) : endTime;
     }
     return out;
   }
@@ -1165,6 +1210,32 @@
     return deduped.length > 4000 ? deduped.slice(deduped.length - 4000) : deduped;
   }
 
+  function sanitizeTimedEventsWithNoiseBoundaries(rawEvents) {
+    if (!Array.isArray(rawEvents) || !rawEvents.length) return [];
+    const sorted = rawEvents
+      .filter(Boolean)
+      .map((ev) => {
+        const start = Math.max(0, Number(ev.start) || 0);
+        const end = Number(ev.end) > start ? Number(ev.end) : start + 2.0;
+        return { start, end, rawText: String(ev.text || "") };
+      })
+      .sort((a, b) => a.start - b.start);
+
+    const out = [];
+    for (const ev of sorted) {
+      const text = normalizeSubtitleText(ev.rawText);
+      if (!text) {
+        const prev = out[out.length - 1];
+        if (prev && ev.start > prev.start && prev.end > ev.start) {
+          prev.end = Math.max(prev.start + 0.35, ev.start);
+        }
+        continue;
+      }
+      out.push({ start: ev.start, end: ev.end, text });
+    }
+    return out;
+  }
+
   function ingestYouTubeTimedtext(vid, rawEvents, isAsr = false, opts = {}) {
     if (!Array.isArray(rawEvents) || !rawEvents.length) return false;
     const curVid = typeof location !== "undefined" && isYouTube()
@@ -1172,17 +1243,8 @@
       : "";
     if (vid && curVid && vid !== curVid) return false;
 
-    const cleanEvents = [];
-    for (const ev of rawEvents) {
-      if (!ev) continue;
-      const text = normalizeSubtitleText(ev.text || "");
-      if (!text) continue;
-      const start = Math.max(0, Number(ev.start) || 0);
-      const end = Number(ev.end) > start ? Number(ev.end) : start + 2.0;
-      cleanEvents.push({ start, end, text });
-    }
+    const cleanEvents = sanitizeTimedEventsWithNoiseBoundaries(rawEvents);
     if (!cleanEvents.length) return false;
-    cleanEvents.sort((a, b) => a.start - b.start);
 
     const effectiveVid = vid || curVid;
     const prevVid = ytCueState.vid;
@@ -1589,13 +1651,14 @@
           const rawTxt = resp.ok ? await resp.text() : "";
           const data = rawTxt ? JSON.parse(rawTxt) : null;
           if (ytCueState.navToken === token && ytCueState.vid === vid) {
+            const rawRefEvents = [];
             for (const ev of data?.events || []) {
               if (!ev.segs) continue;
-              const text = normalizeSubtitleText(ev.segs.map((sg) => sg.utf8 || "").join(""));
-              if (!text) continue;
+              const rawText = ev.segs.map((sg) => sg.utf8 || "").join("");
               const start = (ev.tStartMs || 0) / 1000;
-              refEvents.push({ start, end: start + (ev.dDurationMs || 2000) / 1000, text });
+              rawRefEvents.push({ start, end: start + (ev.dDurationMs || 2000) / 1000, text: rawText });
             }
+            refEvents = sanitizeTimedEventsWithNoiseBoundaries(rawRefEvents);
           }
           if (!refEvents.length) directFetchFailed = true;
         } catch {
@@ -1721,13 +1784,24 @@
     handleTimedCueAutoPause(video, state, cue, cue ? cue.end + offset : 0);
 
     if (!cue) {
-      if (!state.audioCaptureActive && state.lastCueText) {
+      const ovContainer = (root.VieDOM?.getContainer && root.VieDOM.getContainer(video)) || video.parentElement || null;
+      let ov = video._vieOverlay || null;
+      if (!ov && ovContainer && typeof ovContainer.querySelector === "function") {
+        try { ov = ovContainer.querySelector(":scope > .vie-overlay"); } catch {}
+        if (!ov) ov = ovContainer.querySelector(".vie-overlay");
+      }
+      const hasVisibleOverlay = Boolean(ov && !ov.classList?.contains?.("vie-hidden"));
+      if (!state.audioCaptureActive && (state.lastCueText || state.lastCueIndex !== -1 || hasVisibleOverlay)) {
         state.lastCueText = "";
+        state.lastCueIndex = -1;
         state.lastText = "";
         state.reqSeq++;
         state.lastRenderedSeq = state.reqSeq;
         state.lastFinalRenderedSeq = state.reqSeq;
         state.aiRefinePendingSince = 0;
+        state.autoHiddenForSilence = false;
+        if (state.hideTimer) { clearTimeout(state.hideTimer); state.hideTimer = null; }
+        if (state.silentAutoHideTimer) { clearTimeout(state.silentAutoHideTimer); state.silentAutoHideTimer = null; }
         if (state.throttleTimer) { clearTimeout(state.throttleTimer); state.throttleTimer = null; }
         if (state.aiRefineTimer) { clearTimeout(state.aiRefineTimer); state.aiRefineTimer = null; }
         root.VieDOM?.hideOverlay(video);
@@ -1735,8 +1809,9 @@
       return true;
     }
 
-    if (cue.text !== state.lastCueText) {
+    if (cue.text !== state.lastCueText || idx !== state.lastCueIndex) {
       state.lastCueText = cue.text;
+      state.lastCueIndex = idx;
       state.hasReceivedAnySubtitle = true;
       const nextCue = cues[idx + 1];
       const nextText = nextCue ? nextCue.text : "";
@@ -1894,6 +1969,7 @@
         state.mediaTranscribeInFlight = false;
         state.mediaReqToken = (state.mediaReqToken || 0) + 1;
         state.lastCueText = "";
+        state.lastCueIndex = -1;
         state.lastText = "";
         state.reqSeq++;
         state.lastRenderedSeq = state.reqSeq;
@@ -1982,13 +2058,24 @@
     handleTimedCueAutoPause(video, state, cue, cue ? cue.end + offset : 0);
 
     if (!cue) {
-      if (!state.audioCaptureActive && state.lastCueText) {
+      const ovContainer = (root.VieDOM?.getContainer && root.VieDOM.getContainer(video)) || video.parentElement || null;
+      let ov = video._vieOverlay || null;
+      if (!ov && ovContainer && typeof ovContainer.querySelector === "function") {
+        try { ov = ovContainer.querySelector(":scope > .vie-overlay"); } catch {}
+        if (!ov) ov = ovContainer.querySelector(".vie-overlay");
+      }
+      const hasVisibleOverlay = Boolean(ov && !ov.classList?.contains?.("vie-hidden"));
+      if (!state.audioCaptureActive && (state.lastCueText || state.lastCueIndex !== -1 || hasVisibleOverlay)) {
         state.lastCueText = "";
+        state.lastCueIndex = -1;
         state.lastText = "";
         state.reqSeq++;
         state.lastRenderedSeq = state.reqSeq;
         state.lastFinalRenderedSeq = state.reqSeq;
         state.aiRefinePendingSince = 0;
+        state.autoHiddenForSilence = false;
+        if (state.hideTimer) { clearTimeout(state.hideTimer); state.hideTimer = null; }
+        if (state.silentAutoHideTimer) { clearTimeout(state.silentAutoHideTimer); state.silentAutoHideTimer = null; }
         if (state.throttleTimer) { clearTimeout(state.throttleTimer); state.throttleTimer = null; }
         if (state.aiRefineTimer) { clearTimeout(state.aiRefineTimer); state.aiRefineTimer = null; }
         root.VieDOM?.hideOverlay?.(video);
@@ -1996,8 +2083,9 @@
       return true;
     }
 
-    if (cue.text !== state.lastCueText) {
+    if (cue.text !== state.lastCueText || idx !== state.lastCueIndex) {
       state.lastCueText = cue.text;
+      state.lastCueIndex = idx;
       state.hasReceivedAnySubtitle = true;
       const nextCue = cues[idx + 1];
       const nextText = nextCue ? nextCue.text : "";
@@ -2132,6 +2220,7 @@
     state.syncedCues = mergeSegmentedCuesList(state.syncedCues || [], cleaned);
     state.hasReceivedAnySubtitle = true;
     state.lastCueText = "";
+    state.lastCueIndex = -1;
     updateToadButtonUI(video);
     ensureVideoPlaybackTicker(video);
     renderVideoSyncedCuesByTime(video);
@@ -2328,7 +2417,7 @@
     return null;
   }
 
-  async function startLiveMediaRecorderCapture(video) {
+  async function startLiveMediaRecorderCapture(video, { manual = true } = {}) {
     const state = getVideoState(video);
     state.userWantsAudioCapture = true;
     state.audioCaptureActive = true;
@@ -2353,7 +2442,9 @@
       state.userWantsAudioCapture = false;
       state.audioCaptureActive = false;
       updateToadButtonUI(video, "idle");
-      showSyncToast(video, "⚠️ Không thể trích xuất âm thanh từ video. Vui lòng bấm Play video và thử lại!");
+      if (manual) {
+        showSyncToast(video, "⚠️ Không thể trích xuất âm thanh từ video. Vui lòng bấm Play video và thử lại!");
+      }
       return { ok: false, error: "NO_AUDIO_STREAM" };
     }
 
@@ -2396,7 +2487,10 @@
             (res) => {
               if (res?.error === "NO_KEY") {
                 stopVideoAudioCapture(video, true);
-                showSyncToast(video, "🔑 AI nghe cần API Key miễn phí (Groq khuyên dùng hoặc Gemini). Bấm icon Toad để lấy Key — hoặc dùng video có CC!");
+                if (manual) {
+                  state.shownNoKeyToast = true;
+                  showSyncToast(video, "🔑 AI nghe cần API Key miễn phí (Groq khuyên dùng hoặc Gemini). Bấm icon Toad để lấy Key — hoặc dùng video có CC!");
+                }
                 return;
               }
               if (!chrome.runtime.lastError && (res?.vi || res?.orig)) {
@@ -2440,7 +2534,7 @@
 
     const notifyNoKey = () => {
       state.userWantsAudioCapture = false;
-      if (manual || !state.shownNoKeyToast) {
+      if (manual) {
         state.shownNoKeyToast = true;
         showSyncToast(video, "🔑 AI nghe cần API Key miễn phí (Groq khuyên dùng hoặc Gemini). Bấm icon Toad để lấy Key — hoặc dùng video có CC!");
       }
@@ -2483,7 +2577,7 @@
       }
       // Fall through to Tier 3 when direct fetch is too large or fails
       if (allowLiveFallback && !video.paused && !video.ended) {
-        return startLiveMediaRecorderCapture(video);
+        return startLiveMediaRecorderCapture(video, { manual });
       }
       return { ok: false, error: res?.error || "TIER1_FAILED" };
     }
@@ -2547,7 +2641,7 @@
 
     // Tier 3: Live captureStream() / MediaRecorder fallback (live stream, srcObject, or MEDIA_TOO_LARGE)
     if (allowLiveFallback && (!video.paused || manual) && !video.ended) {
-      return startLiveMediaRecorderCapture(video);
+      return startLiveMediaRecorderCapture(video, { manual });
     }
     state.userWantsAudioCapture = false;
     updateToadButtonUI(video);
@@ -2591,7 +2685,7 @@
       return;
     }
 
-    return startLiveMediaRecorderCapture(video);
+    return startLiveMediaRecorderCapture(video, { manual: true });
   }
 
   function isSubActiveForVideo(video) {
@@ -2779,6 +2873,7 @@
     } else {
       root.VieDOM?.playUiSound?.("toggle_on");
       st.lastCueText = "";
+      st.lastCueIndex = -1;
       st.lastText = "";
       st.lastRenderedSeq = 0;
       if (st.hideTimer) {
@@ -3228,6 +3323,7 @@
             try { externalShowing.mode = "hidden"; } catch {}
           }
           st.lastCueText = "";
+          st.lastCueIndex = -1;
           st.lastText = "";
           resyncActiveCaptions(video);
         } else if (tracks.every((t) => t.mode === "disabled")) {
@@ -3241,6 +3337,7 @@
       syncVideoSourceState(video);
       const state = getVideoState(video);
       state.lastCueText = "";
+      state.lastCueIndex = -1;
       state.lastText = "";
       state.lastAutoPausedCueKey = "";
       state.activeAutoPauseCueKey = "";
@@ -3279,6 +3376,20 @@
     video.addEventListener("seeking", handleSeek);
     video.addEventListener("seeked", handleSeek);
 
+    const hasAudioTranscriptionCapability = (s) => {
+      if (!s || typeof s !== "object") return false;
+      if (s.whisperEnabled) return true;
+      const pool = [s.apiKey, s.groqApiKey, s.geminiApiKey, ...(String(s.backupKeys || "").split(/[\r\n,;|\s]+/))];
+      for (const raw of pool) {
+        const k = String(raw || "").trim();
+        if (!k) continue;
+        if (/^(?:gsk_|AIza|AQ\.)/.test(k)) return true;
+        const det = root.VieStorage?.detectProviderFromKey?.(k);
+        if (det === "gemini" || det === "groq") return true;
+      }
+      return false;
+    };
+
     let autoAudioTimer = null;
     const checkAutoTranslate = async () => {
       syncVideoSourceState(video);
@@ -3291,7 +3402,7 @@
       if (root.VieDOM?.isDecorativeOrTinyVideo?.(video)) return;
 
       // Nếu sau 900ms phát mà video không có phụ đề CC và không có synced cues (Facebook, Messenger, Discord, Telegram, TikTok, HTML5)
-      // Tự động kích hoạt pipeline 3 tầng để người dùng xem video rảnh tay
+      // Tự động kích hoạt pipeline 3 tầng chỉ khi có nguồn nghe AI / Whisper khả dụng (không bật thông báo hỏi key vô cớ)
       if (autoAudioTimer) clearTimeout(autoAudioTimer);
       autoAudioTimer = setTimeout(async () => {
         const curSt = getVideoState(video);
@@ -3300,7 +3411,7 @@
           video.ended ||
           curSt.hasReceivedAnySubtitle ||
           hasActiveTextTracks(video) ||
-          (isYouTube() && ytCueState.cues.length > 0) ||
+          (isYouTube() && (ytCueState.loading || ytCueState.cues.length > 0)) ||
           curSt.syncedCues.length > 0 ||
           curSt.audioCaptureActive ||
           curSt.mediaTranscribeInFlight
@@ -3308,7 +3419,12 @@
           return;
         }
         const s = await root.VieStorage?.getSettings?.();
-        if (s?.enabled !== false && s?.autoAudioNoCC !== false && !curSt.userWantsAudioCapture) {
+        if (
+          s?.enabled !== false &&
+          s?.autoAudioNoCC !== false &&
+          !curSt.userWantsAudioCapture &&
+          hasAudioTranscriptionCapability(s)
+        ) {
           if (!isYouTube()) {
             tryTranscribeVideoMedia(video, {
               manual: false,
@@ -3316,7 +3432,11 @@
               allowLiveFallback: true
             });
           } else {
-            startVideoAudioCapture(video);
+            const ccBtn = typeof document !== "undefined" ? document.querySelector(".ytp-subtitles-button") : null;
+            const hasNativeYtCcBtn = Boolean(ccBtn && ccBtn.style.display !== "none" && !ccBtn.hasAttribute("disabled"));
+            if (!hasNativeYtCcBtn) {
+              startLiveMediaRecorderCapture(video, { manual: false });
+            }
           }
         }
       }, 900);
@@ -3395,6 +3515,7 @@
     prefetchUpcomingCues,
     looksLikeFragmentedEvents,
     mergeEventsIntoSentences,
+    sanitizeTimedEventsWithNoiseBoundaries,
     requestYouTubeHookReplay,
     startVideoAudioCapture,
     extractYouTubeVideoId,

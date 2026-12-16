@@ -663,16 +663,35 @@
       }
       state.aiRefinePendingSince = 0;
       clearSilentAutoHideTimer(state);
-      if (state.hideTimer) clearTimeout(state.hideTimer);
-      state.hideTimer = setTimeout(() => {
-        state.hideTimer = null;
+      const isDiscreteOrFilteredNoise = immediate || Boolean(String(rawText || "").trim());
+      if (isDiscreteOrFilteredNoise) {
+        if (state.hideTimer) {
+          clearTimeout(state.hideTimer);
+          state.hideTimer = null;
+        }
         state.lastText = "";
         state.currentOrigText = "";
+        state.lastCueText = "";
+        state.lastCueIndex = -1;
         state.reqSeq = (state.reqSeq || 0) + 1;
         state.lastRenderedSeq = state.reqSeq;
         state.lastFinalRenderedSeq = state.reqSeq;
         root.VieDOM?.hideOverlay(video);
-      }, 700);
+        return;
+      }
+      if (!state.hideTimer) {
+        state.hideTimer = setTimeout(() => {
+          state.hideTimer = null;
+          state.lastText = "";
+          state.currentOrigText = "";
+          state.lastCueText = "";
+          state.lastCueIndex = -1;
+          state.reqSeq = (state.reqSeq || 0) + 1;
+          state.lastRenderedSeq = state.reqSeq;
+          state.lastFinalRenderedSeq = state.reqSeq;
+          root.VieDOM?.hideOverlay(video);
+        }, 700);
+      }
       return;
     }
 
@@ -966,6 +985,11 @@
         const nextBottom = Math.max(12, Math.min(vh - dockH - 12, Math.round(startBottom - dy)));
         dock.style.right = `${nextRight}px`;
         dock.style.bottom = `${nextBottom}px`;
+        if (vh - nextBottom - dockH < vh * 0.45) {
+          dock.setAttribute("data-open-dir", "down");
+        } else {
+          dock.removeAttribute("data-open-dir");
+        }
       });
 
       const endDockDrag = (e) => {
@@ -982,6 +1006,13 @@
       trigger.addEventListener("click", (e) => {
         e.stopPropagation();
         if (draggedDock) return;
+        const rect = dock.getBoundingClientRect?.();
+        const vh = window.innerHeight || 812;
+        if (rect && rect.top < vh * 0.45) {
+          dock.setAttribute("data-open-dir", "down");
+        } else {
+          dock.removeAttribute("data-open-dir");
+        }
         const open = dock.classList.toggle("open");
         trigger.textContent = open ? "🐸 Đóng ✕" : "🐸 Toad AI ▾";
       });
@@ -1066,12 +1097,15 @@
       let clearCache = false;
       let shouldRetranslate = false;
       let enabledTurnedOn = false;
+      let resyncOnly = false;
       for (const [k, c] of Object.entries(changes)) {
         if (k in settings) {
           settings[k] = c.newValue;
           if (RETRANSLATE_KEYS.has(k)) {
             clearCache = true;
             shouldRetranslate = true;
+          } else if (k === "filterNonSpeechSubtitles") {
+            resyncOnly = true;
           } else if (k === "enabled") {
             clearCache = true;
             if (c.newValue !== false) {
@@ -1101,34 +1135,37 @@
         const overlay = v._vieOverlay || root.VieDOM?.getContainer?.(v)?.querySelector(".vie-overlay") || v.parentElement?.querySelector(".vie-overlay");
         if (overlay) root.VieDOM.applyOverlayVisualStyle(overlay, settings);
         const st = root.VieCaptions?.getVideoState?.(v);
-        if (clearCache && st) {
+        if ((clearCache || resyncOnly) && st) {
           const prevOrig = st.currentOrigText || st.lastText || "";
           st.lastText = "";
           st.lastCueText = "";
-          st.lastSendAt = 0;
-          st.reqSeq = (st.reqSeq || 0) + 1;
-          st.lastRenderedSeq = 0;
-          st.lastFinalRenderedSeq = 0;
-          st.aiRefinePendingSince = 0;
-          if (st.throttleTimer) {
-            clearTimeout(st.throttleTimer);
-            st.throttleTimer = null;
-          }
-          if (st.aiRefineTimer) {
-            clearTimeout(st.aiRefineTimer);
-            st.aiRefineTimer = null;
-          }
-          st.syncedCuesLang = settings.targetLang;
-          if (Array.isArray(st.syncedCues)) {
-            for (const cue of st.syncedCues) {
-              if (cue) {
-                cue.vi = "";
-                cue.sub2 = "";
-                cue.viLang = "";
+          st.lastCueIndex = -1;
+          if (clearCache) {
+            st.lastSendAt = 0;
+            st.reqSeq = (st.reqSeq || 0) + 1;
+            st.lastRenderedSeq = 0;
+            st.lastFinalRenderedSeq = 0;
+            st.aiRefinePendingSince = 0;
+            if (st.throttleTimer) {
+              clearTimeout(st.throttleTimer);
+              st.throttleTimer = null;
+            }
+            if (st.aiRefineTimer) {
+              clearTimeout(st.aiRefineTimer);
+              st.aiRefineTimer = null;
+            }
+            st.syncedCuesLang = settings.targetLang;
+            if (Array.isArray(st.syncedCues)) {
+              for (const cue of st.syncedCues) {
+                if (cue) {
+                  cue.vi = "";
+                  cue.sub2 = "";
+                  cue.viLang = "";
+                }
               }
             }
           }
-          if (shouldRetranslate && settings.enabled !== false && !st.subMuted) {
+          if ((shouldRetranslate || resyncOnly) && settings.enabled !== false && !st.subMuted) {
             const resynced = root.VieCaptions?.resyncActiveCaptions?.(v);
             if (!resynced && prevOrig && overlay && !overlay.classList?.contains?.("vie-hidden")) {
               onCaptionReceived(v, prevOrig, true);

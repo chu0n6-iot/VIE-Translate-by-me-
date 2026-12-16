@@ -164,8 +164,24 @@
     if (providerSel.value === "openai") save();
   });
 
-  urlInput.addEventListener("input", () => updatePresetButtons(urlInput.value));
+  let saveDebounceTimer = null;
+  function scheduleSave() {
+    if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
+    saveDebounceTimer = setTimeout(() => {
+      saveDebounceTimer = null;
+      save();
+    }, 250);
+  }
+
+  urlInput.addEventListener("input", () => {
+    updatePresetButtons(urlInput.value);
+    scheduleSave();
+  });
   urlInput.addEventListener("change", () => {
+    if (saveDebounceTimer) {
+      clearTimeout(saveDebounceTimer);
+      saveDebounceTimer = null;
+    }
     updatePresetButtons(urlInput.value);
     save();
   });
@@ -189,21 +205,62 @@
 
   keyInput.addEventListener("input", () => {
     const raw = keyInput.value.trim();
-    if (!raw) return;
-    const is2CharPrefix = /^([a-z_]{2,16}):.+$/i.test(raw);
-    const detected = typeof VieStorage !== "undefined" ? VieStorage.detectProviderFromKey?.(raw) : "";
-    if (detected !== "openai" && !is2CharPrefix) return;
-    const currentUrl = urlInput.value.trim();
-    const inferred = inferBaseUrlFromKeyInput(raw, currentUrl);
-    if (inferred && inferred !== currentUrl) {
-      urlInput.value = inferred;
-      modelSel.innerHTML = '<option value="">(tự chọn model tốt nhất / :free)</option>';
-      updatePresetButtons(inferred);
+    if (!raw) {
+      scheduleSave();
+      return;
     }
+    const detected = typeof VieStorage !== "undefined" ? VieStorage.detectProviderFromKey?.(raw) : "";
+    if (detected === "gemini" || detected === "groq") {
+      const mainKeyEl = document.getElementById("apiKey");
+      keyInput.value = "";
+      chrome.storage.local.set({ openaiApiKey: "" });
+      providerSel.value = detected;
+      providerSel.dispatchEvent(new Event("change"));
+      if (mainKeyEl) {
+        mainKeyEl.value = raw;
+        mainKeyEl.dispatchEvent(new Event("input"));
+      }
+      return;
+    }
+    const is2CharPrefix = /^([a-z_]{2,16}):.+$/i.test(raw);
+    if (detected === "openai" || is2CharPrefix) {
+      const currentUrl = urlInput.value.trim();
+      const inferred = inferBaseUrlFromKeyInput(raw, currentUrl);
+      if (inferred && inferred !== currentUrl) {
+        urlInput.value = inferred;
+        modelSel.innerHTML = '<option value="">(tự chọn model tốt nhất / :free)</option>';
+        updatePresetButtons(inferred);
+      }
+    }
+    scheduleSave();
   });
 
-  keyInput.addEventListener("change", save);
+  keyInput.addEventListener("change", () => {
+    if (saveDebounceTimer) {
+      clearTimeout(saveDebounceTimer);
+      saveDebounceTimer = null;
+    }
+    save();
+  });
   modelSel.addEventListener("change", save);
+
+  chrome.storage.onChanged?.addListener?.((changes, area) => {
+    if (area !== "local") return;
+    if (changes.openaiBaseUrl && typeof changes.openaiBaseUrl.newValue === "string") {
+      const nextUrl = changes.openaiBaseUrl.newValue || "https://openrouter.ai/api/v1";
+      if (document.activeElement !== urlInput && urlInput.value.trim() !== nextUrl) {
+        urlInput.value = nextUrl;
+        updatePresetButtons(nextUrl);
+      }
+    }
+    if (changes.openaiApiKey && typeof changes.openaiApiKey.newValue === "string") {
+      const nextKey = changes.openaiApiKey.newValue || "";
+      if (document.activeElement !== keyInput && keyInput.value.trim() !== nextKey) {
+        keyInput.value = nextKey;
+      }
+    }
+    if (changes.provider) toggle();
+  });
 
   chrome.storage.local.get(
     { openaiBaseUrl: "https://openrouter.ai/api/v1", openaiApiKey: "", openaiModel: "" },

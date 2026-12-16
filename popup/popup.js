@@ -2,10 +2,13 @@ const CLIPBOARD_KEY_REGEX = /\b(AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z._-]{24,}|gs
 
 const FONT_FAMILY_MAP = {
   default: '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  cinematic: '"Trebuchet MS", "Segoe UI", "Helvetica Neue", Arial, sans-serif',
   serif: 'Georgia, "Times New Roman", Times, serif',
   mono: '"JetBrains Mono", Consolas, "Courier New", monospace',
-  rounded: '"Trebuchet MS", "Segoe UI", Verdana, sans-serif',
-  impact: '"Arial Black", Impact, "Segoe UI", sans-serif'
+  rounded: '"Nunito", "Quicksand", "Trebuchet MS", "Segoe UI", sans-serif',
+  impact: '"Arial Black", Impact, "Segoe UI", sans-serif',
+  comic: '"Anime Ace BB", "Comic Sans MS", "Trebuchet MS", sans-serif',
+  handwritten: '"Patrick Hand", "Segoe Print", cursive, sans-serif'
 };
 
 const SAMPLE_SENTENCES = {
@@ -121,6 +124,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const autoPersonaInput = document.getElementById("autoPersona");
   const smartMergeCaptionsInput = document.getElementById("smartMergeCaptions");
   const multiSpeakerSplitInput = document.getElementById("multiSpeakerSplit");
+  const filterNonSpeechSubtitlesInput = document.getElementById("filterNonSpeechSubtitles");
 
   // Tùy chỉnh giao diện phụ đề
   const previewStage = document.getElementById("previewStage");
@@ -131,6 +135,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   const subFontSelect = document.getElementById("subFont");
   const subBoxFitSelect = document.getElementById("subBoxFit");
   const subBoxPaddingSelect = document.getElementById("subBoxPadding");
+  const subLineOrderSelect = document.getElementById("subLineOrder");
+  const subTextAlignSelect = document.getElementById("subTextAlign");
+  const subTextStrokeSelect = document.getElementById("subTextStroke");
   const overlayWidthInput = document.getElementById("overlayWidth");
   const overlayWidthVal = document.getElementById("overlayWidthVal");
   const subSizeInput = document.getElementById("subSize");
@@ -139,6 +146,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   const subBottomVal = document.getElementById("subBottomVal");
   const subLeftPosInput = document.getElementById("subLeftPos");
   const subLeftVal = document.getElementById("subLeftVal");
+  const subBgOpacityInput = document.getElementById("subBgOpacity");
+  const subBgOpacityVal = document.getElementById("subBgOpacityVal");
+  const subBorderRadiusInput = document.getElementById("subBorderRadius");
+  const subBorderRadiusVal = document.getElementById("subBorderRadiusVal");
+  const subLineGapInput = document.getElementById("subLineGap");
+  const subLineGapVal = document.getElementById("subLineGapVal");
   const posQuickChips = document.querySelectorAll(".pos-quick-chip");
   const subColorInput = document.getElementById("subColor");
   const subSecondColorInput = document.getElementById("subSecondColor");
@@ -422,11 +435,27 @@ document.addEventListener("DOMContentLoaded", async () => {
     const bottomPct = Math.max(1, Math.min(86, Number.isFinite(parsedB) ? parsedB : 6));
     const parsedL = subLeftPosInput?.value !== "" ? Number(subLeftPosInput?.value) : 50;
     const leftPct = Math.max(12, Math.min(88, Number.isFinite(parsedL) ? parsedL : 50));
+    const opacityNum = Math.max(20, Math.min(100, Number(subBgOpacityInput?.value) || 86));
+    const opacityDec = +(opacityNum / 100).toFixed(2);
+    const radiusPx = Math.max(
+      0,
+      Math.min(24, subBorderRadiusInput?.value !== "" && subBorderRadiusInput?.value != null ? Number(subBorderRadiusInput.value) : 10)
+    );
+    const lineGapPx = Math.max(
+      0,
+      Math.min(16, subLineGapInput?.value !== "" && subLineGapInput?.value != null ? Number(subLineGapInput.value) : 2)
+    );
+    const textAlign = subTextAlignSelect?.value || "center";
+    const lineOrder = subLineOrderSelect?.value === "vi_top" ? "vi_top" : "orig_top";
+    const textStroke = subTextStrokeSelect?.value || "normal";
 
     if (overlayWidthVal) overlayWidthVal.textContent = `${widthPct}%`;
     subSizeVal.textContent = `${subSizeInput.value}%`;
     subBottomVal.textContent = `${bottomPct}%`;
     if (subLeftVal) subLeftVal.textContent = `${leftPct}%`;
+    if (subBgOpacityVal) subBgOpacityVal.textContent = `${opacityNum}%`;
+    if (subBorderRadiusVal) subBorderRadiusVal.textContent = `${radiusPx}px`;
+    if (subLineGapVal) subLineGapVal.textContent = `${lineGapPx}px`;
 
     previewBox.style.width = boxFit === "fixed" ? `${widthPct}%` : "fit-content";
     previewBox.style.maxWidth = `${Math.min(96, widthPct)}%`;
@@ -436,6 +465,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     previewBox.style.transform = "translateX(-50%)";
     previewBox.style.bottom = `${bottomPct}%`;
     previewBox.style.fontFamily = fontStack;
+    previewBox.style.borderRadius = `${radiusPx}px`;
+    previewBox.style.textAlign = textAlign;
+    previewOrig.style.order = lineOrder === "vi_top" ? "2" : "1";
+    previewVi.style.order = lineOrder === "vi_top" ? "1" : "2";
+    previewOrig.style.marginBottom = lineOrder === "vi_top" ? "0px" : `${lineGapPx}px`;
+    previewVi.style.marginBottom = lineOrder === "vi_top" ? `${lineGapPx}px` : "0px";
     previewOrig.style.color = secondColor;
     previewOrig.style.fontSize = `${Math.round(10.5 * scale)}px`;
     previewVi.style.color = primaryColor;
@@ -468,28 +503,58 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     }
 
-    // Áp dụng kiểu khung nền cho Preview
+    // Áp dụng kiểu khung nền & viền chữ cho Preview
     previewBox.style.backdropFilter = "none";
-    previewOrig.style.textShadow = "0 1px 2px rgba(0,0,0,0.9)";
-    previewVi.style.textShadow = "0 1px 3px rgba(0,0,0,0.95)";
+    previewOrig.style.webkitTextStroke = "0 transparent";
+    previewVi.style.webkitTextStroke = "0 transparent";
+    if (textStroke === "none") {
+      previewOrig.style.textShadow = "none";
+      previewVi.style.textShadow = "none";
+    } else if (textStroke === "soft") {
+      previewOrig.style.textShadow = "0 1px 2px rgba(0,0,0,0.88)";
+      previewVi.style.textShadow = "0 1px 2px rgba(0,0,0,0.9)";
+    } else if (textStroke === "bold") {
+      previewOrig.style.webkitTextStroke = "1px rgba(0,0,0,0.95)";
+      previewVi.style.webkitTextStroke = "1.2px rgba(0,0,0,0.95)";
+      previewOrig.style.textShadow = "-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000";
+      previewVi.style.textShadow = "-1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000";
+    } else if (textStroke === "heavy") {
+      previewOrig.style.webkitTextStroke = "1.5px rgba(0,0,0,0.98)";
+      previewVi.style.webkitTextStroke = "2px rgba(0,0,0,0.98)";
+      previewOrig.style.textShadow = "-1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000";
+      previewVi.style.textShadow = "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000";
+    } else {
+      previewOrig.style.textShadow = "0 1px 2px rgba(0,0,0,0.9)";
+      previewVi.style.textShadow = "0 1px 3px rgba(0,0,0,0.95)";
+    }
 
     if (bgStyle === "toad") {
       previewBox.style.background =
-        "linear-gradient(135deg, rgba(12, 18, 34, 0.9) 0%, rgba(23, 37, 68, 0.9) 100%)";
+        `linear-gradient(135deg, rgba(12, 18, 34, ${opacityDec}) 0%, rgba(23, 37, 68, ${opacityDec}) 100%)`;
       previewBox.style.border = "1.5px solid rgba(251, 191, 36, 0.55)";
     } else if (bgStyle === "glass") {
-      previewBox.style.background = "rgba(15, 23, 42, 0.68)";
+      previewBox.style.background = `rgba(15, 23, 42, ${+(opacityDec * 0.78).toFixed(2)})`;
       previewBox.style.border = "1px solid rgba(255, 255, 255, 0.16)";
     } else if (bgStyle === "dark") {
-      previewBox.style.background = "rgba(4, 6, 10, 0.95)";
+      previewBox.style.background = `rgba(4, 6, 10, ${Math.min(0.98, +(opacityDec + 0.08).toFixed(2))})`;
       previewBox.style.border = "1px solid rgba(255, 255, 255, 0.08)";
+    } else if (bgStyle === "emerald") {
+      previewBox.style.background =
+        `linear-gradient(135deg, rgba(6, 36, 30, ${opacityDec}) 0%, rgba(10, 56, 44, ${opacityDec}) 100%)`;
+      previewBox.style.border = "1.5px solid rgba(52, 211, 153, 0.55)";
+    } else if (bgStyle === "cinema") {
+      previewBox.style.background =
+        `linear-gradient(180deg, rgba(8, 10, 16, ${Math.min(0.98, +(opacityDec * 0.96).toFixed(2))}) 0%, rgba(20, 16, 12, ${+(opacityDec * 0.92).toFixed(2)}) 100%)`;
+      previewBox.style.border = "1px solid rgba(251, 191, 36, 0.25)";
     } else if (bgStyle === "outline") {
       previewBox.style.background = "transparent";
       previewBox.style.border = "none";
-      previewOrig.style.textShadow =
-        "-1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000";
-      previewVi.style.textShadow =
-        "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000";
+      if (textStroke !== "none") {
+        previewOrig.style.textShadow =
+          "-1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000";
+        previewVi.style.textShadow =
+          "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000";
+      }
     }
 
     swatches.forEach((sw) => {
@@ -662,6 +727,24 @@ document.addEventListener("DOMContentLoaded", async () => {
     return "";
   }
 
+  function parseMultiKeysFromText(rawText) {
+    const tokens = String(rawText || "")
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const out = [];
+    const seen = new Set();
+    for (const tok of tokens) {
+      const m = tok.match(CLIPBOARD_KEY_REGEX);
+      const cand = m ? m[1] : tok;
+      if (cand && cand.length >= 12 && detectProviderFromKey(cand) && !seen.has(cand)) {
+        seen.add(cand);
+        out.push(cand);
+      }
+    }
+    return out;
+  }
+
   // Đọc dữ liệu đã lưu
   const stored = await chrome.storage.local.get({
     enabled: true,
@@ -691,6 +774,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     autoPersona: true,
     smartMergeCaptions: true,
     multiSpeakerSplit: true,
+    filterNonSpeechSubtitles: true,
     targetLang: "vi",
     secondaryLang: "orig",
     pronounStyle: "auto",
@@ -698,6 +782,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     subFont: "default",
     subBoxFit: "auto",
     subBoxPadding: "compact",
+    subLineOrder: "orig_top",
+    subTextAlign: "center",
+    subTextStroke: "normal",
+    subBgOpacity: "86",
+    subBorderRadius: "10",
+    subLineGap: "2",
     customSubPos: false,
     overlayWidth: 72,
     subSize: "100",
@@ -722,9 +812,70 @@ document.addEventListener("DOMContentLoaded", async () => {
       : "");
 
   const backupKeysEl = document.getElementById("backupKeys");
+  let backupSaveTimer = null;
+  function commitBackupKeysChange(allowPromotePrimary = false) {
+    if (!backupKeysEl) return;
+    const rawVal = backupKeysEl.value.trim();
+    const parsedKeys = parseMultiKeysFromText(rawVal);
+    const hasMainKey =
+      providerSelect.value === "openai"
+        ? Boolean(document.getElementById("openaiApiKey")?.value?.trim())
+        : Boolean(apiKeyInput.value.trim());
+
+    if (allowPromotePrimary && !hasMainKey && parsedKeys.length > 0) {
+      const [firstKey, ...restKeys] = parsedKeys;
+      const detectedFirst = detectProviderFromKey(firstKey);
+      const nextBackupStr = restKeys.join("\n");
+      backupKeysEl.value = nextBackupStr;
+      if (detectedFirst === "openai") {
+        chrome.storage.local.set({ backupKeys: nextBackupStr }, () => refreshEngineHealth());
+        applyDetectedOpenAiKey(firstKey, true);
+        return;
+      }
+      if (detectedFirst === "gemini" || detectedFirst === "groq") {
+        providerSelect.value = detectedFirst;
+        keysByProvider[detectedFirst] = firstKey;
+        updateProviderUI(detectedFirst, true);
+        apiKeyInput.value = firstKey;
+        chrome.storage.local.set(
+          {
+            provider: detectedFirst,
+            apiKey: firstKey,
+            backupKeys: nextBackupStr,
+            [`${detectedFirst}ApiKey`]: firstKey
+          },
+          () => refreshEngineHealth()
+        );
+        verifyKey(firstKey);
+        return;
+      }
+    }
+
+    chrome.storage.local.set({ backupKeys: rawVal }, () => refreshEngineHealth());
+  }
   if (backupKeysEl) {
     backupKeysEl.value = stored.backupKeys || "";
-    backupKeysEl.addEventListener("change", () => chrome.storage.local.set({ backupKeys: backupKeysEl.value.trim() }));
+    backupKeysEl.addEventListener("input", () => {
+      if (backupSaveTimer) clearTimeout(backupSaveTimer);
+      backupSaveTimer = setTimeout(() => {
+        backupSaveTimer = null;
+        commitBackupKeysChange(true);
+      }, 200);
+    });
+    backupKeysEl.addEventListener("paste", () => {
+      if (backupSaveTimer) clearTimeout(backupSaveTimer);
+      backupSaveTimer = setTimeout(() => {
+        backupSaveTimer = null;
+        commitBackupKeysChange(true);
+      }, 60);
+    });
+    backupKeysEl.addEventListener("change", () => {
+      if (backupSaveTimer) {
+        clearTimeout(backupSaveTimer);
+        backupSaveTimer = null;
+      }
+      commitBackupKeysChange(false);
+    });
   }
 
   enabledInput.checked = Boolean(stored.enabled);
@@ -743,6 +894,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (autoPersonaInput) autoPersonaInput.checked = stored.autoPersona !== false;
   if (smartMergeCaptionsInput) smartMergeCaptionsInput.checked = stored.smartMergeCaptions !== false;
   if (multiSpeakerSplitInput) multiSpeakerSplitInput.checked = stored.multiSpeakerSplit !== false;
+  if (filterNonSpeechSubtitlesInput) filterNonSpeechSubtitlesInput.checked = stored.filterNonSpeechSubtitles !== false;
 
   targetLangSelect.value = stored.targetLang || "vi";
   secondaryLangSelect.value = stored.secondaryLang || "orig";
@@ -754,10 +906,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   subFontSelect.value = stored.subFont || "default";
   if (subBoxFitSelect) subBoxFitSelect.value = stored.subBoxFit || "auto";
   if (subBoxPaddingSelect) subBoxPaddingSelect.value = stored.subBoxPadding || "compact";
+  if (subLineOrderSelect) subLineOrderSelect.value = stored.subLineOrder || "orig_top";
+  if (subTextAlignSelect) subTextAlignSelect.value = stored.subTextAlign || "center";
+  if (subTextStrokeSelect) subTextStrokeSelect.value = stored.subTextStroke || "normal";
   if (overlayWidthInput) overlayWidthInput.value = stored.overlayWidth || 72;
   subSizeInput.value = stored.subSize || "100";
   subBottomPosInput.value = stored.subBottomPos ?? "6";
   if (subLeftPosInput) subLeftPosInput.value = stored.subLeftPos ?? "50";
+  if (subBgOpacityInput) subBgOpacityInput.value = stored.subBgOpacity || "86";
+  if (subBorderRadiusInput) subBorderRadiusInput.value = stored.subBorderRadius ?? "10";
+  if (subLineGapInput) subLineGapInput.value = stored.subLineGap ?? "2";
   subColorInput.value = stored.subColor || "#fef08a";
   subSecondColorInput.value = stored.subSecondColor || "#e2e8f0";
 
@@ -1359,9 +1517,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // Lắng nghe sự kiện khi tab Google AI Studio tự động nhập Key hoặc khi Cóc âm thầm chuyển model
+  // Lắng nghe sự kiện khi tab Google AI Studio tự động nhập Key hoặc khi Cóc âm thầm chuyển model/key
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
+    if (changes.backupKeys && typeof changes.backupKeys.newValue === "string") {
+      const bkEl = document.getElementById("backupKeys");
+      if (bkEl && document.activeElement !== bkEl && bkEl.value.trim() !== changes.backupKeys.newValue.trim()) {
+        bkEl.value = changes.backupKeys.newValue;
+        refreshEngineHealth();
+      }
+    }
+    if (changes.geminiApiKey && typeof changes.geminiApiKey.newValue === "string") {
+      keysByProvider.gemini = changes.geminiApiKey.newValue;
+    }
+    if (changes.groqApiKey && typeof changes.groqApiKey.newValue === "string") {
+      keysByProvider.groq = changes.groqApiKey.newValue;
+    }
     if (changes.lastAutoImportAt?.newValue) {
       chrome.storage.local.get(
         {
@@ -1392,10 +1563,29 @@ document.addEventListener("DOMContentLoaded", async () => {
           );
         }
       );
-    } else if (changes.detectedModel?.newValue && detectedModelBadge) {
-      const newModel = changes.detectedModel.newValue;
-      detectedModelBadge.textContent = `✓ Đang chạy: ${newModel} (Tự chuyển nếu hết Quota)`;
-      detectedModelBadge.style.display = "inline-block";
+    } else {
+      if (changes.apiKey && typeof changes.apiKey.newValue === "string") {
+        const nextKey = changes.apiKey.newValue.trim();
+        const nextProv = changes.provider?.newValue || providerSelect.value;
+        if (nextProv && nextProv !== providerSelect.value) {
+          providerSelect.value = nextProv;
+          updateProviderUI(nextProv, false);
+        }
+        if (nextProv !== "openai" && document.activeElement !== apiKeyInput && apiKeyInput.value.trim() !== nextKey) {
+          apiKeyInput.value = nextKey;
+          if (nextKey === verifiedKey) showCompactConnectedMode(nextKey, nextProv);
+        }
+        refreshEngineHealth();
+      } else if (changes.provider?.newValue && changes.provider.newValue !== providerSelect.value) {
+        providerSelect.value = changes.provider.newValue;
+        updateProviderUI(changes.provider.newValue, false);
+        refreshEngineHealth();
+      }
+      if (changes.detectedModel?.newValue && detectedModelBadge) {
+        const newModel = changes.detectedModel.newValue;
+        detectedModelBadge.textContent = `✓ Đang chạy: ${newModel} (Tự chuyển nếu hết Quota)`;
+        detectedModelBadge.style.display = "inline-block";
+      }
     }
     if (changes.vieUpdateState?.newValue) {
       const uv = changes.vieUpdateState.newValue;
@@ -1471,7 +1661,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   let autoDetectTimer = null;
   apiKeyInput.addEventListener("input", () => {
-    const val = apiKeyInput.value.trim();
+    const rawInput = apiKeyInput.value.trim();
+    const multiKeys = parseMultiKeysFromText(rawInput);
+    let val = rawInput;
+    if (multiKeys.length > 1) {
+      val = multiKeys[0];
+      const extras = multiKeys.slice(1);
+      if (backupKeysEl) {
+        const existingExtras = backupKeysEl.value
+          .split(/[\r\n,;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const merged = Array.from(new Set([...existingExtras, ...extras])).filter((k) => k !== val);
+        backupKeysEl.value = merged.join("\n");
+        chrome.storage.local.set({ backupKeys: backupKeysEl.value.trim() }, () => refreshEngineHealth());
+      }
+      apiKeyInput.value = val;
+    }
+
     const detected = detectProviderFromKey(val);
     if (detected === "openai") {
       if (autoDetectTimer) clearTimeout(autoDetectTimer);
@@ -1494,6 +1701,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (autoDetectTimer) clearTimeout(autoDetectTimer);
     verifyToken++;
     if (val && val !== verifiedKey && detected && val.length >= 20) {
+      chrome.storage.local.set({
+        provider: providerSelect.value,
+        apiKey: val,
+        [`${detected}ApiKey`]: val
+      });
       autoDetectTimer = setTimeout(() => verifyKey(val), 600);
     }
   });
@@ -1518,6 +1730,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       autoPersona: autoPersonaInput ? autoPersonaInput.checked : true,
       smartMergeCaptions: smartMergeCaptionsInput ? smartMergeCaptionsInput.checked : true,
       multiSpeakerSplit: multiSpeakerSplitInput ? multiSpeakerSplitInput.checked : true,
+      filterNonSpeechSubtitles: filterNonSpeechSubtitlesInput ? filterNonSpeechSubtitlesInput.checked : true,
       targetLang: targetLangSelect.value,
       secondaryLang: secondaryLangSelect.value,
       pronounStyle: pronounStyleSelect ? pronounStyleSelect.value : "auto",
@@ -1526,6 +1739,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       subFont: subFontSelect.value,
       subBoxFit: subBoxFitSelect ? subBoxFitSelect.value : "auto",
       subBoxPadding: subBoxPaddingSelect ? subBoxPaddingSelect.value : "compact",
+      subLineOrder: subLineOrderSelect ? subLineOrderSelect.value : "orig_top",
+      subTextAlign: subTextAlignSelect ? subTextAlignSelect.value : "center",
+      subTextStroke: subTextStrokeSelect ? subTextStrokeSelect.value : "normal",
+      subBgOpacity: subBgOpacityInput ? subBgOpacityInput.value : "86",
+      subBorderRadius: subBorderRadiusInput ? subBorderRadiusInput.value : "10",
+      subLineGap: subLineGapInput ? subLineGapInput.value : "2",
       customSubPos: userTouchedSubPos,
       overlayWidth: overlayWidthInput ? Number(overlayWidthInput.value) || 72 : 72,
       subSize: subSizeInput.value,
@@ -1553,7 +1772,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     [mobileFloatingDockInput, "Nút nổi Cóc Mobile"],
     [autoPersonaInput, "Nhận diện Persona"],
     [smartMergeCaptionsInput, "Ghép câu thông minh"],
-    [multiSpeakerSplitInput, "Tách giọng đối thoại"]
+    [multiSpeakerSplitInput, "Tách giọng đối thoại"],
+    [filterNonSpeechSubtitlesInput, "Lọc tạp âm CC"]
   ];
   checkboxConfigs.forEach(([el, label]) => {
     if (!el) return;
@@ -1572,7 +1792,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     subBgStyleSelect,
     subFontSelect,
     subBoxFitSelect,
-    subBoxPaddingSelect
+    subBoxPaddingSelect,
+    subLineOrderSelect,
+    subTextAlignSelect,
+    subTextStrokeSelect
   ]
     .filter(Boolean)
     .forEach((el) => {
@@ -1590,7 +1813,17 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
     });
 
-  [overlayWidthInput, subSizeInput, subBottomPosInput, subLeftPosInput, subColorInput, subSecondColorInput]
+  [
+    overlayWidthInput,
+    subSizeInput,
+    subBottomPosInput,
+    subLeftPosInput,
+    subBgOpacityInput,
+    subBorderRadiusInput,
+    subLineGapInput,
+    subColorInput,
+    subSecondColorInput
+  ]
     .filter(Boolean)
     .forEach((el) => {
       el.addEventListener("input", () => {
@@ -1691,10 +1924,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     subFontSelect.value = "default";
     if (subBoxFitSelect) subBoxFitSelect.value = "auto";
     if (subBoxPaddingSelect) subBoxPaddingSelect.value = "compact";
+    if (subLineOrderSelect) subLineOrderSelect.value = "orig_top";
+    if (subTextAlignSelect) subTextAlignSelect.value = "center";
+    if (subTextStrokeSelect) subTextStrokeSelect.value = "normal";
     if (overlayWidthInput) overlayWidthInput.value = "72";
     subSizeInput.value = "100";
     subBottomPosInput.value = "6";
     if (subLeftPosInput) subLeftPosInput.value = "50";
+    if (subBgOpacityInput) subBgOpacityInput.value = "86";
+    if (subBorderRadiusInput) subBorderRadiusInput.value = "10";
+    if (subLineGapInput) subLineGapInput.value = "2";
     userTouchedSubPos = false;
     subColorInput.value = "#fef08a";
     subSecondColorInput.value = "#e2e8f0";
@@ -1719,24 +1958,43 @@ document.addEventListener("DOMContentLoaded", async () => {
     showStatus(`✓ Đã chọn model [${m}]. Nếu model lỗi, Cóc tự chuyển sang model khác!`, "ok");
   });
 
+  function applyImportedKeyList(rawText, requirePrimaryChange = false) {
+    const parsedKeys = parseMultiKeysFromText(rawText);
+    const match = (rawText || "").trim().match(CLIPBOARD_KEY_REGEX);
+    const primaryCandidate = parsedKeys[0] || (match ? match[1] : "");
+    if (!primaryCandidate) return false;
+    if (requirePrimaryChange && primaryCandidate === apiKeyInput.value.trim() && parsedKeys.length <= 1) {
+      return false;
+    }
+    const extraKeys = parsedKeys.filter((k) => k !== primaryCandidate);
+    if (extraKeys.length > 0 && backupKeysEl) {
+      const existing = backupKeysEl.value
+        .split(/[\r\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const merged = Array.from(new Set([...existing, ...extraKeys])).filter((k) => k !== primaryCandidate);
+      backupKeysEl.value = merged.join("\n");
+      chrome.storage.local.set({ backupKeys: backupKeysEl.value.trim() }, () => refreshEngineHealth());
+    }
+    const detected = detectProviderFromKey(primaryCandidate);
+    if (detected === "openai") {
+      applyDetectedOpenAiKey(primaryCandidate, true);
+      return true;
+    }
+    if (detected) {
+      providerSelect.value = detected;
+      keysByProvider[detected] = primaryCandidate;
+      updateProviderUI(detected, true);
+    }
+    apiKeyInput.value = primaryCandidate;
+    verifyKey(primaryCandidate);
+    return true;
+  }
+
   async function tryAutoReadClipboard(silent = false) {
     try {
       const text = await navigator.clipboard.readText();
-      const match = (text || "").trim().match(CLIPBOARD_KEY_REGEX);
-      if (match) {
-        const foundKey = match[1];
-        const detected = detectProviderFromKey(foundKey);
-        if (detected === "openai") {
-          applyDetectedOpenAiKey(foundKey, true);
-          return true;
-        }
-        if (detected) {
-          providerSelect.value = detected;
-          keysByProvider[detected] = foundKey;
-          updateProviderUI(detected, true);
-        }
-        apiKeyInput.value = foundKey;
-        verifyKey(foundKey);
+      if (applyImportedKeyList(text, false)) {
         return true;
       } else if (!silent) {
         showStatus(
@@ -1762,21 +2020,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   autoImportBtn.addEventListener("click", async () => {
     try {
       const clipText = await navigator.clipboard.readText();
-      const match = (clipText || "").trim().match(CLIPBOARD_KEY_REGEX);
-      if (match && match[1] !== apiKeyInput.value.trim()) {
-        const foundKey = match[1];
-        const detected = detectProviderFromKey(foundKey);
-        if (detected === "openai") {
-          applyDetectedOpenAiKey(foundKey, true);
-          return;
-        }
-        if (detected) {
-          providerSelect.value = detected;
-          keysByProvider[detected] = foundKey;
-          updateProviderUI(detected, true);
-        }
-        apiKeyInput.value = foundKey;
-        verifyKey(foundKey);
+      if (applyImportedKeyList(clipText, true)) {
         return;
       }
     } catch {
@@ -3168,6 +3412,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           autoPersona: all.autoPersona,
           smartMergeCaptions: all.smartMergeCaptions,
           multiSpeakerSplit: all.multiSpeakerSplit,
+          filterNonSpeechSubtitles: all.filterNonSpeechSubtitles !== false,
           subFont: all.subFont,
           subSize: all.subSize,
           subColor: all.subColor,
@@ -3177,6 +3422,12 @@ document.addEventListener("DOMContentLoaded", async () => {
           subLeftPos: all.subLeftPos,
           subBoxFit: all.subBoxFit,
           subBoxPadding: all.subBoxPadding,
+          subLineOrder: all.subLineOrder || "orig_top",
+          subTextAlign: all.subTextAlign || "center",
+          subTextStroke: all.subTextStroke || "normal",
+          subBgOpacity: all.subBgOpacity || "86",
+          subBorderRadius: all.subBorderRadius ?? "10",
+          subLineGap: all.subLineGap ?? "2",
           customSubPos: all.customSubPos,
           overlayWidth: all.overlayWidth,
           softenProfanity: all.softenProfanity,
@@ -3222,6 +3473,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       if ("autoPersona" in s && autoPersonaInput) autoPersonaInput.checked = s.autoPersona !== false;
       if ("smartMergeCaptions" in s && smartMergeCaptionsInput) smartMergeCaptionsInput.checked = s.smartMergeCaptions !== false;
       if ("multiSpeakerSplit" in s && multiSpeakerSplitInput) multiSpeakerSplitInput.checked = s.multiSpeakerSplit !== false;
+      if ("filterNonSpeechSubtitles" in s && filterNonSpeechSubtitlesInput) {
+        filterNonSpeechSubtitlesInput.checked = s.filterNonSpeechSubtitles !== false;
+      }
       if ("targetLang" in s && targetLangSelect && s.targetLang) targetLangSelect.value = s.targetLang;
       if ("secondaryLang" in s && secondaryLangSelect && s.secondaryLang) secondaryLangSelect.value = s.secondaryLang;
       if ("learningLang" in s && learningLangSelect && s.learningLang) learningLangSelect.value = s.learningLang;
@@ -3231,10 +3485,16 @@ document.addEventListener("DOMContentLoaded", async () => {
       if ("subFont" in s && subFontSelect && s.subFont) subFontSelect.value = s.subFont;
       if ("subBoxFit" in s && subBoxFitSelect && s.subBoxFit) subBoxFitSelect.value = s.subBoxFit;
       if ("subBoxPadding" in s && subBoxPaddingSelect && s.subBoxPadding) subBoxPaddingSelect.value = s.subBoxPadding;
+      if ("subLineOrder" in s && subLineOrderSelect && s.subLineOrder) subLineOrderSelect.value = s.subLineOrder;
+      if ("subTextAlign" in s && subTextAlignSelect && s.subTextAlign) subTextAlignSelect.value = s.subTextAlign;
+      if ("subTextStroke" in s && subTextStrokeSelect && s.subTextStroke) subTextStrokeSelect.value = s.subTextStroke;
       if ("overlayWidth" in s && overlayWidthInput && s.overlayWidth != null) overlayWidthInput.value = String(s.overlayWidth);
       if ("subSize" in s && subSizeInput && s.subSize != null) subSizeInput.value = String(s.subSize);
       if ("subBottomPos" in s && subBottomPosInput && s.subBottomPos != null) subBottomPosInput.value = String(s.subBottomPos);
       if ("subLeftPos" in s && subLeftPosInput && s.subLeftPos != null) subLeftPosInput.value = String(s.subLeftPos);
+      if ("subBgOpacity" in s && subBgOpacityInput && s.subBgOpacity != null) subBgOpacityInput.value = String(s.subBgOpacity);
+      if ("subBorderRadius" in s && subBorderRadiusInput && s.subBorderRadius != null) subBorderRadiusInput.value = String(s.subBorderRadius);
+      if ("subLineGap" in s && subLineGapInput && s.subLineGap != null) subLineGapInput.value = String(s.subLineGap);
       if ("customSubPos" in s) userTouchedSubPos = Boolean(s.customSubPos);
       if ("subColor" in s && subColorInput && s.subColor) subColorInput.value = s.subColor;
       if ("subSecondColor" in s && subSecondColorInput && s.subSecondColor) subSecondColorInput.value = s.subSecondColor;
@@ -3257,6 +3517,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       "autoPersona",
       "smartMergeCaptions",
       "multiSpeakerSplit",
+      "filterNonSpeechSubtitles",
       "subFont",
       "subSize",
       "subColor",
@@ -3266,6 +3527,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       "subLeftPos",
       "subBoxFit",
       "subBoxPadding",
+      "subLineOrder",
+      "subTextAlign",
+      "subTextStroke",
+      "subBgOpacity",
+      "subBorderRadius",
+      "subLineGap",
       "customSubPos",
       "overlayWidth",
       "softenProfanity",

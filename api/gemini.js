@@ -485,6 +485,8 @@
       }
     };
 
+    let lastErr = null;
+    let billingErr = null;
     for (const m of candidates) {
       if (isModelInCooldown(geminiKey, m)) continue;
       try {
@@ -518,9 +520,28 @@
             return { orig, vi: sanitizeAudioText(vi) };
           }
         }
-      } catch {
-        markModelCooldown(geminiKey, m, 120000);
+      } catch (err) {
+        lastErr = err;
+        if (isBillingRequiredError(err) && !billingErr) billingErr = err;
+        if (isInvalidKeyError(err)) break;
+        const isQuota =
+          err?.isQuotaExceeded ||
+          isBillingRequiredError(err) ||
+          err?.status === 429 ||
+          /quota|resource_exhausted|429/i.test(err?.message || "");
+        markModelCooldown(geminiKey, m, isQuota ? 3600000 : 120000);
       }
+    }
+    const surfErr = billingErr || lastErr;
+    if (
+      surfErr &&
+      (isBillingRequiredError(surfErr) ||
+        isInvalidKeyError(surfErr) ||
+        surfErr.isQuotaExceeded ||
+        surfErr.status >= 400 ||
+        /quota|resource_exhausted|429/i.test(surfErr.message || ""))
+    ) {
+      throw surfErr;
     }
     return { orig: "", vi: "" };
   }
@@ -1001,6 +1022,8 @@ Trả về JSON duy nhất (không bọc code block markdown):
 }`;
 
     const candidates = await discoverGeminiModels(apiKey);
+    let lastErr = null;
+    let billingErr = null;
     for (const m of candidates) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
@@ -1028,11 +1051,18 @@ Trả về JSON duy nhất (không bọc code block markdown):
         if (!parsed) throw new Error("Visual OCR JSON invalid.");
         return { ok: true, ...parsed, modelUsed: m };
       } catch (err) {
-        const isQuota = err.isQuotaExceeded || err.status === 429 || /quota|resource_exhausted|429/i.test(err.message || "");
+        lastErr = err;
+        if (isBillingRequiredError(err) && !billingErr) billingErr = err;
+        if (isInvalidKeyError(err)) break;
+        const isQuota =
+          err.isQuotaExceeded ||
+          isBillingRequiredError(err) ||
+          err.status === 429 ||
+          /quota|resource_exhausted|429/i.test(err.message || "");
         markModelCooldown(apiKey, m, isQuota ? 3600000 : 120000);
       }
     }
-    throw new Error("Không thể quét chữ trên màn hình lúc này.");
+    throw billingErr || lastErr || new Error("Không thể quét chữ trên màn hình lúc này.");
   }
 
   root.VieGemini = {

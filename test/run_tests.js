@@ -7644,6 +7644,475 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 73 (Âm thanh ếch ộp, giữ ô vuông logo ếch & layout Dịch Truyện gọn gàng) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 73 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 74. Test /swarm Multi-Device Responsive Matrix (6 Devices), Style Customization & Toolbar Display Controls ---
+console.log("7️⃣4️⃣ Kiểm tra ma trận đa thiết bị (Desktop/4K/Ultrawide/Mobile/Tablet/Chat), Tùy biến sâu & Toolbar Hiển thị...");
+await (async () => {
+  const mkEl74 = (tag, opts = {}) => {
+    const cls = new Set(opts.classes || []);
+    const attrs = { ...(opts.attrs || {}) };
+    const styleProps = {};
+    const listeners = {};
+    const children = [];
+    let _innerHTML = "";
+    const el = {
+      tagName: String(tag || "div").toUpperCase(),
+      id: opts.id || "",
+      parentElement: opts.parentElement || null,
+      children,
+      dataset: { ...(opts.dataset || {}) },
+      textContent: opts.textContent || "",
+      isConnected: true,
+      style: {
+        setProperty: (k, v) => { styleProps[k] = String(v); },
+        getPropertyValue: (k) => styleProps[k] || "",
+        removeProperty: (k) => { delete styleProps[k]; }
+      },
+      classList: {
+        add: (...a) => a.forEach((c) => cls.add(c)),
+        remove: (...a) => a.forEach((c) => cls.delete(c)),
+        contains: (c) => cls.has(c),
+        toggle: (c, f) => (f === undefined ? (cls.has(c) ? (cls.delete(c), false) : (cls.add(c), true)) : (f ? (cls.add(c), true) : (cls.delete(c), false)))
+      },
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      hasAttribute: (k) => Object.prototype.hasOwnProperty.call(attrs, k),
+      removeAttribute: (k) => { delete attrs[k]; },
+      appendChild: (c) => { c.parentElement = el; children.push(c); return c; },
+      prepend: (c) => { c.parentElement = el; children.unshift(c); return c; },
+      contains: (node) => {
+        let cur = node;
+        while (cur) {
+          if (cur === el) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      },
+      remove: () => { el.isConnected = false; },
+      matches: (sel) => String(sel || "").split(",").some((p) => {
+        const t = p.trim();
+        if (t.startsWith(".")) return cls.has(t.slice(1));
+        if (t.startsWith("#")) return el.id === t.slice(1);
+        return false;
+      }),
+      closest: (sel) => {
+        let cur = el;
+        while (cur) {
+          if (cur.matches?.(sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector: (sel) => {
+        const s = String(sel || "").replace(":scope > ", "");
+        const stack = [...children];
+        while (stack.length) {
+          const n = stack.shift();
+          if (n.matches?.(s)) return n;
+          if (n.children) stack.push(...n.children);
+        }
+        return null;
+      },
+      querySelectorAll: (sel) => {
+        const res = [];
+        const s = String(sel || "").replace(":scope > ", "");
+        const stack = [...children];
+        while (stack.length) {
+          const n = stack.shift();
+          if (n.matches?.(s)) res.push(n);
+          if (n.children) stack.push(...n.children);
+        }
+        return res;
+      },
+      addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+      _trigger: (ev, evObj = {}) => (listeners[ev] || []).forEach((fn) => fn(evObj)),
+      getBoundingClientRect: () => (opts.getRect ? opts.getRect() : { left: 0, top: 0, width: 1280, height: 720, right: 1280, bottom: 720 }),
+      get innerHTML() { return _innerHTML; },
+      set innerHTML(v) {
+        _innerHTML = String(v || "");
+        children.length = 0;
+        if (_innerHTML.includes("vie-dict-card")) { /* noop */ }
+      }
+    };
+    return el;
+  };
+
+  let vp74 = { w: 1920, h: 1080, coarse: false };
+  const docBody74 = mkEl74("body");
+  let shortsMode74 = false;
+  let storedPatch74 = {};
+  const ctx74 = createSandbox({
+    get innerWidth() { return vp74.w; },
+    get innerHeight() { return vp74.h; },
+    matchMedia: (q) => ({ matches: /hover:\s*none|pointer:\s*coarse/i.test(q) ? vp74.coarse : false }),
+    getComputedStyle: (el) => el?._computedStyle || { position: "relative", overflow: "visible", display: "block", visibility: "visible" },
+    addEventListener: () => {},
+    location: {
+      hostname: "www.youtube.com",
+      get pathname() { return shortsMode74 ? "/shorts/test74" : "/watch"; },
+      href: "https://www.youtube.com/watch?v=test74"
+    },
+    document: {
+      body: docBody74,
+      documentElement: mkEl74("html"),
+      createElement: (tag) => mkEl74(tag),
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener: () => {}
+    },
+    chrome: {
+      runtime: { id: "t74", getURL: (p) => `chrome-extension://t74/${p}`, sendMessage: () => {}, onMessage: { addListener: () => {} } },
+      storage: { local: { get: (d, cb) => cb && cb({ ...d }), set: (p) => Object.assign(storedPatch74, p) }, onChanged: { addListener: () => {} } }
+    }
+  });
+  loadModule(ctx74, "utils/storage.js");
+  loadModule(ctx74, "content/dom.js");
+  loadModule(ctx74, "content/player-toolbar.js");
+
+  // 74A: 6-device matrix
+  const makePlayer = (w, h, opts = {}) => {
+    const player = mkEl74("div", {
+      classes: opts.classes || ["html5-video-player"],
+      getRect: () => ({ left: 0, top: 0, width: w, height: h, right: w, bottom: h })
+    });
+    player._computedStyle = opts.style || { position: "relative", overflow: "visible", display: "block", visibility: "visible" };
+    const vid = mkEl74("video", { getRect: () => ({ left: 0, top: 0, width: w, height: h, right: w, bottom: h }) });
+    player.appendChild(vid);
+    const ov = ctx74.VieDOM.getOrCreateOverlay(vid, ctx74.VieStorage.DEFAULT_SETTINGS);
+    return { player, vid, ov };
+  };
+
+  // Device 1 & 2: Desktop FHD 1920x1080 & 4K 3840x2160
+  vp74 = { w: 1920, h: 1080, coarse: false };
+  const fhd74 = makePlayer(1280, 720);
+  assert.strictEqual(fhd74.ov.style.getPropertyValue("--vie-aspect-damp"), "1.000", "Desktop 16:9 phải có --vie-aspect-damp = 1.000!");
+  assert.strictEqual(fhd74.ov.getAttribute("data-compact"), null, "Desktop FHD không được mang data-compact!");
+
+  vp74 = { w: 3840, h: 2160, coarse: false };
+  const uhd74 = makePlayer(3840, 2160);
+  assert.strictEqual(uhd74.ov.getAttribute("data-compact"), null, "4K UHD không được mang data-compact!");
+
+  // Device 3: Ultrawide 2560x1080 (21:9 aspect damping)
+  vp74 = { w: 2560, h: 1080, coarse: false };
+  const uw74 = makePlayer(2560, 1080);
+  assert.ok(parseFloat(uw74.ov.style.getPropertyValue("--vie-aspect-damp")) < 1, "Ultrawide 21:9 phải kích hoạt giảm tỷ lệ --vie-aspect-damp < 1!");
+
+  // Device 4: Mobile Portrait 360x800 — MUST NOT be compact & MUST raise bottom >= 19%
+  vp74 = { w: 360, h: 800, coarse: true };
+  const mob74 = makePlayer(360, 800, { classes: ["tiktok-player"] });
+  assert.strictEqual(mob74.ov.getAttribute("data-compact"), null, "Mobile Portrait 360x800 TUYỆT ĐỐI KHÔNG được gán data-compact='1'!");
+  assert.ok(parseFloat(mob74.ov.style.getPropertyValue("--vie-bottom")) >= 19, "Video dọc 360x800 phải tự nâng đáy >= 19% tránh thanh mô tả!");
+
+  // Device 5: Tablet 768x1024 — clipped container portal must NOT apply vie-panel-bottom-sheet
+  vp74 = { w: 768, h: 1024, coarse: true };
+  const tab74 = makePlayer(768, 360, {
+    classes: ["generic-player"],
+    style: { position: "relative", overflow: "hidden", display: "block", visibility: "visible" }
+  });
+  const tabInst74 = ctx74.ViePlayerToolbar.mountForVideo(tab74.vid, ctx74.VieStorage.DEFAULT_SETTINGS);
+  tabInst74.button._trigger("click", { preventDefault: () => {}, stopPropagation: () => {} });
+  assert.strictEqual(tabInst74.panel.classList.contains("vie-panel-portaled"), true, "Player bị overflow:hidden trên tablet phải portal bảng điều khiển!");
+  assert.strictEqual(tabInst74.panel.classList.contains("vie-panel-bottom-sheet"), false, "Tablet 768x1024 không được ép thành mobile bottom-sheet!");
+
+  // Device 6: Compact Messenger Bubble 200x112 inside outer overflow:hidden ancestor
+  vp74 = { w: 1280, h: 800, coarse: false };
+  const chatOuter74 = mkEl74("div");
+  chatOuter74._computedStyle = { position: "relative", overflow: "hidden" };
+  const chat74 = makePlayer(200, 112, { classes: ["msg-bubble"] });
+  chatOuter74.appendChild(chat74.player);
+  assert.strictEqual(chat74.ov.getAttribute("data-compact"), "1", "Video bong bóng chat 200x112 phải có data-compact='1'!");
+  chat74.ov.classList.add("vie-dict-open");
+  const dictCard74 = chat74.ov._dictCard;
+  dictCard74.classList.remove("vie-dict-hidden");
+  ctx74.VieDOM.syncDictCardFlipDirection(chat74.ov, dictCard74);
+  assert.strictEqual(dictCard74.classList.contains("vie-dict-portaled"), true, "Dict card trong bong bóng chat lồng overflow:hidden phải được portal ra ngoài!");
+
+  // 74B: Expanded subtitle customization variables + themes + fonts
+  ctx74.VieDOM.applyOverlayVisualStyle(fhd74.ov, {
+    ...ctx74.VieStorage.DEFAULT_SETTINGS,
+    subBgStyle: "emerald",
+    subFont: "comic",
+    subBgOpacity: "70",
+    subTextStroke: "heavy",
+    subLineOrder: "vi_top",
+    subTextAlign: "left",
+    subBorderRadius: "16",
+    subLineGap: "6"
+  });
+  assert.strictEqual(fhd74.ov.getAttribute("data-bg-style"), "emerald", "Phải hỗ trợ nền mới 'emerald'!");
+  assert.strictEqual(fhd74.ov.style.getPropertyValue("--vie-bg-alpha"), "0.70", "Phải áp dụng --vie-bg-alpha = 0.70!");
+  assert.strictEqual(fhd74.ov.getAttribute("data-text-stroke"), "heavy", "Phải áp dụng viền chữ 'heavy'!");
+  assert.strictEqual(fhd74.ov.getAttribute("data-line-order"), "vi_top", "Phải áp dụng thứ tự dòng 'vi_top'!");
+  assert.strictEqual(fhd74.ov.style.getPropertyValue("--vie-text-align"), "left", "Phải căn lề trái '--vie-text-align: left'!");
+  assert.strictEqual(fhd74.ov.style.getPropertyValue("--vie-radius"), "16px", "Phải bo góc '--vie-radius: 16px'!");
+  assert.strictEqual(fhd74.ov.style.getPropertyValue("--vie-line-gap"), "6px", "Phải áp dụng '--vie-line-gap: 6px'!");
+  assert.ok(fhd74.ov.style.getPropertyValue("--vie-font-family").includes("Anime Ace BB"), "Font 'comic' phải dùng 'Anime Ace BB'!");
+  assert.strictEqual(ctx74.ViePlayerToolbar.normalizeBgStyle("cinema"), "cinema", "ViePlayerToolbar phải hỗ trợ nền 'cinema'!");
+
+  // 74C: Toolbar Display sub-view controls + Shorts control bar fallback
+  shortsMode74 = true;
+  const shortsContainer74 = mkEl74("div", { id: "shorts-player", classes: ["html5-video-player"] });
+  const shortsBar74 = mkEl74("div", {
+    classes: ["ytp-right-controls"],
+    getRect: () => ({ width: 0, height: 48, top: 0, left: 0, right: 0, bottom: 48 })
+  });
+  shortsContainer74.appendChild(shortsBar74);
+  const shortsVid74 = mkEl74("video");
+  shortsContainer74.appendChild(shortsVid74);
+  const target74 = ctx74.ViePlayerToolbar.findPlayerControlTarget(shortsVid74, shortsContainer74);
+  assert.strictEqual(target74.mode, "floating", "Trên YouTube Shorts khi bar có width === 0 phải chuyển về floating button!");
+
+  const tbSrc74 = fs.readFileSync(path.join(ROOT_DIR, "content/player-toolbar.js"), "utf8");
+  for (const attr of ['data-font="', 'data-opacity="', 'data-stroke="', 'data-align="', 'data-action="toggle-line-order"', 'data-action="toggle-noise-filter"']) {
+    assert.ok(tbSrc74.includes(attr), `renderDisplaySubView phải có tùy chỉnh nhanh ${attr}!`);
+  }
+  const css74 = fs.readFileSync(path.join(ROOT_DIR, "content/overlay.css"), "utf8");
+  assert.ok(css74.includes("order: 3;") && css74.includes("flex-wrap: wrap;") && css74.includes("bottom: 124px;") && css74.includes('[data-open-dir="down"]'), "overlay.css phải có đủ sửa lỗi mobile dock, footer wrap & order: 3!");
+  assert.strictEqual(/@container \(max-width: 440px\)[^}]*\.vie-learn-bar\s*\{[^}]*max-height:\s*none/s.test(css74), false, "Không được rò max-height: none lên .vie-learn-bar khi chưa hover!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 74 (Ma trận 6 thiết bị, Tùy biến sâu & Toolbar Hiển thị) chuẩn 100%!\n");
+})();
+
+// --- 75. Test 1:1 Subtitle Sync, Non-Speech Noise Filtering & Seek-to-Silence Immediate Hide ---
+console.log("7️⃣5️⃣ Kiểm tra đồng bộ phụ đề 1:1, lọc tạp âm [Music]/... & ẩn tức thì khi tua vào khoảng lặng...");
+await (async () => {
+  // 75A: Non-speech noise tags & dialogue preservation
+  const ctxSt75 = createSandbox();
+  loadModule(ctxSt75, "utils/storage.js");
+  const { stripNonSpeechCaptionTags, isNonSpeechCaptionNoise } = ctxSt75.VieStorage;
+
+  for (const noiseSample of ["[Music]", "[Applause]", "(music playing)", "[nhạc]", "[音楽]", "[음악]", "[音乐]", "...", "…", "---", "[♪♪♪]", ">>"]) {
+    assert.strictEqual(stripNonSpeechCaptionTags(noiseSample), "", `Tạp âm '${noiseSample}' phải bị lọc thành chuỗi rỗng!`);
+    assert.strictEqual(isNonSpeechCaptionNoise(noiseSample), true, `isNonSpeechCaptionNoise('${noiseSample}') phải là true!`);
+  }
+  assert.strictEqual(stripNonSpeechCaptionTags("[Music] Hello world!"), "Hello world!", "Phải bóc [Music] giữ lại lời thoại 'Hello world!'!");
+  assert.strictEqual(stripNonSpeechCaptionTags("[Dialogue] Stop the car now!"), "[Dialogue] Stop the car now!", "Phải giữ nguyên nhãn [Dialogue] cho lời thoại thật!");
+  assert.strictEqual(stripNonSpeechCaptionTags("[John] Hello! [Mary] Hi!"), "[John] Hello! [Mary] Hi!", "Phải giữ nguyên tên người nói [John]/[Mary]!");
+
+  // 75B: Noise boundary clamping & no +1.5s bleed in mergeEventsIntoSentences / sanitizeTimedEventsWithNoiseBoundaries
+  const ctxCap75 = createSandbox({
+    setInterval: () => 0,
+    clearInterval: () => {},
+    location: { hostname: "www.youtube.com", href: "https://www.youtube.com/watch?v=sync75", pathname: "/watch", search: "?v=sync75" },
+    document: { querySelectorAll: () => [], querySelector: () => null, addEventListener: () => {} },
+    addEventListener: () => {},
+    chrome: {
+      runtime: { id: "cap75", sendMessage: () => {}, lastError: null, onMessage: { addListener: () => {} } },
+      storage: { local: { get: (d, cb) => cb && cb({ ...d }), set: () => {} }, onChanged: { addListener: () => {} } }
+    }
+  });
+  let hideCalls75 = 0;
+  const shownCaptions75 = [];
+  const fakeOverlay75 = { classList: { contains: (c) => (hideCalls75 > 0 ? c === "vie-hidden" : false) } };
+  const fakeVid75 = {
+    currentTime: 1.0,
+    paused: false,
+    ended: false,
+    _vieOverlay: fakeOverlay75,
+    src: "https://www.youtube.com/watch?v=sync75",
+    addEventListener: () => {}
+  };
+  ctxCap75.VieDOM = {
+    hideOverlay: () => { hideCalls75++; },
+    getContainer: () => fakeVid75,
+    applySettingsToDOM: () => {},
+    isUnlaidOutVideoInRealDom: () => false,
+    isDecorativeOrTinyVideo: () => false
+  };
+  ctxCap75.VieContent = {
+    getCurrentSettings: () => ({ ...ctxSt75.VieStorage.DEFAULT_SETTINGS, filterNonSpeechSubtitles: true }),
+    onCaptionReceived: (_v, text, immediate) => shownCaptions75.push({ text, immediate }),
+    ingestBatchTranslations: () => {}
+  };
+  loadModule(ctxCap75, "utils/storage.js");
+  loadModule(ctxCap75, "content/captions.js");
+
+  const sanitized75 = ctxCap75.VieCaptions.sanitizeTimedEventsWithNoiseBoundaries([
+    { start: 10, end: 15, text: "First speech sentence." },
+    { start: 12, end: 15, text: "[Music]" },
+    { start: 20, end: 25, text: "After music ends." }
+  ]);
+  assert.strictEqual(sanitized75.length, 2, "Sự kiện [Music] phải bị loại sau khi chặn mốc kết thúc!");
+  assert.ok(sanitized75[0].end <= 12 + 1e-6, `Câu trước [Music] phải ngắt tại <= 12s (thực tế: ${sanitized75[0].end})`);
+
+  const mergedNoBleed75 = ctxCap75.VieCaptions.mergeEventsIntoSentences([
+    { start: 0, end: 5, text: "Sentence one ends here." },
+    { start: 3, end: 5, text: "[Music]" },
+    { start: 9, end: 14, text: "Second line." }
+  ]);
+  assert.ok(mergedNoBleed75[0].end <= 3 + 1e-6, `mergeEventsIntoSentences không được cộng +1.5s tràn vào [Music] tại 3s (end=${mergedNoBleed75[0].end})!`);
+
+  // 75C: Seek to silent gap immediate hide + identical consecutive cues rendered via lastCueIndex
+  ctxCap75.VieCaptions.ytCueState.cues = [
+    { start: 0.5, end: 2.0, text: "Yeah!" },
+    { start: 4.0, end: 5.5, text: "Yeah!" }
+  ];
+  const st75 = ctxCap75.VieCaptions.getVideoState(fakeVid75);
+  fakeVid75.currentTime = 1.0;
+  ctxCap75.VieCaptions.renderYouTubeByTime(fakeVid75);
+  assert.strictEqual(shownCaptions75.length, 1, "Cue #0 phải render lần đầu!");
+  assert.strictEqual(st75.lastCueIndex, 0, "state.lastCueIndex phải bằng 0!");
+
+  // Seek to silence at 2.8s even if handleSeek cleared lastCueText before renderYouTubeByTime
+  st75.lastCueText = "";
+  fakeVid75.currentTime = 2.8;
+  ctxCap75.VieCaptions.renderYouTubeByTime(fakeVid75);
+  assert.strictEqual(hideCalls75, 1, "Khi tua vào khoảng lặng (!cue), hideOverlay() phải chạy ngay dù lastCueText đã rỗng!");
+  assert.strictEqual(st75.lastCueIndex, -1, "Khoảng lặng phải reset lastCueIndex = -1!");
+
+  // Identical consecutive cue at t=4.5s
+  fakeVid75.currentTime = 4.5;
+  ctxCap75.VieCaptions.renderYouTubeByTime(fakeVid75);
+  assert.strictEqual(shownCaptions75.length, 2, "Cue #1 trùng chữ 'Yeah!' vẫn phải render lại nhờ lastCueIndex thay đổi!");
+
+  // content.js 0ms immediate hide when non-speech raw text filters to ""
+  let contentHideCount75 = 0;
+  let scheduledTimers75 = [];
+  const ctxCont75 = createSandbox({
+    setTimeout: (fn, ms) => { scheduledTimers75.push(ms); return 1; },
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    innerWidth: 1280,
+    innerHeight: 800,
+    addEventListener: () => {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    location: { hostname: "www.youtube.com", href: "https://www.youtube.com/watch?v=c75" },
+    document: { readyState: "complete", getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {}, body: { appendChild: () => {} } },
+    chrome: {
+      runtime: { id: "c75", sendMessage: () => {}, onMessage: { addListener: () => {} } },
+      storage: { local: { get: (d, cb) => cb && cb({ ...d, enabled: true, filterNonSpeechSubtitles: true }), set: () => {} }, onChanged: { addListener: () => {} } }
+    }
+  });
+  ctxCont75.VieDOM = {
+    hideOverlay: () => { contentHideCount75++; },
+    applySettingsToDOM: () => {},
+    getContainer: () => null,
+    getOrCreateOverlay: () => ({ querySelector: () => ({ style: {}, textContent: "" }), classList: { remove: () => {}, add: () => {} } }),
+    formatSubtitleDecorations: (o, v) => ({ formattedOrig: o, formattedVi: v }),
+    renderInteractiveWords: () => {},
+    renderStableViText: () => {}
+  };
+  ctxCont75.VieCaptions = {
+    getVideoState: () => ({ reqSeq: 0, lastRenderedSeq: 0, lastFinalRenderedSeq: 0, hideTimer: null }),
+    normalizeSubtitleText: (t) => ctxSt75.VieStorage.stripNonSpeechCaptionTags(t, true),
+    getVideoTitle: () => "Clip",
+    recordLiveHistoryCue: () => {},
+    updateOverlaySyncUI: () => {},
+    ensureInit: () => {},
+    attachVideo: () => {}
+  };
+  loadModule(ctxCont75, "utils/storage.js");
+  loadModule(ctxCont75, "content/content.js");
+  await new Promise((r) => setImmediate(r));
+  scheduledTimers75 = [];
+  ctxCont75.VieContent.onCaptionReceived({ addEventListener: () => {} }, "[Music]", false);
+  assert.strictEqual(contentHideCount75, 1, "onCaptionReceived('[Music]') phải ẩn phụ đề ngay trong 0ms thay vì chờ 700ms!");
+  assert.strictEqual(scheduledTimers75.includes(700), false, "Không được đặt timer 700ms khi chuỗi tạp âm [Music] vừa bị lọc rỗng!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 75 (Đồng bộ 1:1, lọc tạp âm [Music]/... & ẩn tức thì 0ms) chuẩn 100%!\n");
+})();
+
+// --- 76. Test Zero-Manual Automation: SCAN_SCREEN_TEXT Failover, Stale-Key Guard & Quiet Audio ---
+console.log("7️⃣6️⃣ Kiểm tra tự động hóa toàn diện (SCAN_SCREEN_TEXT đa nhà cung cấp, Ollama->Cloud, không cần chỉnh tay)...");
+await (async () => {
+  // 76A: SCAN_SCREEN_TEXT failover Gemini (429) -> OpenRouter Vision -> promoted key
+  const store76 = {
+    enabled: true,
+    provider: "gemini",
+    apiKey: "AIzaQuotaVisualKey01234567890123456789012",
+    geminiApiKey: "AIzaQuotaVisualKey01234567890123456789012",
+    backupKeys: "sk-or-v1-visualbackupkey12345678901234567890",
+    targetLang: "vi",
+    fallbackToFree: true
+  };
+  let onMsg76 = null;
+  let forceAllVisionFail = false;
+  const ctxBg76 = createSandbox({
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.includes("generativelanguage.googleapis.com") && u.includes("/models?")) {
+        return makeMockResponse({ ok: true, status: 200, jsonData: { models: [{ name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] }] } });
+      }
+      if (u.includes("generativelanguage.googleapis.com")) {
+        return makeMockResponse({ ok: false, status: 429, textData: JSON.stringify({ error: { message: "Quota exceeded" } }) });
+      }
+      if (u.includes("openrouter.ai/api/v1/models")) {
+        return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "qwen/qwen2.5-vl-72b-instruct:free" }] } });
+      }
+      if (u.includes("openrouter.ai/api/v1/chat/completions")) {
+        if (forceAllVisionFail) {
+          return makeMockResponse({ ok: false, status: 429, textData: "Rate limit" });
+        }
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: { choices: [{ message: { content: JSON.stringify({ language: "en", readingOrder: "ltr", regions: [{ text: "EXIT ONLY", translation: "CHỈ LỐI RA", type: "sign" }] }) } }] }
+        });
+      }
+      throw new Error("network");
+    },
+    chrome: {
+      runtime: { id: "t76", onMessage: { addListener: (fn) => { onMsg76 = fn; } }, onInstalled: { addListener: () => {} }, onStartup: { addListener: () => {} }, sendMessage: () => {} },
+      contextMenus: { create: () => {}, removeAll: (cb) => cb && cb(), onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      storage: {
+        local: {
+          get: (d, cb) => cb && cb(typeof d === "object" && !Array.isArray(d) ? { ...d, ...store76 } : { ...store76 }),
+          set: (o, cb) => { Object.assign(store76, o); cb && cb(); },
+          remove: (ks, cb) => { (Array.isArray(ks) ? ks : [ks]).forEach((k) => delete store76[k]); cb && cb(); }
+        },
+        session: { get: (_d, cb) => cb && cb({}), set: (_o, cb) => cb && cb() },
+        onChanged: { addListener: () => {} }
+      },
+      tabs: { query: (_q, cb) => cb && cb([]), sendMessage: () => {} },
+      alarms: { create: () => {}, onAlarm: { addListener: () => {} } }
+    }
+  });
+  ctxBg76.importScripts = () => {};
+  loadModule(ctxBg76, "utils/storage.js");
+  loadModule(ctxBg76, "api/gtx.js");
+  loadModule(ctxBg76, "api/gemini.js");
+  loadModule(ctxBg76, "api/groq.js");
+  loadModule(ctxBg76, "api/openai.js");
+  loadModule(ctxBg76, "api/ollama.js");
+  loadModule(ctxBg76, "background/background.js");
+  await new Promise((r) => setTimeout(r, 20));
+
+  const ocrRes76 = await new Promise((resolve) =>
+    onMsg76({ type: "SCAN_SCREEN_TEXT", imageBase64: "AAAA", mimeType: "image/jpeg", videoTitle: "Clip" }, {}, resolve)
+  );
+  assert.strictEqual(ocrRes76.ok, true, "SCAN_SCREEN_TEXT phải tự nhảy sang OpenRouter Vision khi Gemini hết lượt!");
+  assert.ok(ocrRes76.vi.includes("CHỈ LỐI RA"), "SCAN_SCREEN_TEXT fallback phải trả đúng chữ đã dịch!");
+  assert.strictEqual(store76.provider, "openai", "Key OpenRouter sống phải được tự động thăng cấp lên active!");
+
+  forceAllVisionFail = true;
+  const ocrQuota76 = await new Promise((resolve) =>
+    onMsg76({ type: "SCAN_SCREEN_TEXT", imageBase64: "AAAA", mimeType: "image/jpeg" }, {}, resolve)
+  );
+  assert.strictEqual(ocrQuota76.ok, false, "Khi toàn bộ Vision keys dính 429 phải báo lỗi rõ ràng!");
+  assert.strictEqual(ocrQuota76.error, "QUOTA_EXCEEDED", "Không được trả nhầm 'NO_KEY' khi user đã nạp key nhưng hết quota!");
+
+  // 76B: resolveProviderConfig must not inherit stale Gemini key under 0-key OpenAI mode
+  const zeroOpenAiCfg = ctxBg76.resolveProviderConfig({
+    provider: "openai",
+    openaiApiKey: "",
+    openaiBaseUrl: "https://text.pollinations.ai/openai",
+    apiKey: "AIzaStaleGeminiKey0123456789012345678901"
+  });
+  assert.strictEqual(zeroOpenAiCfg.provider, "free_ai", "Chế độ 0-key OpenAI không được bị ghi đè bởi Gemini key cũ trong apiKey!");
+  assert.strictEqual(zeroOpenAiCfg.rawKey, "pollinations_free", "Phải trả đúng rawKey 'pollinations_free' cho 0-key Pollinations!");
+
+  // 76C: Zero-manual popup scripts & quiet auto-audio guard
+  const popupJsSrc76 = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
+  const openaiJsSrc76 = fs.readFileSync(path.join(ROOT_DIR, "popup/openai.js"), "utf8");
+  const capSrc76 = fs.readFileSync(path.join(ROOT_DIR, "content/captions.js"), "utf8");
+  assert.ok(popupJsSrc76.includes("parseMultiKeysFromText") && popupJsSrc76.includes("commitBackupKeysChange"), "popup.js phải tự tách nhiều key và tự lưu ô Backup Keys không cần bấm Lưu!");
+  assert.ok(openaiJsSrc76.includes("scheduleSave") && openaiJsSrc76.includes('detected === "gemini" || detected === "groq"'), "openai.js phải tự lưu debounce và tự chuyển về Gemini/Groq khi dán nhầm ô!");
+  assert.ok(capSrc76.includes("hasAudioTranscriptionCapability"), "captions.js phải kiểm tra có năng lực AI nghe trước khi tự kích hoạt nền tránh toast NO_KEY vô cớ!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 76 (Tự động hóa Zero-Manual, Vision Failover & 0-Key Guard) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 76 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 
 })();

@@ -864,10 +864,15 @@ function resolveProviderConfig(settings) {
   const apiKeyProv = self.VieStorage.detectProviderFromKey(apiKeyTrim);
   let rawKey = "";
   if (p === "openai") {
+    const canZeroKeyOpenAi =
+      settings.openaiApiKey === "" &&
+      self.VieOpenAI?.isZeroKeyBaseUrl?.(settings.openaiBaseUrl);
+    const fallbackApiTrim =
+      canZeroKeyOpenAi && (apiKeyProv === "gemini" || apiKeyProv === "groq") ? "" : apiKeyTrim;
     rawKey = (
       settings.openaiApiKey ||
       (apiKeyProv === "openai" ? apiKeyTrim : "") ||
-      apiKeyTrim
+      fallbackApiTrim
     ).trim();
   } else if (p === "groq") {
     rawKey = (
@@ -912,7 +917,15 @@ async function withKeyPool(settings, rawKey, fn) {
   const pool = buildKeyPool(settings, rawKey);
   const now = Date.now();
   const avail = pool.filter((k) => (keyCooldown.get(k) || 0) <= now);
-  const primaryKey = (rawKey || settings?.apiKey || "").trim();
+  const configuredPrimary = sanitizeSingleKeyToken(
+    settings?.apiKey ||
+      (settings?.provider === "openai"
+        ? settings?.openaiApiKey
+        : settings?.provider === "groq"
+        ? settings?.groqApiKey
+        : settings?.geminiApiKey) ||
+      ""
+  );
   const failedKeys = [];
   let lastErr = null;
   let quotaHits = 0;
@@ -923,7 +936,7 @@ async function withKeyPool(settings, rawKey, fn) {
       if (Array.isArray(res?.exhaustedModels) && res.exhaustedModels.length) {
         syncExhaustedModelsAcrossPool(settings, prov, res.exhaustedModels);
       }
-      if (failedKeys.length > 0 || (primaryKey && key !== primaryKey)) {
+      if (failedKeys.length > 0 || (key && key !== configuredPrimary)) {
         promoteWorkingKey(settings, key, prov, failedKeys);
       }
       return res;
@@ -1156,7 +1169,13 @@ async function handleTranslate(rawText, videoTitle, tabId, fastPreviewOnly = fal
           return { ...res, vi: checkedVi };
         };
         const aiTask = targetProvider === "ollama"
-          ? callAI("local", "ollama")
+          ? callAI("local", "ollama").catch((ollamaErr) => {
+              const cloudPool = buildKeyPool(settings, "");
+              if (cloudPool.length > 0) {
+                return withKeyPool(settings, cloudPool[0], callAI);
+              }
+              throw ollamaErr;
+            })
           : withKeyPool(settings, rawKey, callAI);
         const [result, sub2] = await Promise.all([aiTask, sub2Promise]);
 
@@ -1428,7 +1447,13 @@ async function handleTranslateBatch(rawTexts, videoTitle, tabId) {
     const itemProviders = {};
     try {
       const batchRes = provider === "ollama"
-        ? await batchCall("local", "ollama")
+        ? await batchCall("local", "ollama").catch((ollamaErr) => {
+            const cloudPool = buildKeyPool(settings, "");
+            if (cloudPool.length > 0) {
+              return withKeyPool(settings, cloudPool[0], batchCall);
+            }
+            throw ollamaErr;
+          })
         : await withKeyPool(settings, rawKey, batchCall);
       let modelSwitched = null;
       if (batchRes?.switchedFromModel || usedProvider !== provider) {
@@ -3004,14 +3029,63 @@ Return ONLY valid JSON:
     (async () => {
       await bootHydrationPromise;
       const s = await self.VieStorage.getSettings();
+      const targetLang = s.targetLang || "vi";
       const now = Date.now();
-      const allGemKeys = buildKeyPool(s, s.apiKey || s.geminiApiKey || "")
+      const fullPool = buildKeyPool(s, s.apiKey || s.geminiApiKey || s.openaiApiKey || s.groqApiKey || "");
+      const allGemKeys = fullPool
         .filter((k) => getKeyProvider(k, s) === "gemini")
         .sort((a, b) => (a.startsWith("AIza") ? 0 : 1) - (b.startsWith("AIza") ? 0 : 1));
       const activeGemKeys = allGemKeys.filter((k) => (keyCooldown.get(k) || 0) <= now);
       const geminiKeys = activeGemKeys.length ? activeGemKeys : allGemKeys;
-      const failedGem = [];
-      if (geminiKeys.length > 0) {
+      const allGroqKeys = fullPool.filter((k) => getKeyProvider(k, s) === "groq");
+      const activeGroqKeys = allGroqKeys.filter((k) => (keyCooldown.get(k) || 0) <= now);
+      const groqKeys = activeGroqKeys.length ? activeGroqKeys : allGroqKeys;
+      const allOpenAiKeys = fullPool.filter((k) => getKeyProvider(k, s) === "openai");
+      const activeOpenAiKeys = allOpenAiKeys.filter((k) => (keyCooldown.get(k) || 0) <= now);
+      const openAiKeys = activeOpenAiKeys.length ? activeOpenAiKeys : allOpenAiKeys;
+
+      const failedKeys = [];
+      let lastErrMsg = "";
+      let sawQuotaErr = false;
+      let sawBillingErr = false;
+      let sawAuthErr = false;
+      const hasAnyVisionKey = geminiKeys.length > 0 || openAiKeys.length > 0 || groqKeys.length > 0;
+
+      const regionsToVisualResult = (res) => {
+        const regions = Array.isArray(res?.regions) ? res.regions : [];
+        if (!regions.length) {
+          return { ok: true, hasText: false, orig: "", vi: "", sceneType: "", nuance: "", modelUsed: res?.modelUsed || "" };
+        }
+        const orig = regions.map((r) => String(r?.text || "").trim()).filter(Boolean).join(" / ");
+        const vi = regions.map((r) => String(r?.translation || r?.vi || "").trim()).filter(Boolean).join(" / ");
+        return {
+          ok: true,
+          hasText: Boolean(orig || vi),
+          orig,
+          vi,
+          sceneType: String(regions[0]?.type || regions[0]?.kind || "scene"),
+          nuance: "",
+          modelUsed: res?.modelUsed || ""
+        };
+      };
+
+      const recordErr = (apiKey, err) => {
+        lastErrMsg = err?.message || lastErrMsg;
+        failedKeys.push(apiKey);
+        if (isBillingError(err)) {
+          sawBillingErr = true;
+          markKeyCooldown(apiKey, err);
+        } else if (isQuotaError(err)) {
+          sawQuotaErr = true;
+          markKeyCooldown(apiKey, err);
+        } else if (isAuthError(err)) {
+          sawAuthErr = true;
+          markKeyCooldown(apiKey, err);
+        }
+      };
+
+      const tryGemini = async () => {
+        if (!geminiKeys.length || !self.VieGemini?.scanAndTranslateVisualText) return null;
         for (const apiKey of geminiKeys) {
           try {
             const res = await self.VieGemini.scanAndTranslateVisualText({
@@ -3019,31 +3093,144 @@ Return ONLY valid JSON:
               mimeType: msg.mimeType || "image/jpeg",
               apiKey,
               videoTitle: msg.videoTitle || "",
-              targetLang: s.targetLang || "vi"
+              targetLang
             });
-            if (failedGem.length > 0) promoteWorkingKey(s, apiKey, "gemini", failedGem);
+            if (failedKeys.length > 0 || (s.apiKey && apiKey !== s.apiKey.trim() && s.provider === "gemini")) {
+              promoteWorkingKey(s, apiKey, "gemini", failedKeys);
+            }
+            engineStats.aiCalls++;
+            engineStats.lastProvider = "gemini";
+            if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+            persistEngineStats();
             return res;
           } catch (err) {
-            failedGem.push(apiKey);
-            if (isQuotaError(err) || isBillingError(err) || isAuthError(err)) markKeyCooldown(apiKey, err);
+            recordErr(apiKey, err);
           }
         }
-      }
-      if (s.provider === "ollama" && self.VieOllama?.scanImageWithOllama) {
+        return null;
+      };
+
+      const tryOpenAiVision = async () => {
+        if (!openAiKeys.length || !self.VieOpenAI?.scanMangaPageWithOpenAI) return null;
+        for (const apiKey of openAiKeys) {
+          try {
+            const res = await self.VieOpenAI.scanMangaPageWithOpenAI({
+              imageBase64: msg.imageBase64,
+              mimeType: msg.mimeType || "image/jpeg",
+              baseUrl: s.openaiBaseUrl,
+              apiKey,
+              preferredModel: s.openaiModel || "auto",
+              targetLang,
+              previousLines: [],
+              glossary: [],
+              translationStyle: s.translationStyle || "natural",
+              pronounStyle: s.pronounStyle || "auto"
+            });
+            if (res && Array.isArray(res.regions)) {
+              if (failedKeys.length > 0 || (s.apiKey && apiKey !== s.apiKey.trim() && s.provider === "openai")) {
+                promoteWorkingKey(s, apiKey, "openai", failedKeys);
+              }
+              engineStats.aiCalls++;
+              engineStats.lastProvider = "openai";
+              if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+              persistEngineStats();
+              return regionsToVisualResult(res);
+            }
+          } catch (err) {
+            recordErr(apiKey, err);
+          }
+        }
+        return null;
+      };
+
+      const tryGroqVision = async () => {
+        if (!groqKeys.length || !self.VieGroq?.scanMangaPageWithGroq) return null;
+        for (const apiKey of groqKeys) {
+          try {
+            const res = await self.VieGroq.scanMangaPageWithGroq({
+              imageBase64: msg.imageBase64,
+              mimeType: msg.mimeType || "image/jpeg",
+              apiKey,
+              targetLang,
+              previousLines: [],
+              glossary: [],
+              translationStyle: s.translationStyle || "natural",
+              pronounStyle: s.pronounStyle || "auto"
+            });
+            if (res && Array.isArray(res.regions)) {
+              if (failedKeys.length > 0 || (s.apiKey && apiKey !== s.apiKey.trim() && s.provider === "groq")) {
+                promoteWorkingKey(s, apiKey, "groq", failedKeys);
+              }
+              engineStats.aiCalls++;
+              engineStats.lastProvider = "groq";
+              if (res?.modelUsed) engineStats.lastModel = res.modelUsed;
+              persistEngineStats();
+              return regionsToVisualResult(res);
+            }
+          } catch (err) {
+            recordErr(apiKey, err);
+          }
+        }
+        return null;
+      };
+
+      const tryOllamaVision = async () => {
+        if (!self.VieOllama?.scanImageWithOllama) return null;
         try {
-          const visualPrompt = `Observe this video frame${msg.videoTitle ? ` ("${msg.videoTitle}")` : ""}. Read visible on-screen text (signs, phone messages, documents) and translate to ${s.targetLang || "vi"}.
+          const visualPrompt = `Observe this video frame${msg.videoTitle ? ` ("${msg.videoTitle}")` : ""}. Read visible on-screen text (signs, phone messages, documents) and translate to ${targetLang}.
 If no readable text, return ONLY JSON: {"hasText":false}.
 If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","sceneType":"...","nuance":"..."}`;
-          return await self.VieOllama.scanImageWithOllama({
+          const localRes = await self.VieOllama.scanImageWithOllama({
             imageBase64: msg.imageBase64,
             mimeType: msg.mimeType || "image/jpeg",
             prompt: visualPrompt,
             baseUrl: s.ollamaBaseUrl,
             preferredModel: s.ollamaModel
           });
-        } catch {}
+          if (localRes) {
+            engineStats.aiCalls++;
+            engineStats.lastProvider = "ollama";
+            if (localRes?.modelUsed) engineStats.lastModel = localRes.modelUsed;
+            persistEngineStats();
+            return localRes;
+          }
+        } catch (err) {
+          if (s.provider === "ollama") lastErrMsg = err?.message || lastErrMsg;
+        }
+        return null;
+      };
+
+      const order = s.provider === "ollama"
+        ? [tryOllamaVision, tryGemini, tryOpenAiVision, tryGroqVision]
+        : s.provider === "openai"
+        ? [tryOpenAiVision, tryGemini, tryGroqVision, tryOllamaVision]
+        : s.provider === "groq"
+        ? [tryGroqVision, tryGemini, tryOpenAiVision, tryOllamaVision]
+        : [tryGemini, tryOpenAiVision, tryGroqVision, tryOllamaVision];
+
+      for (const fn of order) {
+        const res = await fn();
+        if (res) return res;
       }
-      return { ok: false, error: "NO_KEY", message: "Cần API Key Gemini hoặc Vision Model cục bộ (Ollama/LM Studio) để quét chữ trên màn hình." };
+
+      if (sawBillingErr) {
+        return { ok: false, error: "BILLING_REQUIRED", message: BILLING_REQUIRED_HELP };
+      }
+      if (sawQuotaErr) {
+        return {
+          ok: false,
+          error: "QUOTA_EXCEEDED",
+          message: `API Key đã hết lượt (429): ${lastErrMsg || "Vào Popup bấm Reset Cooldown hoặc thêm Key dự phòng."}`
+        };
+      }
+      if (hasAnyVisionKey || lastErrMsg) {
+        return {
+          ok: false,
+          error: sawAuthErr ? "AUTH_ERROR" : "OCR_FAILED",
+          message: lastErrMsg || "Không quét được chữ trên màn hình với key/model hiện tại."
+        };
+      }
+      return { ok: false, error: "NO_KEY", message: "Cần API Key Gemini/OpenRouter/Groq hoặc Vision Model cục bộ (Ollama/LM Studio) để quét chữ trên màn hình." };
     })()
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err.message || "Lỗi quét chữ trên màn hình" }));

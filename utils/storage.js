@@ -11,7 +11,10 @@
     serif: 'Georgia, "Times New Roman", Times, serif',
     mono: '"JetBrains Mono", Consolas, "Courier New", monospace',
     rounded: '"Trebuchet MS", "Segoe UI", Verdana, sans-serif',
-    impact: '"Arial Black", Impact, "Segoe UI", sans-serif'
+    impact: '"Arial Black", Impact, "Segoe UI", sans-serif',
+    cinematic: '"Cinzel", "Palatino Linotype", "Book Antiqua", Georgia, serif',
+    comic: '"Anime Ace BB", "Patrick Hand", "Comic Sans MS", "Segoe UI", cursive, sans-serif',
+    handwritten: '"Patrick Hand", "Segoe Script", "Segoe UI", cursive, sans-serif'
   };
 
   const SUPPORTED_LANGUAGES = [
@@ -121,12 +124,19 @@
     autoPersona: true,
     smartMergeCaptions: true,
     multiSpeakerSplit: true,
+    filterNonSpeechSubtitles: true,
     customGlossary: [],
     subFont: "default",
     subSize: "100",
     subColor: "#fef08a",
     subSecondColor: "#e2e8f0",
     subBgStyle: "toad",
+    subBgOpacity: "86",
+    subTextStroke: "normal",
+    subLineOrder: "orig_top",
+    subTextAlign: "center",
+    subBorderRadius: "10",
+    subLineGap: "2",
     subBottomPos: "6",
     subLeftPos: "50",
     subBoxFit: "auto",
@@ -151,12 +161,125 @@
     toadStats: { xp: 0, streakDays: 0, lastStudyDate: "" }
   };
 
-  function formatMultiSpeakerDialogue(rawText, enableSplit = true) {
+  const NON_SPEECH_DESC_BODY = [
+    "(?:[a-z\\s-]{0,24}\\b)?music(?:\\s+(?:playing|continues|fades|starts|stops|ends|plays|swells))?",
+    "instrumental(?:\\s+music)?",
+    "bgm",
+    "applause",
+    "cheering",
+    "cheers",
+    "clapping",
+    "ovation",
+    "laughter",
+    "laughing",
+    "laughs",
+    "chuckles?",
+    "giggles?",
+    "snickers?",
+    "sighs?",
+    "sighing",
+    "gasps?",
+    "gasping",
+    "coughs?",
+    "coughing",
+    "clears\\s+throat",
+    "groans?",
+    "groaning",
+    "grunts?",
+    "panting",
+    "heavy\\s+breathing",
+    "breathing",
+    "sniffs?",
+    "sniffing",
+    "snoring",
+    "sobbing",
+    "crying",
+    "weeping",
+    "screaming",
+    "screams?",
+    "shouting",
+    "yelling",
+    "whistles?",
+    "whistling",
+    "humming",
+    "buzzing",
+    "beeping",
+    "beep",
+    "bleep",
+    "static",
+    "silence",
+    "inaudible",
+    "indistinct(?:\\s+chatter)?",
+    "unintelligible",
+    "crosstalk",
+    "speaking\\s+(?:in\\s+)?(?:a\\s+)?foreign\\s+language",
+    "foreign\\s+language",
+    "non-english",
+    "background\\s+(?:noise|chatter|music|audio)",
+    "sound\\s+effects?",
+    "sfx",
+    "crowd\\s+[a-z\\s]{2,24}",
+    "audience\\s+[a-z\\s]{2,24}",
+    "(?:bell|phone|alarm|doorbell)\\s+rings?(?:ing)?",
+    "phone\\s+vibrating",
+    "door\\s+(?:opens?|closes?|slams?|creaks?)",
+    "footsteps?",
+    "gunshots?",
+    "explosion",
+    "thunder",
+    "wind\\s+blowing",
+    "rain\\s+falling",
+    "nhạc(?:\\s+nền|\\s+dạo|\\s+kết)?",
+    "âm\\s+nhạc",
+    "tiếng\\s+(?:nhạc|vỗ\\s+tay|cười|thở\\s+dài|ho|ồn|động|chuông|nước\\s+ngoài)",
+    "vỗ\\s+tay",
+    "im\\s+lặng",
+    "không\\s+nghe\\s+rõ",
+    "音楽|拍手|笑い(?:声)?|歓声|無音|ため息|咳|せき|効果音",
+    "음악|배경음악|박수|웃음|환호|침묵|한숨|기침",
+    "音乐|背景音乐|伴奏|掌声|笑声|欢呼|静音|叹气|咳嗽",
+    "música|aplausos|risas|silencio",
+    "musique|applaudissements|rires|silence",
+    "musik|applaus|gelächter|stille",
+    "музыка|аплодисменты|смех|тишина"
+  ].join("|");
+
+  const NON_SPEECH_BRACKET_RE = new RegExp(
+    `(?:\\[|\\(|【|（)\\s*[♪♫♬♩♯*\\s]*(?:${NON_SPEECH_DESC_BODY})(?:\\s*[-–—:,;./&+]\\s*(?:${NON_SPEECH_DESC_BODY}))*[♪♫♬♩♯*\\s.,!…]*\\s*(?:\\]|\\)|】|）)`,
+    "giu"
+  );
+  const NON_SPEECH_SYMBOL_BRACKET_RE = /[\[(【（]\s*[♪♫♬♩♯\s.,…!\-–—~*>|]+\s*[\])】）]/gu;
+  const NON_SPEECH_ASTERISK_RE = new RegExp(`\\*\\s*(?:${NON_SPEECH_DESC_BODY})\\s*\\*`, "giu");
+
+  function stripNonSpeechCaptionTags(rawText, enableFilter = true) {
     if (!rawText) return "";
-    const text = String(rawText)
+    let s = String(rawText)
       .replace(/<[^>]+>/g, " ")
-      .replace(/\{[^}]+\}/g, " ")
-      .trim();
+      .replace(/\{[^}]+\}/g, " ");
+    if (enableFilter !== false) {
+      s = s
+        .replace(NON_SPEECH_SYMBOL_BRACKET_RE, " ")
+        .replace(NON_SPEECH_BRACKET_RE, " ")
+        .replace(NON_SPEECH_ASTERISK_RE, " ")
+        .replace(/^\s*>>+\s*$/g, " ");
+    }
+    s = s.replace(/\s+/g, " ").trim();
+    if (!s) return "";
+    // Chỉ giữ dòng phụ đề thực sự có chữ hoặc số (bỏ qua "...", "…", "---", "♪♪♪", ">>", "?!")
+    if (enableFilter !== false && !/[\p{L}\p{N}]/u.test(s)) {
+      return "";
+    }
+    return s;
+  }
+
+  function isNonSpeechCaptionNoise(rawText) {
+    if (!rawText || !String(rawText).trim()) return true;
+    return stripNonSpeechCaptionTags(rawText, true) === "";
+  }
+
+  function formatMultiSpeakerDialogue(rawText, enableSplit = true, filterNonSpeech = true) {
+    if (!rawText) return "";
+    const text = stripNonSpeechCaptionTags(rawText, filterNonSpeech);
     if (!text) return "";
 
     if (enableSplit === false) {
@@ -167,7 +290,7 @@
     if (/>>+/.test(text)) {
       const parts = text
         .split(/>>+/)
-        .map((p) => p.replace(/\s+/g, " ").replace(/^[-–—]\s*/, "").trim())
+        .map((p) => stripNonSpeechCaptionTags(p, filterNonSpeech).replace(/^[-–—]\s*/, "").trim())
         .filter(Boolean);
       if (parts.length >= 2) {
         return parts.map((p) => `- ${p}`).join("\n");
@@ -175,6 +298,7 @@
       if (parts.length === 1 && /^>>+/.test(text)) {
         return parts[0];
       }
+      if (!parts.length) return "";
     }
 
     // 2. Already has linebreaks:
@@ -824,6 +948,8 @@
     NEUTRAL_STYLE_INSTRUCTIONS,
     NEUTRAL_PERSONA_INSTRUCTIONS,
     DEFAULT_SETTINGS,
+    stripNonSpeechCaptionTags,
+    isNonSpeechCaptionNoise,
     formatMultiSpeakerDialogue,
     isMultiSpeakerDialogue,
     stripAiThinkingAndFences,

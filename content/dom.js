@@ -1137,7 +1137,7 @@
   function normalizeOverlayBgStyle(val) {
     if (val === "solid") return "dark";
     if (val === "transparent") return "outline";
-    return val || "toad";
+    return /^(?:toad|dark|glass|emerald|cinema|outline)$/.test(val) ? val : "toad";
   }
 
   function getDictCardForOverlay(overlay) {
@@ -1239,15 +1239,26 @@
     let hasOverflowHidden = false;
     try {
       if (playerEl && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
-        const cs = window.getComputedStyle(playerEl);
-        const ovStr = `${cs?.overflow || ""} ${cs?.overflowX || ""} ${cs?.overflowY || ""}`;
-        hasOverflowHidden = /hidden|clip/i.test(ovStr);
+        let cur = playerEl;
+        for (let depth = 0; cur && depth < 4 && cur !== document.body && cur !== document.documentElement; depth++) {
+          const cs = window.getComputedStyle(cur);
+          const ovStr = `${cs?.overflow || ""} ${cs?.overflowX || ""} ${cs?.overflowY || ""}`;
+          if (/hidden|clip/i.test(ovStr)) {
+            hasOverflowHidden = true;
+            break;
+          }
+          cur = cur.parentElement;
+        }
       }
     } catch {}
 
     const isCoarsePointer = Boolean(typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches);
     const isSmallViewport = vw <= 600 || (isCoarsePointer && vw <= 640);
-    const isCompactClippedPlayer = Boolean(hasOverflowHidden && playerRect && playerRect.height > 0 && playerRect.height < 280);
+    const isCompactClippedPlayer = Boolean(
+      playerRect &&
+      playerRect.height > 0 &&
+      (hasOverflowHidden ? playerRect.height < 280 : playerRect.height < 230 || playerRect.width < 320)
+    );
     const isExpanded = Boolean(card.classList?.contains?.("vie-scene-expanded"));
     const targetCardH = isExpanded ? 370 : 340;
     const desiredCardW = Math.min(isExpanded ? 560 : 470, Math.max(240, vw - 16));
@@ -1383,6 +1394,25 @@
     }
   }
 
+  let _customFontsInjected = false;
+  function ensureCustomFontsLoaded(fontKey) {
+    if (_customFontsInjected) return;
+    if (fontKey !== "comic" && fontKey !== "handwritten") return;
+    if (typeof FontFace !== "function" || typeof document === "undefined" || !document.fonts?.add) return;
+    if (typeof chrome === "undefined" || !chrome.runtime?.getURL) return;
+    _customFontsInjected = true;
+    try {
+      const f1 = new FontFace("Anime Ace BB", `url("${chrome.runtime.getURL("assets/fonts/animeace2_reg.ttf")}")`, { weight: "400", style: "normal" });
+      const f2 = new FontFace("Anime Ace BB", `url("${chrome.runtime.getURL("assets/fonts/animeace2_bld.ttf")}")`, { weight: "700", style: "normal" });
+      const f3 = new FontFace("Patrick Hand", `url("${chrome.runtime.getURL("assets/fonts/PatrickHand-Regular.ttf")}")`, { weight: "400", style: "normal" });
+      [f1, f2, f3].forEach((f) => {
+        Promise.resolve(f.load())
+          .then((loaded) => document.fonts.add(loaded))
+          .catch(() => {});
+      });
+    } catch {}
+  }
+
   function updateOverlayAspectDamping(overlay) {
     if (!overlay) return;
     const parent = overlay.parentElement;
@@ -1400,7 +1430,10 @@
       const damp = aspect > 1.92 ? Math.max(0.72, Math.min(1, 1.82 / aspect)) : 1;
       overlay.style?.setProperty?.("--vie-aspect-damp", damp.toFixed(3));
     }
-    const isCompact = rect.width > 0 && rect.height > 0 && (rect.width < 380 || rect.height < 230);
+    const isCompact =
+      rect.width > 0 &&
+      rect.height > 0 &&
+      (rect.width < 320 || rect.height < 230 || (rect.width < 380 && rect.height <= rect.width * 1.15));
     if (isCompact) overlay.setAttribute?.("data-compact", "1");
     else overlay.removeAttribute?.("data-compact");
     parent.classList?.toggle?.("vie-compact-video", isCompact);
@@ -1436,7 +1469,10 @@
           : overlay.closest?.(PLAYER_WRAPPER_SELECTORS) || overlay.parentElement;
       const playerRect = player?.getBoundingClientRect?.();
       if (player && playerRect && playerRect.width > 0 && playerRect.height > 0) {
-        const isCompact = playerRect.width < 380 || playerRect.height < 230;
+        const isCompact =
+          playerRect.width < 320 ||
+          playerRect.height < 230 ||
+          (playerRect.width < 380 && playerRect.height <= playerRect.width * 1.15);
         let maxFromBottom = 0;
         const nodes = player.querySelectorAll?.(BOTTOM_CONTROLS_SELECTORS) || [];
         for (const node of nodes) {
@@ -1474,6 +1510,7 @@
   function applyOverlayVisualStyle(overlay, settings) {
     if (!overlay || !settings) return;
     overlay._vieSettings = settings;
+    ensureCustomFontsLoaded(settings.subFont);
     const fontStack = root.VieStorage?.FONT_FAMILY_MAP[settings.subFont] || root.VieStorage?.FONT_FAMILY_MAP.default;
     const scale = Math.max(0.5, Math.min(2.0, (Number(settings.subSize) || 100) / 100));
     const parsedBottom = settings.subBottomPos != null && settings.subBottomPos !== "" ? Number(settings.subBottomPos) : 6;
@@ -1495,16 +1532,31 @@
     const widthPct = Math.max(22, Math.min(98, Number(settings.overlayWidth) || 72));
     const boxFit = settings.subBoxFit === "fixed" ? "fixed" : "auto";
     const padCfg = BOX_PADDING_MAP[settings.subBoxPadding] || BOX_PADDING_MAP.compact;
+    const rawBgOpacity = settings.subBgOpacity != null && settings.subBgOpacity !== "" ? Number(settings.subBgOpacity) : 86;
+    const bgAlpha = Math.max(0.2, Math.min(1, (Number.isFinite(rawBgOpacity) ? rawBgOpacity : 86) / 100));
+    const rawRadius = settings.subBorderRadius != null && settings.subBorderRadius !== "" ? Number(settings.subBorderRadius) : 10;
+    const borderRadiusPx = Math.max(0, Math.min(24, Number.isFinite(rawRadius) ? rawRadius : 10));
+    const rawLineGap = settings.subLineGap != null && settings.subLineGap !== "" ? Number(settings.subLineGap) : 2;
+    const lineGapPx = Math.max(0, Math.min(18, Number.isFinite(rawLineGap) ? rawLineGap : 2));
+    const textAlign = /^(?:left|center|right)$/.test(settings.subTextAlign || "") ? settings.subTextAlign : "center";
+    const textStroke = /^(?:none|soft|normal|bold|heavy)$/.test(settings.subTextStroke || "") ? settings.subTextStroke : "normal";
+    const lineOrder = settings.subLineOrder === "vi_top" ? "vi_top" : "orig_top";
 
-    overlay.style.setProperty("--vie-font-family", fontStack);
-    overlay.style.setProperty("--vie-scale", String(scale));
-    overlay.style.setProperty("--vie-w", `${widthPct}%`);
-    overlay.style.setProperty("--vie-bottom", `${safeBottom}%`);
-    overlay.style.setProperty("--vie-left", `${leftPos}%`);
-    overlay.style.setProperty("--vie-pad-y", `${padCfg.y}px`);
-    overlay.style.setProperty("--vie-pad-x", `${padCfg.x}px`);
-    overlay.style.left = "";
+    overlay.style?.setProperty?.("--vie-font-family", fontStack);
+    overlay.style?.setProperty?.("--vie-scale", String(scale));
+    overlay.style?.setProperty?.("--vie-w", `${widthPct}%`);
+    overlay.style?.setProperty?.("--vie-bottom", `${safeBottom}%`);
+    overlay.style?.setProperty?.("--vie-left", `${leftPos}%`);
+    overlay.style?.setProperty?.("--vie-pad-y", `${padCfg.y}px`);
+    overlay.style?.setProperty?.("--vie-pad-x", `${padCfg.x}px`);
+    overlay.style?.setProperty?.("--vie-bg-alpha", bgAlpha.toFixed(2));
+    overlay.style?.setProperty?.("--vie-radius", `${borderRadiusPx}px`);
+    overlay.style?.setProperty?.("--vie-line-gap", `${lineGapPx}px`);
+    overlay.style?.setProperty?.("--vie-text-align", textAlign);
+    if (overlay.style) overlay.style.left = "";
     overlay.setAttribute?.("data-box-fit", boxFit);
+    overlay.setAttribute?.("data-text-stroke", textStroke);
+    overlay.setAttribute?.("data-line-order", lineOrder);
 
     if (settings.customSubPos || overlay.dataset?.customDragged === "1") {
       overlay.setAttribute?.("data-custom-pos", "1");
@@ -1520,8 +1572,8 @@
 
     updateOverlayAspectDamping(overlay);
     updateOverlayControlSafeZone(overlay);
-    overlay.style.setProperty("--vie-primary-color", settings.subColor || "#fef08a");
-    overlay.style.setProperty("--vie-second-color", settings.subSecondColor || "#e2e8f0");
+    overlay.style?.setProperty?.("--vie-primary-color", settings.subColor || "#fef08a");
+    overlay.style?.setProperty?.("--vie-second-color", settings.subSecondColor || "#e2e8f0");
     overlay.setAttribute?.("data-bg-style", normalizeOverlayBgStyle(settings.subBgStyle));
     syncDictCardFlipDirection(overlay, null, settings);
   }
@@ -2263,13 +2315,36 @@
     }, (res) => {
       if (chrome.runtime.lastError || !res?.ok) {
         const errText = res?.message || res?.error || "Không thể phân tích chữ trên khung hình lúc này.";
+        const showKeyActions =
+          res?.error === "NO_KEY" ||
+          res?.error === "BILLING_REQUIRED" ||
+          res?.error === "QUOTA_EXCEEDED" ||
+          res?.error === "AUTH_ERROR";
         dictCard.innerHTML = `
           <div class="vie-dict-header">
             <span class="vie-dict-word">⚠️ Quét chữ màn hình</span>
             <button type="button" class="vie-dict-close">✕</button>
           </div>
           <div class="vie-dict-meaning">${escapeHtml(errText)}</div>
+          ${showKeyActions ? `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+              <button type="button" class="vie-learn-btn vie-ocr-open-settings">⚙️ Mở Cài đặt Key</button>
+              <button type="button" class="vie-learn-btn vie-ocr-use-free">🆓 Chuyển Free AI 0-Key</button>
+            </div>
+          ` : ""}
         `;
+        dictCard.querySelector(".vie-ocr-open-settings")?.addEventListener("click", () => {
+          try {
+            chrome?.runtime?.sendMessage?.({ type: "OPEN_KEY_SETUP" }, () => void chrome.runtime?.lastError);
+          } catch {}
+        });
+        dictCard.querySelector(".vie-ocr-use-free")?.addEventListener("click", () => {
+          try {
+            root.VieStorage?.setSettings?.({ provider: "free_ai", openaiBaseUrl: "https://text.pollinations.ai/openai" });
+          } catch {}
+          closeDictAndCoach(video, overlay, dictCard, true);
+          root.VieCaptions?.showSyncToast?.(video, "🆓 Đã chuyển sang Free AI 0-Key!");
+        });
         dictCard.querySelector(".vie-dict-close")?.addEventListener("click", () => closeDictAndCoach(video, overlay, dictCard, true));
         syncDictCardFlipDirection(overlay, dictCard);
         return;

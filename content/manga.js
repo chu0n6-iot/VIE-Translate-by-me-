@@ -1961,8 +1961,9 @@
     const r = anchorEl.getBoundingClientRect();
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
-    const left = Math.max(8, Math.min(vw - 304, r.left));
-    const top = r.bottom + 8 + 188 <= vh ? r.bottom + 8 : Math.max(8, r.top - 176);
+    const cardW = Math.min(304, Math.max(220, vw - 16));
+    const left = Math.max(8, Math.min(vw - cardW - 8, r.left));
+    const top = r.bottom + 8 + 188 <= vh ? r.bottom + 8 : Math.max(8, Math.min(vh - 220, r.top - 176));
     card.style.left = `${Math.round(left)}px`;
     card.style.top = `${Math.round(top)}px`;
 
@@ -3148,6 +3149,7 @@
       img.style.visibility = "";
       delete img.dataset.vieTranslated;
     });
+    root.VieContent?.ensureMobileFloatingDock?.();
   }
 
   function forceActivate() {
