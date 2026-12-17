@@ -1100,6 +1100,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   resetCooldownBtn?.addEventListener("click", () => handleResetAllCooldowns(resetCooldownBtn));
   poolResetCooldownBtn?.addEventListener("click", () => handleResetAllCooldowns(poolResetCooldownBtn));
 
+  if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (msg?.type === "VIE_COOLDOWN_RECOVERED") {
+        if (typeof refreshEngineHealth === "function") refreshEngineHealth();
+        if (msg.reason !== "manual_reset") {
+          triggerMicroToast("🔔 Key/Model đã hết cooldown — đang tự động dịch tiếp!");
+        }
+      }
+    });
+  }
+
   function isRestrictedTabUrl(url) {
     const tabUrl = String(url || "").trim();
     if (!tabUrl) return true;

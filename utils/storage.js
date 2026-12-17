@@ -514,6 +514,7 @@
       videoTitle ? `VIDEO CONTEXT: "${videoTitle}".` : "",
       "SUBTITLE LOCALIZATION QUALITY:",
       "- Translate by contextual meaning, idioms, phrasal verbs, slang, and domain terms natively into the target language — NEVER translate word-for-word.",
+      "- CANON & FACTUAL FIDELITY: Stay strictly faithful to the original script, character voice, names, techniques, and lore of the work (especially anime, manga, movies, games). NEVER invent extra jokes/lines not in the source, NEVER drop clauses, and NEVER mistranslate proper nouns or Katakana names literally.",
       "- Use prior conversation history and lookahead cues to keep flow cohesive, resolve ambiguous pronouns (it, that, they) and omitted subjects (Japanese/Korean/Chinese), and keep subtitle phrasing concise for comfortable reading speed.",
       "- SPLIT-CLAUSE ALIGNMENT: When one sentence spans consecutive cues, translate only the current segment seamlessly without duplicating or stealing content from adjacent cues."
     ];
@@ -587,6 +588,266 @@
     }
 
     return { systemPrompt, userPrompt, isBatch };
+  }
+
+  const CANON_SERIES_GLOSSARIES = [
+    {
+      id: "one_piece",
+      match: /one[\s_-]*piece|ワンピース|vua\s*hải\s*tặc/i,
+      terms: [
+        ["ルフィ", "Luffy"], ["ゾロ", "Zoro"], ["ナミ", "Nami"], ["ウソップ", "Usopp"],
+        ["サンジ", "Sanji"], ["チョッパー", "Chopper"], ["ロビン", "Robin"], ["フランキー", "Franky"],
+        ["ブルック", "Brook"], ["ジンベエ", "Jinbe"], ["シャンクス", "Shanks"], ["ロキ", "Loki"],
+        ["エルバフ", "Elbaf"], ["イム", "Imu"], ["ニカ", "Nika"], ["サボ", "Sabo"],
+        ["黒ひげ", "Râu Đen"], ["白ひげ", "Râu Trắng"], ["麦わら", "Mũ Rơm"],
+        ["海賊王", "Vua Hải Tặc"], ["四皇", "Tứ Hoàng"], ["七武海", "Thất Vũ Hải"],
+        ["五老星", "Ngũ Lão Tinh"], ["天竜人", "Thiên Long Nhân"], ["神の騎士団", "Hiệp Sĩ Thánh Chiến"],
+        ["海軍", "Hải Quân"], ["世界政府", "Chính Quyền Thế Giới"], ["革命軍", "Quân Cách Mạng"],
+        ["悪魔の実", "Trái Ác Quỷ"], ["覇気", "Haki"], ["覇王色", "Haki Bá Vương"],
+        ["見聞色", "Haki Quan Sát"], ["武装色", "Haki Vũ Trang"], ["巨人族", "Tộc Người Khổng Lồ"],
+        ["ゴムゴム", "Gomu Gomu"], ["ギア5", "Gear 5"], ["ポーネグリフ", "Poneglyph"]
+      ]
+    },
+    {
+      id: "naruto",
+      match: /naruto|boruto|ナルト|ボルト/i,
+      terms: [
+        ["ナルト", "Naruto"], ["サスケ", "Sasuke"], ["サクラ", "Sakura"], ["カカシ", "Kakashi"],
+        ["ボルト", "Boruto"], ["カワキ", "Kawaki"], ["木ノ葉", "Làng Lá"], ["火影", "Hokage"],
+        ["チャクラ", "Chakra"], ["写輪眼", "Sharingan"], ["輪廻眼", "Rinnegan"], ["螺旋丸", "Rasengan"],
+        ["忍術", "Nhẫn Thuật"], ["暁", "Akatsuki"], ["尾獣", "Vĩ Thú"]
+      ]
+    },
+    {
+      id: "jujutsu_kaisen",
+      match: /jujutsu[\s_-]*kaisen|呪術廻戦|chú\s*thuật\s*hồi\s*chiến/i,
+      terms: [
+        ["虎杖", "Itadori"], ["五条", "Gojo"], ["宿儺", "Sukuna"], ["伏黒", "Fushiguro"],
+        ["釘崎", "Kugisaki"], ["乙骨", "Okkotsu"], ["領域展開", "Lãnh Địa Triển Khai"],
+        ["呪力", "Chú Lực"], ["術式", "Thuật Thức"], ["特級", "Đặc Cấp"], ["反転術式", "Phản Chuyển Thuật Thức"]
+      ]
+    },
+    {
+      id: "kimetsu",
+      match: /kimetsu|demon[\s_-]*slayer|鬼滅の刃|thanh\s*gươm\s*diệt\s*quỷ/i,
+      terms: [
+        ["炭治郎", "Tanjiro"], ["禰豆子", "Nezuko"], ["善逸", "Zenitsu"], ["伊之助", "Inosuke"],
+        ["無惨", "Muzan"], ["鬼殺隊", "Sát Quỷ Đội"], ["柱", "Trụ Cột"], ["上弦", "Thượng Huyền"],
+        ["呼吸", "Hơi Thở"], ["血鬼術", "Huyết Quỷ Thuật"]
+      ]
+    },
+    {
+      id: "dragon_ball",
+      match: /dragon[\s_-]*ball|ドラゴンボール|ngọc\s*rồng/i,
+      terms: [
+        ["悟空", "Goku"], ["ベジータ", "Vegeta"], ["悟飯", "Gohan"], ["ピッコロ", "Piccolo"],
+        ["フリーザ", "Frieza"], ["サイヤ人", "Người Saiyan"], ["超サイヤ人", "Siêu Saiyan"],
+        ["身勝手の極意", "Bản Năng Vô Cực"], ["かめはめ波", "Kamehameha"]
+      ]
+    },
+    {
+      id: "bleach",
+      match: /bleach|ブリーチ/i,
+      terms: [
+        ["一護", "Ichigo"], ["ルキア", "Rukia"], ["藍染", "Aizen"], ["死神", "Thần Chết"],
+        ["卍解", "Bankai"], ["始解", "Shikai"], ["斬魄刀", "Trảm Phách Đao"], ["滅却師", "Quincy"], ["虚", "Hollow"]
+      ]
+    },
+    {
+      id: "chainsaw_man",
+      match: /chainsaw[\s_-]*man|チェンソーマン/i,
+      terms: [
+        ["デンジ", "Denji"], ["マキマ", "Makima"], ["パワー", "Power"], ["アサ", "Asa"],
+        ["ヨル", "Yoru"], ["ポチタ", "Pochita"], ["公安", "Cục An Ninh"], ["悪魔", "Quỷ"]
+      ]
+    },
+    {
+      id: "attack_on_titan",
+      match: /attack[\s_-]*on[\s_-]*titan|shingeki|進撃の巨人/i,
+      terms: [
+        ["エレン", "Eren"], ["ミカサ", "Mikasa"], ["アルミン", "Armin"], ["リヴァイ", "Levi"],
+        ["調査兵団", "Trinh Sát Đoàn"], ["巨人", "Titan"], ["地鳴らし", "Rung Chấn"]
+      ]
+    },
+    {
+      id: "hunter_x_hunter",
+      match: /hunter[\s_-]*x[\s_-]*hunter|ハンター×ハンター|ハンターハンター/i,
+      terms: [
+        ["ゴン", "Gon"], ["キルア", "Killua"], ["クラピカ", "Kurapika"], ["レオリオ", "Leorio"],
+        ["ヒソカ", "Hisoka"], ["クロロ", "Chrollo"], ["幻影旅団", "Băng Nhện"], ["念能力", "Niệm Lực"]
+      ]
+    },
+    {
+      id: "conan",
+      match: /detective[\s_-]*conan|meitantei[\s_-]*conan|名探偵コナン|thám\s*tử\s*lừng\s*danh\s*conan/i,
+      terms: [
+        ["コナン", "Conan"], ["新一", "Shinichi"], ["蘭", "Ran"], ["灰原", "Haibara"],
+        ["毛利", "Mori"], ["赤井", "Akai"], ["安室", "Amuro"], ["黒の組織", "Tổ Chức Áo Đen"]
+      ]
+    },
+    {
+      id: "solo_leveling",
+      match: /solo[\s_-]*leveling|나\s*혼자만\s*레벨업|tôi\s*thăng\s*cấp\s*một\s*mình/i,
+      terms: [
+        ["성진우", "Sung Jin-Woo"], ["그림자 군주", "Hoàng Đế Bóng Tối"], ["헌터", "Thợ Săn"], ["게이트", "Cổng"], ["던전", "Hầm Ngục"]
+      ]
+    },
+    {
+      id: "frieren",
+      match: /frieren|フリーレン/i,
+      terms: [
+        ["フリーレン", "Frieren"], ["フェルン", "Fern"], ["シュタルク", "Stark"], ["ヒンメル", "Himmel"], ["魔族", "Ma Tộc"]
+      ]
+    },
+    {
+      id: "dandadan",
+      match: /dandadan|ダンダダン/i,
+      terms: [
+        ["モモ", "Momo"], ["オカルン", "Okarun"], ["ターボババア", "Bà Già Turbo"], ["星子", "Seiko"], ["アイラ", "Aira"], ["ジジ", "Jiji"]
+      ]
+    },
+    {
+      id: "sakamoto_days",
+      match: /sakamoto[\s_-]*days|サカモトデイズ/i,
+      terms: [
+        ["坂本", "Sakamoto"], ["シン", "Shin"], ["南雲", "Nagumo"], ["殺連", "Sát Liên"], ["ORDER", "ORDER"]
+      ]
+    },
+    {
+      id: "blue_lock",
+      match: /blue[\s_-]*lock|ブルーロック/i,
+      terms: [
+        ["潔", "Isagi"], ["蜂楽", "Bachira"], ["凛", "Rin"], ["凪", "Nagi"], ["絵心", "Ego"], ["ブルーロック", "Blue Lock"]
+      ]
+    }
+  ];
+
+  function detectCanonicalMangaGlossary(seriesHint = "") {
+    const clean = String(seriesHint || "").trim();
+    if (!clean) return [];
+    for (const entry of CANON_SERIES_GLOSSARIES) {
+      if (entry.match.test(clean)) {
+        return entry.terms.map(([src, target]) => ({ src, target, enabled: true, canon: true }));
+      }
+    }
+    return [];
+  }
+
+  function buildMangaOcrPrompt({
+    targetLang = "vi",
+    seriesTitle = "",
+    chapterLabel = "",
+    pageTitle = "",
+    previousLines = [],
+    glossary = [],
+    translationStyle = "natural",
+    pronounStyle = "auto",
+    seriesPronouns = "",
+    compact = false
+  } = {}) {
+    const langCode = targetLang || "vi";
+    const langName = LANGUAGE_NAMES[langCode] || langCode;
+    const isVi = langCode === "vi";
+    const workLabel = [String(seriesTitle || "").trim(), String(chapterLabel || "").trim()]
+      .filter(Boolean)
+      .join(" — ") || String(pageTitle || "").trim();
+
+    const activeGlossary = Array.isArray(glossary)
+      ? glossary.filter((g) => g && g.enabled !== false && g.src && g.target).slice(0, compact ? 22 : 36)
+      : [];
+    const glossaryHint = activeGlossary.length
+      ? `\nMANDATORY CANON GLOSSARY (MUST apply exact names/terms):\n${activeGlossary.map((g) => `"${g.src}" => "${g.target}"`).join(", ")}`
+      : "";
+    const prevList = Array.isArray(previousLines)
+      ? previousLines.map((x) => String(x || "").trim()).filter(Boolean).slice(-(compact ? 6 : 10))
+      : [];
+    const prevHint = prevList.length
+      ? `\nRECENT DIALOGUE CONTINUITY (keep pronouns, character voice & plot consistent):\n${prevList.map((line, idx) => `${idx + 1}. ${line}`).join("\n")}`
+      : "";
+    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
+    const seriesPronounHint = String(seriesPronouns || "").trim()
+      ? `\nSERIES PRONOUN LOCK (enforce strictly): ${String(seriesPronouns).trim()}`
+      : "";
+    const workHint = workLabel
+      ? `\nWORK / SERIES CONTEXT: "${workLabel}" — Use official/canonical lore, character names, attack/technique names, places, factions, and character speech patterns of this exact series!`
+      : "";
+
+    const viCanonRule = isVi
+      ? "Use accurate official Vietnamese manga terminology (chuẩn nguyên tác / Kim Đồng / NXB Trẻ / bản dịch chuẩn của bộ truyện). Match each character's canon personality, age, rank, and pronouns (VD: tao-mày, tôi-cậu, ta-ngươi, huynh-đệ, anh-em). Translate Japanese/Korean SFX into punchy Vietnamese onomatopoeia (VD: RẦM!, ĐÙNG!, XOẸT!, VÙ!, GẦM..., THÌNH THỊCH) — NEVER leave raw untranslated kana SFX."
+      : `Use accurate official ${langName} terminology, character voice, and punchy localized SFX.`;
+
+    return `You are a master Manga / Manhwa / Webtoon / Comic OCR & Canon Localization Editor (${langName}).${workHint}
+Inspect this comic page carefully and detect EVERY readable speech bubble, thought bubble, narration caption box, and prominent SFX.
+Return ONLY valid JSON (no markdown fences, no commentary):
+{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"exact recovered original text","translation":"faithful natural concise ${langName} translation","confidence":0.95,"type":"dialogue|thought|sfx|narration","font":"normal|italic|bold|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
+
+STRICT OCR & CANON FAITHFULNESS RULES:
+1. EXACT BOXES: (x, y, w, h) MUST be exact percentages (0-100) tightly covering the interior text area of each bubble/box without overlapping black panel borders. Merge multi-column/multi-line text inside ONE bubble into ONE single region.
+2. VERTICAL & FURIGANA PRECISION: Read Japanese/Chinese vertical columns (tategaki) strictly right-to-left, top-to-bottom. Use tiny furigana (ruby kana) ONLY to disambiguate kanji/ateji readings (especially technique names & proper nouns) — NEVER duplicate furigana into "text" or "translation". Ignore tiny page numbers, watermarks, and scanlation credits.
+3. READING ORDER: Sort "regions" in true panel/comic reading order ("rtl" right-to-left top-to-bottom for Japanese/Chinese manga; "ltr" left-to-right top-to-bottom for Manhwa/Webtoon/Western comics).
+4. FAITHFUL TO ORIGINAL (ĐÚNG NGUYÊN TÁC): Translate EVERY bubble completely and accurately according to the original script and visual scene. NEVER invent jokes, slang, or plot details not in the raw text; NEVER omit clauses or soften dramatic/canon statements. NEVER translate proper names or Katakana names literally — always use official Romanized/canon spelling (e.g., ルフィ -> Luffy, エルバフ -> Elbaf, ロキ -> Loki).
+5. CANON VOICE & FIT: ${viCanonRule} Keep dialogue crisp, expressive, and short enough to fit neatly inside each bubble (style=${translationStyle}, pronoun=${effectivePronoun}).
+6. BACKGROUND TONE: "dark" for white-on-black/inverted bubbles, "light" for black-on-white bubbles, "transparent" for floating SFX over art.${seriesPronounHint}${prevHint}${glossaryHint}`;
+  }
+
+  function buildMangaRefinePrompt({
+    targetLang = "vi",
+    seriesTitle = "",
+    chapterLabel = "",
+    pageTitle = "",
+    regions = [],
+    previousLines = [],
+    glossary = [],
+    translationStyle = "natural",
+    pronounStyle = "auto",
+    seriesPronouns = ""
+  } = {}) {
+    const langCode = targetLang || "vi";
+    const langName = LANGUAGE_NAMES[langCode] || langCode;
+    const workLabel = [String(seriesTitle || "").trim(), String(chapterLabel || "").trim()]
+      .filter(Boolean)
+      .join(" — ") || String(pageTitle || "").trim();
+    const regionInput = (regions || []).map((r, i) => ({
+      index: i,
+      type: r.type || r.kind || "dialogue",
+      text: r.text || "",
+      draftTranslation: r.translation || ""
+    }));
+    const glossaryText = (glossary || [])
+      .filter((g) => g && g.enabled !== false && g.src && g.target)
+      .slice(0, 36)
+      .map((g) => `"${g.src}" => "${g.target}"`)
+      .join("\n");
+    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
+    const seriesPronounRule = String(seriesPronouns || "").trim()
+      ? `\n- BẮT BUỘC giữ cố định xưng hô của bộ truyện này: "${String(seriesPronouns).trim()}"`
+      : "";
+    const prevList = Array.isArray(previousLines)
+      ? previousLines.map((x) => String(x || "").trim()).filter(Boolean).slice(-10)
+      : [];
+
+    return `Bạn là biên tập viên truyện tranh (Manga/Manhwa/Comic) chuyên nghiệp, am hiểu sâu nguyên tác.
+${workLabel ? `Tác phẩm hiện tại: "${workLabel}".` : ""}
+Nhiệm vụ: kiểm tra trực tiếp trên ảnh trang truyện, phục hồi chữ gốc chính xác và dịch/hiệu đính toàn bộ lời thoại sang ${langName} (${langCode}) thật SÁT NGUYÊN TÁC và TỰ NHIÊN.
+
+QUY TẮC CHẤT LƯỢNG & ĐÚNG NGUYÊN TÁC:
+- Quan sát trực tiếp nét mặt, hành động, giới tính, cấp bậc và bối cảnh nhân vật trong từng khung tranh.
+- Đọc chính xác chữ dọc (tategaki) từ phải sang trái; dùng furigana để phân biệt cách đọc/tên chiêu thức (ateji), KHÔNG lặp furigana thành chữ thừa.
+- SÁT NGUYÊN TÁC 100%: TUYỆT ĐỐI không bịa thêm câu đùa/chi tiết ngoài bản gốc, không bỏ sót vế câu, không dịch nghĩa đen tên riêng/Katakana (giữ đúng tên nhân vật, địa danh, tổ chức, chiêu thức chuẩn canon của bộ truyện).
+- Xưng hô chuẩn tính cách nhân vật & nhất quán xuyên suốt trang (tao-mày, tôi-cậu, ta-ngươi, anh-em, huynh-đệ...); giữ sắc thái mạnh/nghiêm túc/hài hước đúng như gốc.${seriesPronounRule}
+- Lời thoại NGẮN GỌN, SÚC TÍCH để vừa khít trong bong bóng thoại.
+- SFX (hiệu ứng âm thanh): dịch thành từ tượng thanh tiếng Việt ngắn gọn giàu lực (VD: RẦM!, ĐÙNG!, XOẸT!, VÙ!, GẦM..., THÌNH THỊCH).
+- Ngữ cảnh thoại liền trước (nối mạch & giữ xưng hô):
+${prevList.length ? prevList.map((x, i) => `${i + 1}. ${x}`).join("\n") : "(Chưa có)"}
+- Từ điển & Thuật ngữ nguyên tác bắt buộc (Glossary):
+${glossaryText || "(Không có)"}
+- Phong cách dịch: ${translationStyle} | Kiểu xưng hô: ${effectivePronoun}
+
+OCR/regions đầu vào:
+${JSON.stringify(regionInput)}
+
+Trả về DUY NHẤT JSON hợp lệ (không markdown):
+{"regions":[{"index":0,"text":"bản dịch sát nguyên tác, tự nhiên, ngắn gọn","type":"dialogue|thought|sfx|narration","font":"normal|italic|bold|brush"}]}`;
   }
 
   let _cachedSettings = null;
@@ -958,6 +1219,10 @@
     getGlossaryHash,
     filterRelevantGlossary,
     buildTranslationPrompts,
+    CANON_SERIES_GLOSSARIES,
+    detectCanonicalMangaGlossary,
+    buildMangaOcrPrompt,
+    buildMangaRefinePrompt,
     normalizeUnicodeText,
     normalizeSourceLangCode,
     detectLanguageForSpeech,

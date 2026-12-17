@@ -579,7 +579,9 @@
   }
 
   let lastQuotaToastAt = 0;
+  let hadQuotaFallback = false;
   function showQuotaToast(video) {
+    hadQuotaFallback = true;
     const now = Date.now();
     if (now - lastQuotaToastAt < 3 * 60 * 1000) return;
     lastQuotaToastAt = now;
@@ -601,6 +603,29 @@
     el.append(add, close);
     host.appendChild(el);
     setTimeout(() => el.remove(), 10000);
+  }
+
+  function handleVideoCooldownRecovered() {
+    let evicted = 0;
+    for (const [k, entry] of Array.from(localCache.entries())) {
+      if (entry && entry.isFallback) {
+        localCache.delete(k);
+        evicted++;
+      }
+    }
+    const video = root.VieCaptions?.getBestTargetVideo?.() || getBestTargetVideo();
+    if (!video || (!hadQuotaFallback && evicted === 0)) {
+      hadQuotaFallback = false;
+      return;
+    }
+    hadQuotaFallback = false;
+    const st = root.VieCaptions?.getVideoState?.(video);
+    const curOrig = String(st?.currentOrigText || st?.lastText || "").trim();
+    root.VieCaptions?.showSyncToast?.(video, "🔔 AI đã hồi phục sau cooldown — tự động nâng cấp lại phụ đề AI!");
+    if (st && curOrig) {
+      st.lastText = "";
+      onCaptionReceived(video, curOrig, true);
+    }
   }
 
   function maybeShowGithubUpdateToast() {
@@ -826,7 +851,9 @@
             showQuotaToast(video);
           }
           if (!chrome.runtime.lastError && res?.vi) {
-            setLocalCache(ck, { vi: res.vi, sub2: res.sub2 || "" });
+            const isFallback = Boolean(res.quotaExhausted || (res.provider === "gtx" && settings.provider !== "gtx"));
+            if (isFallback) hadQuotaFallback = true;
+            setLocalCache(ck, { vi: res.vi, sub2: res.sub2 || "", isFallback });
             if (currentSeq < (state.lastRenderedSeq || 0) || currentSeq < (state.lastFinalRenderedSeq || 0)) return;
             state.lastRenderedSeq = currentSeq;
             state.lastFinalRenderedSeq = currentSeq;
@@ -1506,6 +1533,10 @@
         sendResponse({ ok: true });
         return false;
       }
+      if (msg.type === "VIE_COOLDOWN_RECOVERED") {
+        handleVideoCooldownRecovered();
+        return false;
+      }
     });
   }
 
@@ -1519,7 +1550,8 @@
     formatSrtTimestamp,
     buildBilingualSrt,
     exportBilingualSrt,
-    ensureMobileFloatingDock
+    ensureMobileFloatingDock,
+    handleVideoCooldownRecovered
   };
 
   if (document.readyState === "loading") {

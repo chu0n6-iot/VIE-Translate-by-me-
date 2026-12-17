@@ -22,6 +22,8 @@ const contextByTab = new Map();
 const keyCooldown = new Map();
 const keyCooldownReason = new Map();
 const modelPoolCooldown = new Map();
+const cooldownTrackedKeys = new Set();
+const cooldownTrackedModels = new Set();
 
 const engineStats = {
   totalTranslated: 0,
@@ -70,6 +72,7 @@ const bootHydrationPromise = Promise.all([
             for (const [k, until] of Object.entries(stored.vieKeyCooldowns)) {
               if (k && typeof until === "number" && until > now && !keyCooldown.has(k)) {
                 keyCooldown.set(k, until);
+                cooldownTrackedKeys.add(k);
                 if (typeof reasons[k] === "string" && reasons[k]) {
                   keyCooldownReason.set(k, reasons[k]);
                 }
@@ -80,9 +83,15 @@ const bootHydrationPromise = Promise.all([
             for (const [mk, until] of Object.entries(stored.vieModelPoolCooldowns)) {
               if (mk && typeof until === "number" && until > now && !modelPoolCooldown.has(mk)) {
                 modelPoolCooldown.set(mk, until);
+                cooldownTrackedModels.add(mk);
               }
             }
           }
+          try {
+            if (typeof scheduleNextCooldownRecoveryCheck === "function") {
+              scheduleNextCooldownRecoveryCheck();
+            }
+          } catch {}
           resolve();
         }
       );
@@ -431,8 +440,11 @@ function markModelPoolExhausted(provider, modelId, durationMs = MODEL_POOL_COOLD
   const prov = String(provider || "").trim();
   const mod = String(modelId || "").trim();
   if (!prov || !mod || mod === "auto") return;
-  modelPoolCooldown.set(`${prov}:${mod}`, Date.now() + durationMs);
+  const mk = `${prov}:${mod}`;
+  modelPoolCooldown.set(mk, Date.now() + durationMs);
+  cooldownTrackedModels.add(mk);
   schedulePersistKeyCooldowns();
+  scheduleNextCooldownRecoveryCheck();
 }
 
 function clearModelPoolCooldown(provider = "", modelId = "") {
@@ -440,18 +452,188 @@ function clearModelPoolCooldown(provider = "", modelId = "") {
   const mod = String(modelId || "").trim();
   if (!prov && !mod) {
     modelPoolCooldown.clear();
+    cooldownTrackedModels.clear();
     return;
   }
   for (const mk of modelPoolCooldown.keys()) {
     if (prov && mod) {
-      if (mk === `${prov}:${mod}`) modelPoolCooldown.delete(mk);
+      if (mk === `${prov}:${mod}`) {
+        modelPoolCooldown.delete(mk);
+        cooldownTrackedModels.delete(mk);
+      }
     } else if (prov) {
-      if (mk.startsWith(`${prov}:`)) modelPoolCooldown.delete(mk);
+      if (mk.startsWith(`${prov}:`)) {
+        modelPoolCooldown.delete(mk);
+        cooldownTrackedModels.delete(mk);
+      }
     } else if (mod) {
-      if (mk.endsWith(`:${mod}`)) modelPoolCooldown.delete(mk);
+      if (mk.endsWith(`:${mod}`)) {
+        modelPoolCooldown.delete(mk);
+        cooldownTrackedModels.delete(mk);
+      }
     }
   }
 }
+
+let cooldownRecoveryTimer = null;
+
+function getEarliestCooldownInfo() {
+  const now = Date.now();
+  let count = 0;
+  let earliestExpiryAt = Infinity;
+  for (const [k, until] of keyCooldown.entries()) {
+    if (!until || until <= now) continue;
+    count++;
+    if (until < earliestExpiryAt) earliestExpiryAt = until;
+  }
+  for (const [mk, until] of modelPoolCooldown.entries()) {
+    if (!until || until <= now) continue;
+    count++;
+    if (until < earliestExpiryAt) earliestExpiryAt = until;
+  }
+  const providerStatuses = [
+    self.VieGemini?.getCooldownStatus?.(),
+    self.VieGroq?.getCooldownStatus?.(),
+    self.VieOpenAI?.getCooldownStatus?.()
+  ];
+  for (const st of providerStatuses) {
+    for (const m of st?.models || []) {
+      const sec = Number(m?.cooldownSec) || 0;
+      if (sec > 0) {
+        count++;
+        const exp = now + sec * 1000;
+        if (exp < earliestExpiryAt) earliestExpiryAt = exp;
+      }
+    }
+  }
+  if (!Number.isFinite(earliestExpiryAt)) {
+    return { count, earliestExpiryAt: 0, earliestWaitSec: 0 };
+  }
+  return {
+    count,
+    earliestExpiryAt,
+    earliestWaitSec: Math.max(1, Math.ceil((earliestExpiryAt - now) / 1000))
+  };
+}
+
+function invalidateStaleGtxFallbackCache() {
+  let removed = 0;
+  for (const k of Array.from(cache.keys())) {
+    if (k.startsWith("gtx:") || k.startsWith("page:gtx:")) {
+      cache.delete(k);
+      removed++;
+    }
+  }
+  if (removed > 0) schedulePersistCache();
+  return removed;
+}
+
+function broadcastCooldownRecovered({ recoveredKeys = 0, recoveredModels = 0, reason = "expired" } = {}) {
+  invalidateStaleGtxFallbackCache();
+  const payload = {
+    type: "VIE_COOLDOWN_RECOVERED",
+    recoveredKeys,
+    recoveredModels,
+    reason,
+    provider: engineStats.lastProvider || "",
+    model: engineStats.lastModel || "",
+    at: Date.now()
+  };
+  try {
+    if (typeof chrome !== "undefined" && chrome.tabs?.query && chrome.tabs?.sendMessage) {
+      chrome.tabs.query({}, (tabs) => {
+        if (chrome.runtime?.lastError || !Array.isArray(tabs)) return;
+        for (const tab of tabs) {
+          if (!tab?.id) continue;
+          const u = String(tab.url || "");
+          if (u && !/^https?:\/\//i.test(u) && !/^file:\/\//i.test(u)) continue;
+          try {
+            chrome.tabs.sendMessage(tab.id, payload, () => void chrome.runtime?.lastError);
+          } catch {}
+        }
+      });
+    }
+  } catch {}
+  try {
+    if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+      chrome.runtime.sendMessage(payload, () => void chrome.runtime?.lastError);
+    }
+  } catch {}
+  return payload;
+}
+
+function checkAndBroadcastCooldownRecovery(reason = "expired") {
+  const now = Date.now();
+  let recoveredKeys = 0;
+  let recoveredModels = 0;
+
+  for (const [k, until] of Array.from(keyCooldown.entries())) {
+    if (!until || until <= now) {
+      keyCooldown.delete(k);
+      keyCooldownReason.delete(k);
+      if (cooldownTrackedKeys.delete(k)) recoveredKeys++;
+    }
+  }
+  for (const k of Array.from(cooldownTrackedKeys)) {
+    if (!keyCooldown.has(k)) {
+      cooldownTrackedKeys.delete(k);
+      recoveredKeys++;
+    }
+  }
+
+  for (const [mk, until] of Array.from(modelPoolCooldown.entries())) {
+    if (!until || until <= now) {
+      modelPoolCooldown.delete(mk);
+      if (cooldownTrackedModels.delete(mk)) recoveredModels++;
+    }
+  }
+  for (const mk of Array.from(cooldownTrackedModels)) {
+    if (!modelPoolCooldown.has(mk)) {
+      cooldownTrackedModels.delete(mk);
+      recoveredModels++;
+    }
+  }
+
+  // Trigger expiry pruning inside provider model cooldown maps as well
+  try { self.VieGemini?.getCooldownStatus?.(); } catch {}
+  try { self.VieGroq?.getCooldownStatus?.(); } catch {}
+  try { self.VieOpenAI?.getCooldownStatus?.(); } catch {}
+  try { self.VieGTX?.getCooldownCount?.(); } catch {}
+
+  if (recoveredKeys > 0 || recoveredModels > 0) {
+    schedulePersistKeyCooldowns();
+    broadcastCooldownRecovered({ recoveredKeys, recoveredModels, reason });
+  }
+  scheduleNextCooldownRecoveryCheck();
+  return { recoveredKeys, recoveredModels };
+}
+
+function scheduleNextCooldownRecoveryCheck() {
+  if (cooldownRecoveryTimer) {
+    clearTimeout(cooldownRecoveryTimer);
+    cooldownRecoveryTimer = null;
+  }
+  const info = getEarliestCooldownInfo();
+  if (!info.count || !info.earliestExpiryAt) {
+    try { chrome?.alarms?.clear?.("vie_cooldown_recovery"); } catch {}
+    return;
+  }
+  const delayMs = Math.max(500, info.earliestExpiryAt - Date.now() + 450);
+  if (delayMs <= 65000) {
+    cooldownRecoveryTimer = setTimeout(() => {
+      cooldownRecoveryTimer = null;
+      checkAndBroadcastCooldownRecovery("timer");
+    }, delayMs);
+  }
+  try {
+    if (typeof chrome !== "undefined" && chrome.alarms?.create) {
+      chrome.alarms.create("vie_cooldown_recovery", { when: Math.max(Date.now() + 1000, info.earliestExpiryAt + 600) });
+    }
+  } catch {}
+}
+
+self.VieCheckCooldownRecovery = checkAndBroadcastCooldownRecovery;
+self.VieGetEarliestCooldownInfo = getEarliestCooldownInfo;
 
 function collectModelCooldownsForKey(key, baseProvider) {
   const clean = String(key || "").trim();
@@ -620,16 +802,21 @@ function markKeyCooldown(key, err) {
   const clean = (key || "").trim();
   if (!clean) return;
   const isHardQuotaOrAuth = isQuotaError(err) || isBillingError(err) || isAuthError(err);
+  const isTransientNet = Boolean(err?.isNetworkError || err?.isTransientNetwork);
   const duration = clean === "pollinations_free" || clean === "free_no_key"
     ? FREE_AI_COOLDOWN_MS
     : (isBillingError(err) || isAuthError(err) || err?.status === 402)
     ? KEY_LONG_COOLDOWN_MS
     : isHardQuotaOrAuth
     ? KEY_COOLDOWN_MS
+    : isTransientNet
+    ? 20000
     : TRANSIENT_KEY_COOLDOWN_MS;
   keyCooldown.set(clean, Date.now() + duration);
   keyCooldownReason.set(clean, describeKeyErrorReason(err));
+  cooldownTrackedKeys.add(clean);
   schedulePersistKeyCooldowns();
+  scheduleNextCooldownRecoveryCheck();
 }
 
 function sanitizeSingleKeyToken(raw) {
@@ -2610,35 +2797,109 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const url = String(msg.url || "");
       if (!/^https?:\/\//i.test(url)) throw new Error("URL ảnh truyện không hợp lệ.");
-      let res = await fetch(url, { credentials: "omit" });
-      if (!res.ok && (res.status === 401 || res.status === 403)) {
-        res = await fetch(url, { credentials: "include" });
+      const safeReferrer = /^https?:\/\//i.test(String(msg.referrer || "")) ? String(msg.referrer) : "";
+      const strategies = [];
+      if (safeReferrer) {
+        strategies.push({ credentials: "include", cache: "force-cache", referrer: safeReferrer, referrerPolicy: "no-referrer-when-downgrade" });
       }
-      if (!res.ok) throw new Error(`Không tải được ảnh (HTTP ${res.status}).`);
+      strategies.push({ credentials: "include", cache: "no-store" });
+      strategies.push({ credentials: "omit", cache: "no-store" });
+      strategies.push({ credentials: "omit", cache: "force-cache" });
+
+      let res = null;
+      let lastStatus = 0;
+      let sawNetworkDrop = false;
+      const tryAllStrategies = async () => {
+        for (const opts of strategies) {
+          try {
+            const candidate = await fetch(url, opts);
+            if (candidate && candidate.ok) return candidate;
+            if (candidate && candidate.status) lastStatus = candidate.status;
+          } catch (fetchErr) {
+            if (fetchErr instanceof TypeError || /failed to fetch|networkerror|load failed|fetch failed/i.test(String(fetchErr?.message || ""))) {
+              sawNetworkDrop = true;
+            }
+          }
+        }
+        return null;
+      };
+
+      res = await tryAllStrategies();
+      if (!res && sawNetworkDrop) {
+        await new Promise((r) => setTimeout(r, 350));
+        res = await tryAllStrategies();
+      }
+      if (!res) {
+        const msgText = lastStatus
+          ? `Nguồn ảnh chặn tải trực tiếp (HTTP ${lastStatus}) — tự chuyển chụp khung hình.`
+          : "Nguồn ảnh chặn tải trực tiếp hoặc kết nối tạm gián đoạn — tự chuyển chụp khung hình.";
+        return {
+          ok: false,
+          isImageBlocked: true,
+          code: "IMAGE_FETCH_BLOCKED",
+          error: msgText,
+          message: msgText
+        };
+      }
       const blob = await res.blob();
       const headerCt = (res.headers?.get?.("content-type") || "").toLowerCase();
       const blobCt = (blob?.type || headerCt || "").split(";")[0].trim().toLowerCase();
       if (blobCt && !blobCt.startsWith("image/") && blobCt !== "application/octet-stream") {
-        throw new Error(`Nguồn ảnh trả về ${blobCt} thay vì ảnh (Cloudflare/Anti-hotlink).`);
+        const msgText = `Nguồn ảnh trả về ${blobCt} thay vì ảnh (Cloudflare/Anti-hotlink).`;
+        return {
+          ok: false,
+          isImageBlocked: true,
+          code: "IMAGE_FETCH_BLOCKED",
+          error: msgText,
+          message: msgText
+        };
       }
       if (typeof blob?.size === "number" && blob.size > 0 && blob.size < 256) {
-        throw new Error("Ảnh tải về quá nhỏ hoặc là ảnh giữ chỗ.");
+        const msgText = "Ảnh tải về quá nhỏ hoặc là ảnh giữ chỗ.";
+        return {
+          ok: false,
+          isImageBlocked: true,
+          code: "IMAGE_FETCH_BLOCKED",
+          error: msgText,
+          message: msgText
+        };
       }
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error("Không đọc được dữ liệu ảnh."));
-        reader.readAsDataURL(blob);
-      });
+      let base64 = "";
+      if (typeof FileReader !== "undefined") {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error("Không đọc được dữ liệu ảnh."));
+          reader.readAsDataURL(blob);
+        });
+        base64 = String(dataUrl).replace(/^data:[^;]+;base64,/, "");
+      } else if (typeof blob.arrayBuffer === "function") {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let bin = "";
+        const step = 0x8000;
+        for (let i = 0; i < bytes.length; i += step) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+        }
+        base64 = btoa(bin);
+      }
       const mimeOut = blobCt.startsWith("image/") ? blobCt : "image/jpeg";
       return {
         ok: true,
-        imageBase64: String(dataUrl).replace(/^data:[^;]+;base64,/, ""),
+        imageBase64: base64,
         mimeType: mimeOut
       };
     })()
       .then(sendResponse)
-      .catch((err) => sendResponse({ ok: false, error: err.message || "Lỗi tải ảnh truyện" }));
+      .catch((err) => {
+        const msgText = err?.message || "Lỗi tải ảnh truyện";
+        sendResponse({
+          ok: false,
+          isImageBlocked: true,
+          code: "IMAGE_FETCH_BLOCKED",
+          error: msgText,
+          message: msgText
+        });
+      });
     return true;
   }
 
@@ -2669,22 +2930,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return out;
   }
 
-  function mergeMangaGlossaries(baseGlossary, rawSeriesGlossary) {
+  function mergeMangaGlossaries(baseGlossary, rawSeriesGlossary, seriesHint = "") {
     const seriesEntries = normalizeSeriesGlossary(rawSeriesGlossary);
     const baseEntries = Array.isArray(baseGlossary)
       ? baseGlossary
           .filter((g) => g && g.enabled !== false && g.src && g.target && String(g.src).trim() && String(g.target).trim())
           .map((g) => ({ src: String(g.src).trim(), target: String(g.target).trim(), enabled: true }))
       : [];
-    if (!seriesEntries.length) return baseEntries;
-    const merged = [...seriesEntries];
-    const seen = new Set(seriesEntries.map((g) => g.src.toLowerCase()));
-    for (const item of baseEntries) {
-      const k = item.src.toLowerCase();
-      if (!seen.has(k)) {
-        seen.add(k);
-        merged.push(item);
-      }
+    const canonEntries =
+      seriesHint && typeof self.VieStorage?.detectCanonicalMangaGlossary === "function"
+        ? self.VieStorage.detectCanonicalMangaGlossary(seriesHint)
+        : [];
+    const merged = [];
+    const seen = new Set();
+    for (const item of [...seriesEntries, ...baseEntries, ...canonEntries]) {
+      const k = String(item?.src || "").trim().toLowerCase();
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      merged.push(item);
     }
     return merged;
   }
@@ -2763,7 +3026,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       await bootHydrationPromise;
       const s = await self.VieStorage.getSettings();
       const targetLang = s.targetLang || "vi";
-      const glossary = mergeMangaGlossaries(s.customGlossary, msg.seriesGlossary);
+      const seriesTitle = String(msg.seriesTitle || "").trim();
+      const chapterLabel = String(msg.chapterLabel || "").trim();
+      const pageTitle = String(msg.pageTitle || "").trim();
+      const seriesHint = [seriesTitle, chapterLabel, pageTitle].filter(Boolean).join(" ");
+      const glossary = mergeMangaGlossaries(s.customGlossary, msg.seriesGlossary, seriesHint);
       const rawSeriesPronouns = typeof msg.seriesPronouns === "string" ? msg.seriesPronouns.trim() : "";
       const seriesPronouns = rawSeriesPronouns && rawSeriesPronouns.toLowerCase() !== "auto" ? rawSeriesPronouns : "";
       const effectivePronounStyle = seriesPronouns || s.pronounStyle || "auto";
@@ -2792,7 +3059,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               translationStyle: s.translationStyle || "natural",
               pronounStyle: effectivePronounStyle,
               seriesPronouns,
-              glossary
+              glossary,
+              seriesTitle,
+              chapterLabel,
+              pageTitle
             });
             if (failedGemKeys.length > 0) promoteWorkingKey(s, apiKey, "gemini", failedGemKeys);
             engineStats.aiCalls++;
@@ -2825,11 +3095,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const { provider, rawKey } = resolveProviderConfig(s);
       if (texts.length && provider !== "gtx" && (rawKey || provider === "ollama")) {
         try {
-          const history = previousLines.slice(-4).map((line) => ({ src: line, vi: line }));
+          const history = previousLines.slice(-8).map((line) => ({ src: line, vi: line }));
+          const workContextTitle = [seriesTitle, chapterLabel].filter(Boolean).join(" — ") || pageTitle || "Manga / Comic Page";
           const common = {
             texts,
-            videoTitle: msg.pageTitle || "Manga / Comic Page",
-            videoPersona: "Manga/Comic dialogue translation: keep lines concise to fit speech bubbles, expressive tone, consistent character pronouns.",
+            videoTitle: workContextTitle,
+            videoPersona: "Manga/Comic dialogue translation: stay strictly faithful to the original canon script, character names, techniques, and voice; keep lines concise to fit speech bubbles with consistent character pronouns.",
             glossary,
             history,
             targetLang,
@@ -2928,7 +3199,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const s = await self.VieStorage.getSettings();
       const targetLang = s.targetLang || "vi";
       const previousLines = Array.isArray(msg.previousLines) ? msg.previousLines : [];
-      const glossary = mergeMangaGlossaries(s.customGlossary, msg.seriesGlossary);
+      const seriesTitle = String(msg.seriesTitle || "").trim();
+      const chapterLabel = String(msg.chapterLabel || "").trim();
+      const pageTitle = String(msg.pageTitle || "").trim();
+      const seriesHint = [seriesTitle, chapterLabel, pageTitle].filter(Boolean).join(" ");
+      const glossary = mergeMangaGlossaries(s.customGlossary, msg.seriesGlossary, seriesHint);
       const rawSeriesPronouns = typeof msg.seriesPronouns === "string" ? msg.seriesPronouns.trim() : "";
       const seriesPronouns = rawSeriesPronouns && rawSeriesPronouns.toLowerCase() !== "auto" ? rawSeriesPronouns : "";
       const effectivePronounStyle = seriesPronouns || s.pronounStyle || "auto";
@@ -2951,7 +3226,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       let sawQuotaErr = false;
       let sawBillingErr = false;
       let sawAuthErr = false;
+      let sawNetworkErr = false;
       const hasAnyVisionKey = geminiKeys.length > 0 || openAiKeys.length > 0 || groqKeys.length > 0;
+      const isNetErr = (e) =>
+        Boolean(
+          e &&
+            (e.isNetworkError ||
+              e.isTransientNetwork ||
+              e.isTimeout ||
+              e.name === "AbortError" ||
+              /failed to fetch|networkerror|load failed|fetch failed|mạng tạm gián đoạn|không thể kết nối/i.test(String(e.message || "")))
+        );
       const normalizeVisionResult = (res) => {
         if (!res || !Array.isArray(res.regions)) return res;
         const sanitized = self.VieGemini?.sanitizeMangaRegions
@@ -2980,7 +3265,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               glossary,
               translationStyle: s.translationStyle || "natural",
               pronounStyle: effectivePronounStyle,
-              seriesPronouns
+              seriesPronouns,
+              seriesTitle,
+              chapterLabel,
+              pageTitle
             });
             if (failedKeys.length > 0 || (s.apiKey && apiKey !== s.apiKey.trim() && s.provider === "gemini")) {
               promoteWorkingKey(s, apiKey, "gemini", failedKeys);
@@ -2993,6 +3281,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           } catch (err) {
             lastErrMsg = err?.message || lastErrMsg;
             failedKeys.push(apiKey);
+            if (isNetErr(err)) sawNetworkErr = true;
             if (isBillingError(err)) {
               sawBillingErr = true;
               markKeyCooldown(apiKey, err);
@@ -3020,7 +3309,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               glossary,
               translationStyle: s.translationStyle || "natural",
               pronounStyle: effectivePronounStyle,
-              seriesPronouns
+              seriesPronouns,
+              seriesTitle,
+              chapterLabel,
+              pageTitle
             });
             if (Array.isArray(res?.regions)) {
               if (failedKeys.length > 0) promoteWorkingKey(s, apiKey, "groq", failedKeys);
@@ -3033,6 +3325,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           } catch (err) {
             lastErrMsg = err?.message || lastErrMsg;
             failedKeys.push(apiKey);
+            if (isNetErr(err)) sawNetworkErr = true;
             if (isQuotaError(err)) {
               sawQuotaErr = true;
               markKeyCooldown(apiKey, err);
@@ -3060,7 +3353,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               glossary,
               translationStyle: s.translationStyle || "natural",
               pronounStyle: effectivePronounStyle,
-              seriesPronouns
+              seriesPronouns,
+              seriesTitle,
+              chapterLabel,
+              pageTitle
             });
             if (Array.isArray(res?.regions)) {
               if (failedKeys.length > 0) promoteWorkingKey(s, apiKey, "openai", failedKeys);
@@ -3073,6 +3369,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           } catch (err) {
             lastErrMsg = err?.message || lastErrMsg;
             failedKeys.push(apiKey);
+            if (isNetErr(err)) sawNetworkErr = true;
             if (isQuotaError(err)) {
               sawQuotaErr = true;
               markKeyCooldown(apiKey, err);
@@ -3088,13 +3385,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const tryOllamaVision = async () => {
         if (!self.VieOllama?.scanImageWithOllama) return null;
         try {
-          const seriesGlossHint = glossary.length
-            ? `\nMandatory glossary: ${glossary.slice(0, 20).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
-            : "";
-          const seriesPronHint = seriesPronouns ? `\nSeries pronoun lock: ${seriesPronouns}` : "";
-          const ocrPrompt = `Analyze this manga/comic page and detect every readable speech bubble, thought bubble, narration box, or prominent SFX.
-Return ONLY valid JSON:
-{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent"}]}${seriesPronHint}${seriesGlossHint}`;
+          const ocrPrompt = self.VieStorage?.buildMangaOcrPrompt
+            ? self.VieStorage.buildMangaOcrPrompt({
+                targetLang,
+                seriesTitle,
+                chapterLabel,
+                pageTitle,
+                previousLines,
+                glossary,
+                translationStyle: s.translationStyle || "natural",
+                pronounStyle: effectivePronounStyle,
+                seriesPronouns,
+                compact: true
+              })
+            : `Analyze this manga/comic page and detect every readable speech bubble, thought bubble, narration box, or prominent SFX. Return ONLY valid JSON: {"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent"}]}`;
           const localRes = await self.VieOllama.scanImageWithOllama({
             imageBase64: msg.imageBase64,
             mimeType: msg.mimeType || "image/jpeg",
@@ -3137,10 +3441,22 @@ Return ONLY valid JSON:
       }
 
       if (sawQuotaErr) {
+        const cdInfo = getEarliestCooldownInfo();
+        const waitSec = cdInfo.earliestWaitSec || 60;
         return {
           ok: false,
           error: "QUOTA_EXCEEDED",
-          message: `API Key đã hết lượt (429): ${lastErrMsg || "Vào Popup bấm Reset Cooldown hoặc thêm Key dự phòng."}`
+          retryAfterSec: waitSec,
+          message: `API Key tạm chạm giới hạn (429) — hệ thống sẽ tự động dịch tiếp & báo ngay khi hồi phục (~${waitSec}s).`
+        };
+      }
+
+      if (sawNetworkErr) {
+        return {
+          ok: false,
+          error: "NETWORK_ERROR",
+          retryAfterSec: 12,
+          message: "Kết nối mạng tới AI tạm gián đoạn — sẽ tự động thử lại ngay."
         };
       }
 
@@ -3480,7 +3796,14 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
       }
       engineStats.totalTranslated += uncached.length;
       persistEngineStats();
-      return { ok: true, results, provider: "gtx" };
+      const cdInfo = getEarliestCooldownInfo();
+      return {
+        ok: true,
+        results,
+        provider: "gtx",
+        fallback: provider !== "gtx",
+        ...(cdInfo.earliestWaitSec ? { retryAfterSec: cdInfo.earliestWaitSec } : {})
+      };
     })()
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err.message || "Lỗi dịch trang web" }));
@@ -3615,6 +3938,7 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
       if (targetKey) {
         keyCooldown.delete(targetKey);
         keyCooldownReason.delete(targetKey);
+        cooldownTrackedKeys.delete(targetKey);
         self.VieOpenAI?.resetCooldowns?.(targetKey);
         self.VieGemini?.resetCooldowns?.(targetKey);
         self.VieGroq?.resetCooldowns?.(targetKey);
@@ -3623,6 +3947,8 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
         keyCooldown.clear();
         keyCooldownReason.clear();
         modelPoolCooldown.clear();
+        cooldownTrackedKeys.clear();
+        cooldownTrackedModels.clear();
         self.VieGTX?.resetMirrorCooldowns?.();
         self.VieGTX?.resetCooldowns?.();
         self.VieOpenAI?.resetCooldowns?.();
@@ -3679,6 +4005,13 @@ If text exists, return ONLY JSON: {"hasText":true,"orig":"...","vi":"...","scene
         } catch {}
         clearTimeout(guard);
         done();
+      });
+
+      scheduleNextCooldownRecoveryCheck();
+      broadcastCooldownRecovered({
+        recoveredKeys: Math.max(clearedKeys, targetKey ? 1 : 0),
+        recoveredModels: clearedModels,
+        reason: "manual_reset"
       });
 
       return { ok: true, clearedKeys, clearedModels };
@@ -4127,6 +4460,8 @@ if (typeof chrome !== "undefined" && chrome.runtime?.id) {
               if (changed) runAutoUpdateCycle({ forceGithub: false });
             })
             .catch(() => {});
+        } else if (alarm?.name === "vie_cooldown_recovery") {
+          checkAndBroadcastCooldownRecovery("alarm");
         }
       });
     } catch {}
@@ -4153,7 +4488,7 @@ self.VieStorage?.onChanged?.((changes) => {
       clearModelPoolCooldown();
     }
   }
-  if ("apiKey" in changes || "geminiApiKey" in changes || "groqApiKey" in changes || "openaiApiKey" in changes) {
+  if ("apiKey" in changes || "geminiApiKey" in changes || "groqApiKey" in changes || "openaiApiKey" in changes || "backupKeys" in changes) {
     const changedKeys = [
       changes.apiKey?.newValue,
       changes.geminiApiKey?.newValue,
@@ -4162,15 +4497,24 @@ self.VieStorage?.onChanged?.((changes) => {
     ]
       .map((k) => String(k || "").trim())
       .filter(Boolean);
+    let unlockedAny = Boolean("backupKeys" in changes && String(changes.backupKeys?.newValue || "").trim());
     for (const k of changedKeys) {
       if (keyCooldown.has(k)) {
         keyCooldown.delete(k);
         keyCooldownReason.delete(k);
+        cooldownTrackedKeys.delete(k);
         self.VieGemini?.resetCooldowns?.(k);
         self.VieGroq?.resetCooldowns?.(k);
         self.VieOpenAI?.resetCooldowns?.(k);
         schedulePersistKeyCooldowns();
+        unlockedAny = true;
+      } else {
+        unlockedAny = true;
       }
+    }
+    if (unlockedAny) {
+      scheduleNextCooldownRecoveryCheck();
+      broadcastCooldownRecovered({ recoveredKeys: Math.max(1, changedKeys.length), recoveredModels: 0, reason: "key_updated" });
     }
   }
   if ("savedVocab" in changes || "vieUpdateState" in changes) {

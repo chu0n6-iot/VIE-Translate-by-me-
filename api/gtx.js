@@ -175,7 +175,7 @@
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch(url, { signal: ctrl.signal });
+      const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
       if (!res.ok) {
         const err = new Error(`GTX HTTP ${res.status}`);
         err.status = res.status;
@@ -183,6 +183,11 @@
       }
       const data = await res.json();
       return parseMirrorPayload(data, mirror.type);
+    } catch (err) {
+      if (err && !err.status && (err instanceof TypeError || /failed to fetch|networkerror|load failed|fetch failed/i.test(String(err.message || "")))) {
+        err.isNetworkError = true;
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -199,6 +204,7 @@
     const failedIds = [];
     let rateLimitErr = null;
     let firstErr = null;
+    let sawNetErr = false;
 
     for (const mirror of orderedMirrors) {
       try {
@@ -212,10 +218,22 @@
         }
       } catch (err) {
         if (!firstErr) firstErr = err;
+        if (err?.isNetworkError) sawNetErr = true;
         if (err?.status === 429 || /429/.test(err?.message || "")) {
           rateLimitErr = err;
         }
         failedIds.push(mirror.id);
+      }
+    }
+
+    // Retry top 2 mirrors once after short delay if transient network blip dropped all mirrors
+    if (sawNetErr && !rateLimitErr) {
+      await new Promise((r) => setTimeout(r, 350));
+      for (const mirror of orderedMirrors.slice(0, 2)) {
+        try {
+          const out = await fetchFromSingleMirror(mirror, clean, targetLang, timeoutMs);
+          if (out) return out;
+        } catch {}
       }
     }
 

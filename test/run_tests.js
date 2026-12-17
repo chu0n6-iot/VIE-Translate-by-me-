@@ -9125,7 +9125,222 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 80 (Windows PS 5.1 Pure-ASCII, Balanced Parser & WindowsApps Guard) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 80 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 81. Test Network Resilience (Failed to fetch), Global Auto Cooldown Recovery & Canon Manga Accuracy ---
+console.log("8️⃣1️⃣ Kiểm tra tự hồi phục Failed to fetch, tự động dịch lại khi hết cooldown toàn hệ thống & dịch sát nguyên tác truyện...");
+await (async () => {
+  // 81A: Gemini / Groq / OpenAI auto-recover from transient TypeError("Failed to fetch")
+  let gemNetCalls = 0;
+  const ctxNet81 = createSandbox({
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.includes("generativelanguage.googleapis.com")) {
+        gemNetCalls++;
+        if (gemNetCalls === 1) throw new TypeError("Failed to fetch");
+        return makeMockResponse({ ok: true, status: 200, jsonData: { candidates: [{ content: { parts: [{ text: "Xin chào Luffy!" }] } }] } });
+      }
+      if (u.includes("api.groq.com")) {
+        if (!ctxNet81.__groqTried) {
+          ctxNet81.__groqTried = 1;
+          throw new TypeError("Failed to fetch");
+        }
+        return makeMockResponse({ ok: true, status: 200, jsonData: { choices: [{ message: { content: "Haki Bá Vương" } }] } });
+      }
+      if (u.includes("openrouter.ai")) {
+        if (!ctxNet81.__oaiTried) {
+          ctxNet81.__oaiTried = 1;
+          throw new TypeError("Failed to fetch");
+        }
+        return makeMockResponse({ ok: true, status: 200, jsonData: { choices: [{ message: { content: "Vua Hải Tặc" } }] } });
+      }
+      throw new TypeError("Failed to fetch");
+    }
+  });
+  loadModule(ctxNet81, "utils/storage.js");
+  loadModule(ctxNet81, "api/gemini.js");
+  loadModule(ctxNet81, "api/groq.js");
+  loadModule(ctxNet81, "api/openai.js");
+
+  const gemOut81 = await ctxNet81.VieGemini.callGeminiEndpoint({
+    model: "gemini-2.5-flash",
+    apiKey: "AIzaTestNet81Key01234567890123456789012",
+    body: { contents: [{ role: "user", parts: [{ text: "hi" }] }] },
+    timeoutMs: 5000
+  });
+  assert.strictEqual(gemOut81, "Xin chào Luffy!", "Gemini phải tự thử lại và vượt qua lỗi TypeError Failed to fetch!");
+  assert.strictEqual(gemNetCalls, 2, "Gemini phải gọi lại ngay ở lần thử thứ 2!");
+
+  const groqOut81 = await ctxNet81.VieGroq.callGroqChat({
+    model: "llama-3.3-70b-versatile",
+    apiKey: "gsk_TestNet81Key0123456789012345678901234",
+    messages: [{ role: "user", content: "hi" }],
+    timeoutMs: 5000
+  });
+  assert.strictEqual(groqOut81, "Haki Bá Vương", "Groq phải tự thử lại và vượt qua lỗi Failed to fetch!");
+
+  const oaiOut81 = await ctxNet81.VieOpenAI.callChat({
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "google/gemma-3-27b-it:free",
+    apiKey: "sk-or-v1-test81key012345678901234567890123",
+    messages: [{ role: "user", content: "hi" }],
+    timeoutMs: 5000
+  });
+  assert.strictEqual(oaiOut81, "Vua Hải Tặc", "OpenAI-Compatible phải tự thử lại và vượt qua lỗi Failed to fetch!");
+
+  // 81B: Canon manga glossary & prompt fidelity for One Piece on nihonkuni.com
+  const opGloss81 = ctxNet81.VieStorage.detectCanonicalMangaGlossary("One Piece — Chapter 1201");
+  assert.ok(opGloss81.some((g) => g.src === "覇王色" && g.target === "Haki Bá Vương"), "Canon glossary One Piece phải map 覇王色 -> Haki Bá Vương!");
+  assert.ok(opGloss81.some((g) => g.src === "悪魔の実" && g.target === "Trái Ác Quỷ"), "Canon glossary One Piece phải map 悪魔の実 -> Trái Ác Quỷ!");
+  assert.ok(opGloss81.some((g) => g.src === "エルバフ" && g.target === "Elbaf"), "Canon glossary One Piece phải map エルバフ -> Elbaf!");
+  assert.ok(opGloss81.some((g) => g.src === "ルフィ" && g.target === "Luffy"), "Canon glossary One Piece phải map ルフィ -> Luffy!");
+
+  const ocrPrompt81 = ctxNet81.VieStorage.buildMangaOcrPrompt({
+    targetLang: "vi",
+    seriesTitle: "One Piece",
+    chapterLabel: "Chapter 1201",
+    glossary: opGloss81,
+    previousLines: ["ルフィ => Luffy!"]
+  });
+  assert.ok(ocrPrompt81.includes("One Piece — Chapter 1201"), "buildMangaOcrPrompt phải truyền ngữ cảnh tên truyện & chương!");
+  assert.ok(ocrPrompt81.includes("ĐÚNG NGUYÊN TÁC") && ocrPrompt81.includes("Haki Bá Vương"), "buildMangaOcrPrompt phải khóa chuẩn nguyên tác & thuật ngữ canon!");
+
+  const ctxManga81 = createSandbox({
+    location: {
+      hostname: "nihonkuni.com",
+      pathname: "/manga/one-piece-raw-2316/chapter-1201.319250.html",
+      href: "https://nihonkuni.com/manga/one-piece-raw-2316/chapter-1201.319250.html",
+      search: ""
+    },
+    document: {
+      title: "One Piece Raw Chapter 1201 - Nihonkuni",
+      body: { appendChild: () => {}, querySelectorAll: () => [] },
+      documentElement: { clientWidth: 1280, clientHeight: 720 },
+      createElement: () => ({ id: "", className: "", style: {}, innerHTML: "", dataset: {}, classList: { add: () => {}, remove: () => {}, toggle: () => {} }, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener: () => {}
+    },
+    window: { innerWidth: 1280, innerHeight: 720, addEventListener: () => {} },
+    chrome: {
+      storage: { local: { get: (_d, cb) => cb && cb({}), set: (_o, cb) => cb && cb() }, onChanged: { addListener: () => {} } },
+      runtime: { onMessage: { addListener: () => {} }, sendMessage: () => {} }
+    }
+  });
+  ctxManga81.window.top = ctxManga81.window;
+  ctxManga81.window.self = ctxManga81.window;
+  loadModule(ctxManga81, "content/manga.js");
+  assert.strictEqual(ctxManga81.VieManga.isSupportedMangaOrTextPage(), true, "nihonkuni.com phải được hỗ trợ tự động nhận diện trang truyện!");
+  const extracted81 = ctxManga81.VieManga.extractMangaSeriesContext(
+    "https://nihonkuni.com/manga/one-piece-raw-2316/chapter-1201.319250.html",
+    "One Piece Raw Chapter 1201 - Nihonkuni"
+  );
+  assert.strictEqual(extracted81.seriesTitle, "One Piece", "extractMangaSeriesContext phải tách chuẩn tên bộ truyện 'One Piece'!");
+  assert.strictEqual(extracted81.chapterLabel, "Chapter 1201", "extractMangaSeriesContext phải tách chuẩn 'Chapter 1201'!");
+
+  // 81C: FETCH_MANGA_IMAGE multi-strategy recovery & Global Cooldown Recovery Broadcast in background.js
+  let imgFetchAttempt = 0;
+  let forceAllImgFail = false;
+  const tabBroadcasts81 = [];
+  const runtimeBroadcasts81 = [];
+  const alarmsCreated81 = [];
+  let onMsg81 = null;
+  const store81 = {
+    provider: "gemini",
+    apiKey: "AIzaCooldown81Key0123456789012345678901",
+    geminiApiKey: "AIzaCooldown81Key0123456789012345678901"
+  };
+  const ctxBg81 = createSandbox({
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.includes("cdn.nihonkuni.com")) {
+        imgFetchAttempt++;
+        if (forceAllImgFail || imgFetchAttempt === 1) throw new TypeError("Failed to fetch");
+        const bytes = new Uint8Array(512).fill(65);
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "image/jpeg" },
+          blob: async () => ({ type: "image/jpeg", size: bytes.length, arrayBuffer: async () => bytes.buffer })
+        };
+      }
+      throw new TypeError("Failed to fetch");
+    },
+    btoa: (str) => Buffer.from(str, "binary").toString("base64"),
+    chrome: {
+      runtime: {
+        id: "t81",
+        onMessage: { addListener: (fn) => { onMsg81 = fn; } },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        sendMessage: (payload, cb) => { runtimeBroadcasts81.push(payload); cb && cb(); }
+      },
+      contextMenus: { create: () => {}, removeAll: (cb) => cb && cb(), onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      storage: {
+        local: {
+          get: (d, cb) => cb && cb(typeof d === "object" && !Array.isArray(d) ? { ...d, ...store81 } : { ...store81 }),
+          set: (o, cb) => { Object.assign(store81, o); cb && cb(); },
+          remove: (ks, cb) => { (Array.isArray(ks) ? ks : [ks]).forEach((k) => delete store81[k]); cb && cb(); }
+        },
+        session: { get: (_d, cb) => cb && cb({}), set: (_o, cb) => cb && cb() },
+        onChanged: { addListener: () => {} }
+      },
+      tabs: {
+        query: (_q, cb) => cb && cb([{ id: 101, url: "https://nihonkuni.com/manga/one-piece-raw-2316/chapter-1201.319250.html" }, { id: 102, url: "https://www.youtube.com/watch?v=abc" }]),
+        sendMessage: (tabId, payload, cb) => { tabBroadcasts81.push({ tabId, payload }); cb && cb(); }
+      },
+      alarms: {
+        create: (name, info) => { alarmsCreated81.push({ name, info }); },
+        clear: () => {},
+        onAlarm: { addListener: () => {} }
+      }
+    }
+  });
+  ctxBg81.importScripts = () => {};
+  loadModule(ctxBg81, "utils/storage.js");
+  loadModule(ctxBg81, "api/gtx.js");
+  loadModule(ctxBg81, "api/gemini.js");
+  loadModule(ctxBg81, "api/groq.js");
+  loadModule(ctxBg81, "api/openai.js");
+  loadModule(ctxBg81, "api/ollama.js");
+  loadModule(ctxBg81, "background/background.js");
+  await new Promise((r) => setTimeout(r, 20));
+
+  const imgOk81 = await new Promise((resolve) =>
+    onMsg81({ type: "FETCH_MANGA_IMAGE", url: "https://cdn.nihonkuni.com/ch1201/01.jpg", referrer: "https://nihonkuni.com/manga/one-piece-raw-2316/chapter-1201.319250.html" }, {}, resolve)
+  );
+  assert.strictEqual(imgOk81.ok, true, "FETCH_MANGA_IMAGE phải tự chuyển chiến lược khi lượt fetch đầu bị TypeError Failed to fetch!");
+  assert.ok(imgOk81.imageBase64 && imgOk81.imageBase64.length > 20, "FETCH_MANGA_IMAGE phải trả về base64 hợp lệ!");
+
+  forceAllImgFail = true;
+  const imgBlocked81 = await new Promise((resolve) =>
+    onMsg81({ type: "FETCH_MANGA_IMAGE", url: "https://cdn.nihonkuni.com/ch1201/02.jpg", referrer: "https://nihonkuni.com/" }, {}, resolve)
+  );
+  assert.strictEqual(imgBlocked81.ok, false);
+  assert.strictEqual(imgBlocked81.code, "IMAGE_FETCH_BLOCKED", "Khi mọi chiến lược fetch ảnh bị chặn phải trả code IMAGE_FETCH_BLOCKED!");
+  assert.ok(!/Failed to fetch/i.test(String(imgBlocked81.error || "")), "Không trả lỗi thô Failed to fetch cho người dùng!");
+  assert.strictEqual(imgBlocked81.isImageBlocked, true);
+
+  // Test automatic cooldown expiry broadcast & RESET_COOLDOWNS broadcast to all tabs
+  ctxBg81.markKeyCooldown("AIzaCooldown81Key0123456789012345678901", { status: 429, isQuotaExceeded: true, message: "429" });
+  assert.ok(alarmsCreated81.some((a) => a.name === "vie_cooldown_recovery"), "Khi có cooldown phải tự đặt alarm vie_cooldown_recovery!");
+
+  const resetRes81 = await new Promise((resolve) => onMsg81({ type: "RESET_COOLDOWNS" }, {}, resolve));
+  assert.strictEqual(resetRes81.ok, true);
+  assert.ok(tabBroadcasts81.some((b) => b.tabId === 101 && b.payload?.type === "VIE_COOLDOWN_RECOVERED"), "Hết/reset cooldown phải tự phát VIE_COOLDOWN_RECOVERED tới tab Manga!");
+  assert.ok(tabBroadcasts81.some((b) => b.tabId === 102 && b.payload?.type === "VIE_COOLDOWN_RECOVERED"), "Hết/reset cooldown phải tự phát VIE_COOLDOWN_RECOVERED tới tab Video!");
+  assert.ok(runtimeBroadcasts81.some((p) => p?.type === "VIE_COOLDOWN_RECOVERED"), "Hết/reset cooldown phải thông báo cả Popup đang mở!");
+
+  // Verify every content script listens to VIE_COOLDOWN_RECOVERED
+  for (const rel of ["content/manga.js", "content/content.js", "content/webpage.js", "content/chat-translate.js", "popup/popup.js"]) {
+    const src81 = fs.readFileSync(path.join(ROOT_DIR, rel), "utf8");
+    assert.ok(src81.includes("VIE_COOLDOWN_RECOVERED"), `${rel} phải lắng nghe VIE_COOLDOWN_RECOVERED để tự hồi phục đồng bộ toàn hệ thống!`);
+  }
+
+  console.log("   ✅ Đã kiểm tra xong Test 81 (Resilient Fetch, Global Auto Cooldown Recovery & Canon Manga Accuracy) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 81 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 process.exit(0);
 
 })();

@@ -22,6 +22,12 @@
     resizeObserver: null,
     viewportObserver: null,
     domObserver: null,
+    failedImages: new Map(),
+    fallbackImages: new Set(),
+    autoRecoveryTimer: null,
+    autoRecoveryInProgress: false,
+    autoRetryTimer: null,
+    lastRecoveryCooldownUntil: 0,
     seriesProfile: { pronouns: "", glossary: [] }
   };
 
@@ -218,7 +224,7 @@
     if (/(?:^|\.)seiga\.nicovideo\.jp$/.test(host)) {
       return /\/(?:comic|watch\/mg)/.test(pathname);
     }
-    const knownHosts = /mangaplus|mangadex\.org|mangaplaza\.com|webtoons\.com|tapas\.io|bato\.to|xbato\.com|comick\.io|mangareader|mangarw\.com|mangaraw|mangakoma|rawkuma|rawdevart|rawotaku|klmanga|klz9|weloma|senmanga|nicomanga|comic-walker|shonenjumpplus|tonarinoyj|yanmaga|comic-days|mangakakalot|manganato|chapmanganato|mangabat|asuracomic|mangafire|mangapark|nettruyen|truyenqq|manga\.|comic\.|\.reader\.|reader\./;
+    const knownHosts = /mangaplus|mangadex\.org|mangaplaza\.com|webtoons\.com|tapas\.io|bato\.to|xbato\.com|comick\.io|mangareader|mangarw\.com|mangaraw|mangakoma|rawkuma|rawdevart|rawotaku|klmanga|klz9|weloma|senmanga|nicomanga|nihonkuni|comic-walker|shonenjumpplus|tonarinoyj|yanmaga|comic-days|mangakakalot|manganato|chapmanganato|mangabat|asuracomic|mangafire|mangapark|nettruyen|truyenqq|manga\.|comic\.|\.reader\.|reader\./;
     if (knownHosts.test(host)) return true;
     // Exclude non-reader art/code/wiki hosts from generic path-keyword auto-enable
     const nonReaderHosts = /(?:^|\.)(?:deviantart\.com|artstation\.com|behance\.net|github\.com|gitlab\.com|bitbucket\.org|wikipedia\.org|wikimedia\.org|pinterest\.[^.]+)$/;
@@ -260,6 +266,74 @@
       if (cleaned.length >= 2) break;
     }
     return `${host}/${cleaned.join("/") || "default"}`;
+  }
+
+  function extractMangaSeriesContext(urlOverride = "", titleOverride = "") {
+    let pathname = "";
+    try {
+      pathname = urlOverride ? new URL(urlOverride).pathname : (location.pathname || "");
+    } catch {
+      pathname = String(urlOverride || location.pathname || "");
+    }
+    const rawPageTitle = String(titleOverride || (typeof document !== "undefined" ? document.title : "") || "").trim();
+    const segments = pathname.split("/").filter(Boolean).map((s) => {
+      try { return decodeURIComponent(s); } catch { return s; }
+    });
+
+    let chapterLabel = "";
+    let slugSeries = "";
+    for (const seg of segments) {
+      const noExt = seg.replace(/\.(?:html?|php|aspx?)$/i, "");
+      const chapMatch = noExt.match(/(?:^|[-_])(?:chapter|chap|ch|episode|ep)[-_]?(\d+(?:\.\d{1,2})?)(?:[._-]\d{3,})?$/i);
+      if (chapMatch && !chapterLabel) {
+        chapterLabel = `Chapter ${chapMatch[1]}`;
+        continue;
+      }
+      if (/^(?:manga|comic|comics|manhwa|manhua|webtoon|read|title|series|raw|viewer|chapter|chapters)$/i.test(noExt)) {
+        continue;
+      }
+      if (!slugSeries && /[a-z\u3040-\u9fff\uac00-\ud7af]/i.test(noExt)) {
+        const cleaned = noExt
+          .replace(/(?:[-_](?:raw|manga|manhwa|manhua|webtoon|comic|free|online|scan|scans|eng|jp|vn|vi))+(?:[-_]\d+)*$/gi, "")
+          .replace(/[-_]\d{2,}$/g, "")
+          .replace(/[-_]+/g, " ")
+          .trim();
+        if (cleaned) {
+          slugSeries = cleaned.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+        }
+      }
+    }
+
+    if (!chapterLabel && rawPageTitle) {
+      const tm = rawPageTitle.match(/(?:chapter|chap|ch\.?|tập|chương|第)\s*(\d+(?:\.\d+)?)/i);
+      if (tm) chapterLabel = `Chapter ${tm[1]}`;
+    }
+
+    let titleSeries = rawPageTitle
+      .replace(/\s*[-|–—:•]\s*(?:read\s+online|manga\s*raw|raw\s*manga|free|nihonkuni|klmanga|mangadex|mangaplus|rawkuma|weloma|nettruyen|truyenqq).*$/i, "")
+      .replace(/\b(?:chapter|chap|ch\.?|tập|chương)\s*\d+(?:\.\d+)?.*$/i, "")
+      .replace(/\b(?:raw|manga|manhwa|manhua|webtoon|read\s+online)\b/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .replace(/^[-|–—:\s]+|[-|–—:\s]+$/g, "")
+      .trim();
+
+    if (!titleSeries && typeof document !== "undefined" && typeof document.querySelector === "function") {
+      try {
+        const h1 = document.querySelector("h1, .manga-title, .series-title, .breadcrumb a");
+        const txt = String(h1?.textContent || "").trim();
+        if (txt) {
+          titleSeries = txt
+            .replace(/\b(?:chapter|chap|ch\.?|tập|chương)\s*\d+(?:\.\d+)?.*$/i, "")
+            .replace(/\b(?:raw|manga)\b/gi, "")
+            .trim();
+        }
+      } catch {}
+    }
+
+    const seriesTitle = slugSeries && (!titleSeries || titleSeries.length > 60)
+      ? slugSeries
+      : (titleSeries || slugSeries || "");
+    return { seriesTitle, chapterLabel, pageTitle: rawPageTitle };
   }
 
   function loadSeriesProfile() {
@@ -681,9 +755,9 @@
       });
       const rawW = decoded.naturalWidth || decoded.width;
       const rawH = decoded.naturalHeight || decoded.height;
-      const isOversizedPayload = dataUrl.length > 1800000 || rawW > 1400 || (rawH > 2200 && rawH <= rawW * 2.4);
+      const isOversizedPayload = dataUrl.length > 2200000 || rawW > 1500 || (rawH > 2400 && rawH <= rawW * 2.4);
       if (isOversizedPayload && rawW > 0 && rawH > 0) {
-        const compressed = drawSourceToJpeg(decoded, 1400, 2200, 0.86);
+        const compressed = drawSourceToJpeg(decoded, 1500, 2400, 0.9);
         if (compressed) {
           return { ...compressed, rawWidth: rawW, rawHeight: rawH, fullDataUrl: dataUrl };
         }
@@ -714,6 +788,75 @@
       reader.onerror = () => reject(new Error("Không đọc được blob ảnh."));
       reader.readAsDataURL(blob);
     });
+  }
+
+  async function captureVisibleElementAsJpeg(img) {
+    if (!img || typeof window === "undefined" || typeof document === "undefined" || !img.getBoundingClientRect) return null;
+    if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return null;
+    const vw = Math.max(1, window.innerWidth || document.documentElement?.clientWidth || 1280);
+    const vh = Math.max(1, window.innerHeight || document.documentElement?.clientHeight || 720);
+    const r = img.getBoundingClientRect();
+    if (!r || r.width < 160 || r.height < 160) return null;
+    const visLeft = Math.max(0, r.left);
+    const visTop = Math.max(0, r.top);
+    const visRight = Math.min(vw, r.right);
+    const visBottom = Math.min(vh, r.bottom);
+    const visW = visRight - visLeft;
+    const visH = visBottom - visTop;
+    if (visW < 140 || visH < 140) return null;
+    // Only use element-level screenshot crop when the majority of the page image is visible in viewport so boxes map accurately
+    if (visW / r.width < 0.75 || visH / r.height < 0.65) return null;
+
+    const toolbar = document.getElementById("vie-manga-toolbar");
+    const notice = document.getElementById("vie-manga-notice");
+    const prevTbVis = toolbar ? toolbar.style.visibility : "";
+    const prevNoticeDisp = notice ? notice.style.display : "";
+    if (toolbar) toolbar.style.visibility = "hidden";
+    if (notice) notice.style.display = "none";
+    await new Promise((res) => setTimeout(res, 65));
+    let shot = null;
+    try {
+      shot = await sendMessageWithTimeout({ type: "CAPTURE_VISIBLE_MANGA" }, 12000);
+    } finally {
+      if (toolbar) toolbar.style.visibility = prevTbVis;
+      if (notice) notice.style.display = prevNoticeDisp;
+    }
+    if (!shot?.ok || !shot?.dataUrl) return null;
+
+    try {
+      const fullImg = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = reject;
+        im.src = shot.dataUrl;
+      });
+      const sxRatio = fullImg.naturalWidth / vw;
+      const syRatio = fullImg.naturalHeight / vh;
+      const cropCanvas = document.createElement("canvas");
+      cropCanvas.width = Math.max(32, Math.round(r.width * sxRatio));
+      cropCanvas.height = Math.max(32, Math.round(r.height * syRatio));
+      const ctx = cropCanvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
+      const srcX = Math.max(0, Math.round(visLeft * sxRatio));
+      const srcY = Math.max(0, Math.round(visTop * syRatio));
+      const srcW = Math.max(1, Math.min(fullImg.naturalWidth - srcX, Math.round(visW * sxRatio)));
+      const srcH = Math.max(1, Math.min(fullImg.naturalHeight - srcY, Math.round(visH * syRatio)));
+      const dstX = Math.max(0, Math.round((visLeft - r.left) * sxRatio));
+      const dstY = Math.max(0, Math.round((visTop - r.top) * syRatio));
+      ctx.drawImage(fullImg, srcX, srcY, srcW, srcH, dstX, dstY, srcW, srcH);
+      const dataUrl = cropCanvas.toDataURL("image/jpeg", 0.9);
+      img._vieMangaDataUrl = dataUrl;
+      const compressed = await compressDataUrlIfNeeded(dataUrl, "image/jpeg");
+      return {
+        ...compressed,
+        rawWidth: cropCanvas.width,
+        rawHeight: cropCanvas.height,
+        capturedViaTab: true
+      };
+    } catch {
+      return null;
+    }
   }
 
   async function fetchImageData(img) {
@@ -754,7 +897,7 @@
         const rawW = img.naturalWidth || img.width;
         const rawH = img.naturalHeight || img.height;
         const isTallStrip = rawH > Math.max(2200, rawW * 2.4);
-        const drawn = drawSourceToJpeg(img, 1400, isTallStrip ? Math.min(rawH, 12000) : 2200, 0.88);
+        const drawn = drawSourceToJpeg(img, 1500, isTallStrip ? Math.min(rawH, 12000) : 2400, 0.9);
         if (drawn) {
           img._vieMangaDataUrl = drawn.dataUrl;
           return {
@@ -772,32 +915,45 @@
       }
     }
 
-    // Tier 2: Content-script fetch (automatically sends page Referer & session cookies for CDN anti-hotlink)
+    // Tier 2: Content-script fetch (try both cookie-bearing and wildcard-CORS omit mode so ACAO:* CDNs never throw Failed to fetch!)
     if (/^https?:\/\//i.test(src)) {
-      try {
-        const res = await fetch(src, { credentials: "include" });
-        if (res.ok) {
-          const blob = await res.blob();
-          const ct = (blob?.type || "").split(";")[0].trim().toLowerCase();
-          const validType = !ct || ct.startsWith("image/") || ct === "application/octet-stream";
-          const validSize = typeof blob?.size !== "number" || blob.size >= 256;
-          if (validType && validSize) {
-            const dataUrl = await blobToDataUrl(blob);
-            img._vieMangaDataUrl = dataUrl;
-            return await compressDataUrlIfNeeded(dataUrl, ct.startsWith("image/") ? ct : "image/jpeg");
+      const contentFetchOpts = [
+        { credentials: "include" },
+        { credentials: "omit", mode: "cors" }
+      ];
+      for (const fOpts of contentFetchOpts) {
+        try {
+          const res = await fetch(src, fOpts);
+          if (res.ok) {
+            const blob = await res.blob();
+            const ct = (blob?.type || "").split(";")[0].trim().toLowerCase();
+            const validType = !ct || ct.startsWith("image/") || ct === "application/octet-stream";
+            const validSize = typeof blob?.size !== "number" || blob.size >= 256;
+            if (validType && validSize) {
+              const dataUrl = await blobToDataUrl(blob);
+              img._vieMangaDataUrl = dataUrl;
+              return await compressDataUrlIfNeeded(dataUrl, ct.startsWith("image/") ? ct : "image/jpeg");
+            }
           }
-        }
-      } catch {}
+        } catch {}
+      }
     }
 
-    // Tier 3: Background Service Worker fetch (bypasses CORS via host_permissions)
+    // Tier 3: Background Service Worker fetch (bypasses CORS via host_permissions with multi-strategy retry)
     const fetched = await sendMessage({ type: "FETCH_MANGA_IMAGE", url: src, referrer: location.href }, 25000);
     if (fetched?.ok) {
       const fullDataUrl = `data:${fetched.mimeType || "image/jpeg"};base64,${fetched.imageBase64}`;
       img._vieMangaDataUrl = fullDataUrl;
       return await compressDataUrlIfNeeded(fullDataUrl, fetched.mimeType || "image/jpeg");
     }
-    return fetched;
+
+    // Tier 4: Automatic visible element screenshot fallback when anti-hotlink/CDN blocks network fetch completely
+    const visibleCaptured = await captureVisibleElementAsJpeg(img);
+    if (visibleCaptured?.ok) {
+      return visibleCaptured;
+    }
+
+    return fetched || { ok: false, isImageBlocked: true, error: "IMAGE_FETCH_BLOCKED", message: "Nguồn ảnh chặn tải trực tiếp." };
   }
 
   // --- Speech Bubble Geometry, Local Detection & Contour Refinement ---
@@ -1320,7 +1476,13 @@
 
   async function scanImage(img) {
     const fetched = await fetchImageData(img);
-    if (!fetched?.ok) throw new Error(fetched?.error || "Không tải được ảnh.");
+    if (!fetched?.ok) {
+      const fetchErr = new Error(fetched?.message || fetched?.error || "Không tải được ảnh.");
+      fetchErr.code = fetched?.code || (fetched?.isImageBlocked ? "IMAGE_FETCH_BLOCKED" : fetched?.error || "");
+      fetchErr.isImageBlocked = Boolean(fetched?.isImageBlocked);
+      throw fetchErr;
+    }
+    const seriesCtx = extractMangaSeriesContext();
 
     // Build source canvas for local bubble detection & tall-strip slicing
     let sourceCanvas = null;
@@ -1367,7 +1529,7 @@
       for (const slice of slices) {
         try {
           const tileCanvas = document.createElement("canvas");
-          const tileScale = Math.min(1, 1280 / Math.max(1, sourceCanvas.width));
+          const tileScale = Math.min(1, 1360 / Math.max(1, sourceCanvas.width));
           tileCanvas.width = Math.max(1, Math.round(sourceCanvas.width * tileScale));
           tileCanvas.height = Math.max(1, Math.round(slice.h * tileScale));
           tileCanvas.getContext("2d").drawImage(
@@ -1376,14 +1538,17 @@
             0, 0, tileCanvas.width, tileCanvas.height
           );
           tileCanvases.push({ slice, tileCanvas });
-          const tileUrl = tileCanvas.toDataURL("image/jpeg", 0.88);
+          const tileUrl = tileCanvas.toDataURL("image/jpeg", 0.9);
           const tileOcr = await sendMessage({
             type: "SCAN_MANGA_PAGE",
             imageBase64: tileUrl.replace(/^data:[^;]+;base64,/, ""),
             mimeType: "image/jpeg",
-            previousLines: state.previousLines.slice(-5),
+            previousLines: state.previousLines.slice(-10),
             seriesPronouns: state.seriesProfile?.pronouns || "",
-            seriesGlossary: state.seriesProfile?.glossary || []
+            seriesGlossary: state.seriesProfile?.glossary || [],
+            seriesTitle: seriesCtx.seriesTitle,
+            chapterLabel: seriesCtx.chapterLabel,
+            pageTitle: seriesCtx.pageTitle
           }, 45000);
           if (tileOcr?.ok && Array.isArray(tileOcr.regions)) {
             if (tileOcr.language && detectedLang === "other") detectedLang = tileOcr.language;
@@ -1402,6 +1567,7 @@
               tileOcr.error === "NO_KEY" ||
               tileOcr.error === "BILLING_REQUIRED" ||
               tileOcr.error === "QUOTA_EXCEEDED" ||
+              tileOcr.error === "NETWORK_ERROR" ||
               isMissingVisionErr(tileOcr)
             ) {
               break;
@@ -1470,6 +1636,7 @@
       }
       const sliceErr = new Error(lastSliceErr?.message || lastSliceErr?.error || "Không OCR được ảnh dải dọc.");
       sliceErr.code = lastSliceErr?.error || "";
+      sliceErr.retryAfterSec = Number(lastSliceErr?.retryAfterSec) || 0;
       throw sliceErr;
     }
 
@@ -1477,9 +1644,12 @@
       type: "SCAN_MANGA_PAGE",
       imageBase64: fetched.imageBase64,
       mimeType: fetched.mimeType,
-      previousLines: state.previousLines.slice(-5),
+      previousLines: state.previousLines.slice(-10),
       seriesPronouns: state.seriesProfile?.pronouns || "",
-      seriesGlossary: state.seriesProfile?.glossary || []
+      seriesGlossary: state.seriesProfile?.glossary || [],
+      seriesTitle: seriesCtx.seriesTitle,
+      chapterLabel: seriesCtx.chapterLabel,
+      pageTitle: seriesCtx.pageTitle
     }, 45000);
 
     if (ocr?.ok && Array.isArray(ocr.regions)) {
@@ -1530,6 +1700,7 @@
 
     const finalErr = new Error(ocr?.message || ocr?.error || "Không OCR được trang.");
     finalErr.code = ocr?.error || "";
+    finalErr.retryAfterSec = Number(ocr?.retryAfterSec) || 0;
     throw finalErr;
   }
 
@@ -1660,6 +1831,20 @@
     if (!ocr?.regions?.length) return [];
     const directTranslations = ocr.regions.map((r) => String(r.translation || "").trim());
     const hasDirectTranslations = directTranslations.some(Boolean);
+    const seriesCtx = extractMangaSeriesContext();
+
+    const pushContinuityPairs = (transList) => {
+      const pairs = [];
+      ocr.regions.forEach((r, idx) => {
+        const orig = String(r?.text || "").replace(/\s+/g, " ").trim().slice(0, 60);
+        const vi = String(transList[idx] || "").replace(/\s+/g, " ").trim().slice(0, 90);
+        if (vi) pairs.push(orig && orig !== vi ? `${orig} => ${vi}` : vi);
+      });
+      if (pairs.length) {
+        state.previousLines.push(...pairs.slice(-10));
+        state.previousLines = state.previousLines.slice(-10);
+      }
+    };
 
     // Check which regions still need translation (missing or identical to source text)
     const missingIndices = [];
@@ -1673,8 +1858,8 @@
     // FAST SINGLE-PASS PATH: Vision OCR already returned crisp translations for every bubble!
     // Avoid firing a redundant 2nd full-image Vision API call (2x faster, 50% less quota, no GTX clobbering!)
     if (!opts.forceRefine && hasDirectTranslations && missingIndices.length === 0) {
-      state.previousLines.push(...directTranslations.filter(Boolean).slice(-5));
-      state.previousLines = state.previousLines.slice(-5);
+      ocr.fallback = false;
+      pushContinuityPairs(directTranslations);
       return directTranslations;
     }
 
@@ -1686,15 +1871,18 @@
       type: "TRANSLATE_MANGA_BATCH",
       imageBase64: missingIndices.length === ocr.regions.length ? ocr.imageBase64 : "",
       mimeType: ocr.mimeType,
-      pageTitle: document.title,
+      pageTitle: seriesCtx.pageTitle,
+      seriesTitle: seriesCtx.seriesTitle,
+      chapterLabel: seriesCtx.chapterLabel,
       regions: regionsToTranslate,
-      previousLines: state.previousLines.slice(-5),
+      previousLines: state.previousLines.slice(-10),
       seriesPronouns: state.seriesProfile?.pronouns || "",
       seriesGlossary: state.seriesProfile?.glossary || []
     }, 45000);
 
     const translated = batch?.regions || [];
     const isGtxFallback = Boolean(batch?.fallback || batch?.provider === "gtx");
+    ocr.fallback = isGtxFallback && (!hasDirectTranslations || missingIndices.length === ocr.regions.length);
 
     const translations = ocr.regions.map((r, i) => {
       const direct = directTranslations[i];
@@ -1717,8 +1905,7 @@
         ocr.regions[origIndex].font = item.font || ocr.regions[origIndex].font || "normal";
       }
     });
-    state.previousLines.push(...translations.filter(Boolean).slice(-5));
-    state.previousLines = state.previousLines.slice(-5);
+    pushContinuityPairs(translations);
     return translations;
   }
 
@@ -2514,6 +2701,151 @@
     return false;
   }
 
+  function isQuotaOrCooldownError(err) {
+    if (!err) return false;
+    const code = String(err.code || err.error || "");
+    const msg = String(err.message || "");
+    return code === "QUOTA_EXCEEDED" || /429|quota|cooldown|giới hạn|rate_limit/i.test(msg);
+  }
+
+  function isTransientNetworkError(err) {
+    if (!err) return false;
+    const code = String(err.code || err.error || "");
+    const msg = String(err.message || "");
+    return (
+      code === "NETWORK_ERROR" ||
+      /failed to fetch|networkerror|load failed|fetch failed|gián đoạn|quá thời gian|timeout|kết nối/i.test(msg)
+    );
+  }
+
+  function recordMangaPageFailure(img, err) {
+    if (!img || !img.isConnected) return;
+    const prev = state.failedImages.get(img);
+    const retries = prev ? (prev.retries || 0) + 1 : 1;
+    const code = String(err?.code || err?.error || "");
+    const reason = String(err?.message || err || "Lỗi dịch trang");
+    const retryAfterSec = Number(err?.retryAfterSec) || 0;
+    state.failedImages.set(img, { code, reason, at: Date.now(), retries, retryAfterSec });
+    if (isQuotaOrCooldownError(err)) {
+      scheduleMangaAutoRecovery(retryAfterSec || 60);
+    } else if (isTransientNetworkError(err) && retries <= 2) {
+      scheduleMangaTransientRetry(retries === 1 ? 1800 : 4000);
+    }
+  }
+
+  function scheduleMangaTransientRetry(delayMs = 1800) {
+    if (state.dismissed || state.autoRetryTimer) return;
+    state.autoRetryTimer = setTimeout(() => {
+      state.autoRetryTimer = null;
+      if (state.dismissed) return;
+      resumePendingMangaAfterRecovery("network_retry").catch(() => {});
+    }, delayMs);
+  }
+
+  function scheduleMangaAutoRecovery(retryAfterSec = 60) {
+    if (state.dismissed) return;
+    const waitMs = Math.max(3000, Math.min(180000, (Number(retryAfterSec) || 60) * 1000 + 1000));
+    state.lastRecoveryCooldownUntil = Date.now() + waitMs;
+    if (state.autoRecoveryTimer) clearTimeout(state.autoRecoveryTimer);
+    state.autoRecoveryTimer = setTimeout(() => {
+      state.autoRecoveryTimer = null;
+      if (state.dismissed) return;
+      resumePendingMangaAfterRecovery("cooldown_timer").catch(() => {});
+    }, waitMs);
+  }
+
+  async function resumePendingMangaAfterRecovery(reason = "cooldown_recovered") {
+    if (state.dismissed || state.autoRecoveryInProgress) return { ok: false, recovered: 0 };
+    if (state.autoRecoveryTimer && reason !== "network_retry") {
+      clearTimeout(state.autoRecoveryTimer);
+      state.autoRecoveryTimer = null;
+    }
+
+    const candidateSet = new Set();
+    for (const [img, info] of Array.from(state.failedImages.entries())) {
+      if (!img?.isConnected) {
+        state.failedImages.delete(img);
+        continue;
+      }
+      if (reason === "network_retry" && !isTransientNetworkError({ code: info.code, message: info.reason })) {
+        continue;
+      }
+      candidateSet.add(img);
+    }
+    if (reason !== "network_retry") {
+      for (const img of Array.from(state.fallbackImages)) {
+        if (!img?.isConnected) {
+          state.fallbackImages.delete(img);
+          continue;
+        }
+        candidateSet.add(img);
+      }
+    }
+    if (state.active && reason !== "network_retry") {
+      for (const img of findPageImages().filter((i) => isImageReadyForScan(i) && needsScan(i, false))) {
+        candidateSet.add(img);
+      }
+    }
+
+    const targets = sortImagesByViewportProximity(Array.from(candidateSet)).slice(0, 6);
+    if (!targets.length) return { ok: true, recovered: 0 };
+
+    state.autoRecoveryInProgress = true;
+    const isCooldownResume = reason !== "network_retry";
+    const renderNow = Boolean(state.active);
+    if (isCooldownResume) {
+      root.VieDOM?.playUiSound?.("chime");
+      showMangaNotice(
+        renderNow
+          ? `🔔 Cooldown đã hết — tự động dịch tiếp ${targets.length} trang truyện còn thiếu...`
+          : `🔔 Cooldown đã hết — đang tự động quét sẵn ${targets.length} trang truyện...`,
+        4500
+      );
+    }
+
+    let recovered = 0;
+    try {
+      for (let i = 0; i < targets.length; i += 2) {
+        if (state.dismissed) break;
+        const pair = targets.slice(i, i + 2);
+        await Promise.all(
+          pair.map(async (img) => {
+            if (!img.isConnected) return;
+            if (state.fallbackImages.has(img)) {
+              state.cachedOcr.delete(img);
+              state.scannedImages.delete(img);
+              state.fallbackImages.delete(img);
+            }
+            try {
+              img._vieLastScannedSrc = getImageSrc(img);
+              const ocr = await scanAndRenderSinglePage(img, renderNow);
+              if (ocr) recovered++;
+            } catch (err) {
+              recordMangaPageFailure(img, err);
+            }
+          })
+        );
+      }
+      updateToolbarScanSummary();
+      if (isCooldownResume && recovered > 0) {
+        if (renderNow) {
+          showMangaNotice(`✅ Đã tự động dịch xong ${recovered} trang truyện sau khi hết cooldown!`, 4200);
+        } else {
+          const regionCount = [...state.cachedOcr.values()].reduce(
+            (sum, ocr) => sum + (ocr.regions || []).filter((r) => r.text && Array.isArray(ocr.translations)).length,
+            0
+          );
+          const scanBtn = document.getElementById("vie-manga-toolbar")?.querySelector?.('[data-action="scan"]');
+          if (scanBtn && regionCount) scanBtn.textContent = `Xem bản dịch (${regionCount} vùng)`;
+          showMangaNotice(`🔔 Cooldown đã hết — đã quét sẵn ${regionCount} vùng dịch, bấm Xem bản dịch!`, 5500);
+        }
+      }
+      return { ok: true, recovered };
+    } finally {
+      state.autoRecoveryInProgress = false;
+    }
+  }
+
   async function scanAndRenderSinglePage(img, renderNow = true) {
     if (!img || !img.isConnected || state.inFlightImages.has(img)) return null;
     state.inFlightImages.add(img);
@@ -2527,6 +2859,9 @@
       } else {
         ocr.translations = [];
       }
+      state.failedImages.delete(img);
+      if (ocr.fallback) state.fallbackImages.add(img);
+      else state.fallbackImages.delete(img);
       state.cachedOcr.set(img, ocr);
       if (renderNow && img.isConnected) {
         await renderRegions(img, ocr);
@@ -2555,6 +2890,8 @@
     if (!img) return;
     state.scannedImages.delete(img);
     state.cachedOcr.delete(img);
+    state.failedImages.delete(img);
+    state.fallbackImages.delete(img);
     state.regions = state.regions.filter((r) => r.img !== img);
     delete img.dataset.vieTranslated;
     delete img._vieMangaDataUrl;
@@ -2603,7 +2940,7 @@
           target._vieLastScannedSrc = getImageSrc(target);
           scanAndRenderSinglePage(target, true)
             .then(() => updateToolbarScanSummary())
-            .catch(() => {});
+            .catch((err) => recordMangaPageFailure(target, err));
         }
       }, 220);
     });
@@ -2628,7 +2965,10 @@
             img._vieLastScannedSrc = getImageSrc(img);
             scanAndRenderSinglePage(img, true)
               .then(() => updateToolbarScanSummary())
-              .catch((err) => console.warn("[VIE Manga auto-scroll]", err));
+              .catch((err) => {
+                recordMangaPageFailure(img, err);
+                console.warn("[VIE Manga auto-scroll]", err);
+              });
           });
         },
         { rootMargin: "700px 0px" }
@@ -2691,6 +3031,7 @@
     const immediateBatch = allPending.slice(0, 5);
     let lastError = "";
     let lastErrorCode = "";
+    let lastRetryAfterSec = 0;
     let doneCount = 0;
 
     for (let offset = 0; offset < immediateBatch.length; offset += 2) {
@@ -2702,8 +3043,10 @@
           img._vieLastScannedSrc = getImageSrc(img);
           await scanAndRenderSinglePage(img, true);
         } catch (err) {
+          recordMangaPageFailure(img, err);
           lastError = err?.message || lastError;
           lastErrorCode = err?.code || lastErrorCode;
+          lastRetryAfterSec = Math.max(lastRetryAfterSec, Number(err?.retryAfterSec) || 0);
           console.warn("[VIE Manga]", err);
         } finally {
           doneCount++;
@@ -2723,10 +3066,21 @@
         showVisionKeyRequiredNotice(lastError, lastErrorCode);
         return;
       }
-      const isImageAccessBlocked = /(?:tải được ảnh|không có ảnh|cloudflare|anti-hotlink|bảo vệ|bị chặn|http\s*40[13]|http\s*404|decode|canvas|giữ chỗ)/i.test(lastError);
+      if (isQuotaOrCooldownError({ code: lastErrorCode, message: lastError })) {
+        const waitSec = lastRetryAfterSec || 60;
+        showMangaNotice(`⏳ AI tạm nghỉ cooldown (~${waitSec}s) — sẽ tự động dịch tiếp & báo ngay khi hồi phục!`, 8000);
+        return;
+      }
+      const isImageAccessBlocked =
+        lastErrorCode === "IMAGE_FETCH_BLOCKED" ||
+        /(?:tải được ảnh|không có ảnh|cloudflare|anti-hotlink|bảo vệ|bị chặn|http\s*40[13]|http\s*404|decode|canvas|giữ chỗ|failed to fetch|networkerror|load failed)/i.test(lastError);
       if (isImageAccessBlocked && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
         showMangaNotice("ℹ️ Ảnh nguồn bị chặn hotlink/CORS — tự động chụp vùng màn hình để dịch...", 4000);
         await captureVisibleScreenAndScan();
+        return;
+      }
+      if (isTransientNetworkError({ code: lastErrorCode, message: lastError })) {
+        showMangaNotice("⏳ Kết nối mạng tạm gián đoạn — đang tự động thử lại...", 5000);
         return;
       }
       if (lastError) {
@@ -2734,6 +3088,9 @@
       } else {
         showMangaNotice("⚠️ Không tách được chữ từ ảnh DOM. Hãy bấm [📸 Chụp quét] hoặc [✂️ Khoanh vùng]!");
       }
+    } else if (state.failedImages.size > 0 && isQuotaOrCooldownError({ code: lastErrorCode, message: lastError })) {
+      const waitSec = lastRetryAfterSec || 60;
+      showMangaNotice(`⏳ Đã dịch ${scannedCount} vùng — các trang còn lại tạm chờ cooldown (~${waitSec}s) và sẽ tự động dịch tiếp ngay khi hồi phục!`, 6500);
     }
   }
 
@@ -3003,26 +3360,37 @@
         cropCanvas.height
       );
 
-      const ocrPayload = drawSourceToJpeg(cropCanvas, 1600, 2200, 0.9);
+      const ocrPayload = drawSourceToJpeg(cropCanvas, 1600, 2400, 0.9);
       const imageBase64 = ocrPayload
         ? ocrPayload.imageBase64
         : cropCanvas.toDataURL("image/jpeg", 0.9).replace(/^data:[^;]+;base64,/, "");
+      const seriesCtx = extractMangaSeriesContext();
 
-      let ocr = await sendMessage({
-        type: "SCAN_MANGA_PAGE",
-        imageBase64,
-        mimeType: "image/jpeg",
-        previousLines: state.previousLines.slice(-5),
-        seriesPronouns: state.seriesProfile?.pronouns || "",
-        seriesGlossary: state.seriesProfile?.glossary || []
-      }, 45000);
+      const requestCaptureOcr = () =>
+        sendMessage({
+          type: "SCAN_MANGA_PAGE",
+          imageBase64,
+          mimeType: "image/jpeg",
+          previousLines: state.previousLines.slice(-10),
+          seriesPronouns: state.seriesProfile?.pronouns || "",
+          seriesGlossary: state.seriesProfile?.glossary || [],
+          seriesTitle: seriesCtx.seriesTitle,
+          chapterLabel: seriesCtx.chapterLabel,
+          pageTitle: seriesCtx.pageTitle
+        }, 45000);
+
+      let ocr = await requestCaptureOcr();
+      if (!ocr?.ok && isTransientNetworkError({ code: ocr?.error, message: ocr?.message || ocr?.error })) {
+        await new Promise((r) => setTimeout(r, 900));
+        ocr = await requestCaptureOcr();
+      }
 
       if (ocr?.ok && (!Array.isArray(ocr.regions) || !ocr.regions.length) && cropRect) {
         const textFallback = await sendMessage({
           type: "SCAN_SCREEN_TEXT",
           imageBase64,
           mimeType: "image/jpeg",
-          videoTitle: document.title
+          videoTitle: [seriesCtx.seriesTitle, seriesCtx.chapterLabel].filter(Boolean).join(" — ") || document.title
         }, 30000);
         if (textFallback?.hasText && (textFallback.vi || textFallback.orig)) {
           ocr = {
@@ -3068,6 +3436,12 @@
         if (capBtn) capBtn.textContent = "📸 Chụp quét";
         if (isVisionKeyOrModelMissing(ocr?.message || ocr?.error, ocr?.error)) {
           showVisionKeyRequiredNotice(ocr?.message || ocr?.error, ocr?.error);
+        } else if (isQuotaOrCooldownError({ code: ocr?.error, message: ocr?.message || ocr?.error })) {
+          const waitSec = Number(ocr?.retryAfterSec) || 60;
+          scheduleMangaAutoRecovery(waitSec);
+          showMangaNotice(`⏳ AI tạm nghỉ cooldown (~${waitSec}s) — sẽ tự động dịch tiếp & báo ngay khi hồi phục!`, 8000);
+        } else if (isTransientNetworkError({ code: ocr?.error, message: ocr?.message || ocr?.error })) {
+          showMangaNotice("⏳ Kết nối mạng tới AI tạm gián đoạn — hãy thử lại sau vài giây hoặc chuyển mạng ổn định hơn.", 5500);
         } else {
           showMangaNotice(`⚠️ ${ocr?.message || ocr?.error || "Không OCR được ảnh chụp."}`);
         }
@@ -3274,6 +3648,7 @@
         try {
           await scanAndRenderSinglePage(img, false);
         } catch (err) {
+          recordMangaPageFailure(img, err);
           lastError = err?.message || lastError;
           lastErrorCode = err?.code || lastErrorCode;
           console.warn("[VIE Manga preflight]", err);
@@ -3294,14 +3669,26 @@
       if (endScanBtn) endScanBtn.textContent = `Xem bản dịch (${state.textTranslations.size})`;
     } else {
       if (endScanBtn) endScanBtn.textContent = "⟳ Quét trang";
-      if (lastError && images.length && !isVisionKeyOrModelMissing(lastError, lastErrorCode)) {
-        showMangaNotice(`⚠️ ${lastError}`);
+      if (
+        lastError &&
+        images.length &&
+        !isVisionKeyOrModelMissing(lastError, lastErrorCode) &&
+        !isTransientNetworkError({ code: lastErrorCode, message: lastError }) &&
+        lastErrorCode !== "IMAGE_FETCH_BLOCKED"
+      ) {
+        if (isQuotaOrCooldownError({ code: lastErrorCode, message: lastError })) {
+          showMangaNotice("⏳ AI tạm nghỉ cooldown — sẽ tự động quét sẵn & báo ngay khi hồi phục!", 6000);
+        } else {
+          showMangaNotice(`⚠️ ${lastError}`);
+        }
       }
     }
   }
 
   async function rescanMissing() {
     state.cachedOcr.clear();
+    state.failedImages.clear();
+    state.fallbackImages.clear();
     state.textTranslations.clear();
     state.preflightDone = false;
     hideTextTranslations();
@@ -3319,8 +3706,18 @@
     state.regions = [];
     state.scannedImages.clear();
     state.cachedOcr.clear();
+    state.failedImages.clear();
+    state.fallbackImages.clear();
     state.textTranslations.clear();
     state.preflightDone = false;
+    if (state.autoRecoveryTimer) {
+      clearTimeout(state.autoRecoveryTimer);
+      state.autoRecoveryTimer = null;
+    }
+    if (state.autoRetryTimer) {
+      clearTimeout(state.autoRetryTimer);
+      state.autoRetryTimer = null;
+    }
   }
 
   function dismissToolbar() {
@@ -3559,6 +3956,20 @@
       });
     }
 
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible" || state.dismissed) return;
+        if (
+          (state.failedImages.size > 0 || state.fallbackImages.size > 0) &&
+          state.lastRecoveryCooldownUntil > 0 &&
+          Date.now() >= state.lastRecoveryCooldownUntil
+        ) {
+          state.lastRecoveryCooldownUntil = 0;
+          resumePendingMangaAfterRecovery("visibility_recovery").catch(() => {});
+        }
+      });
+    }
+
     if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.addListener) {
       chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         if (msg?.type === "TOGGLE_MANGA_TRANSLATE") {
@@ -3587,6 +3998,11 @@
           sendResponse({ ok: true });
           return false;
         }
+        if (msg?.type === "VIE_COOLDOWN_RECOVERED") {
+          state.lastRecoveryCooldownUntil = 0;
+          resumePendingMangaAfterRecovery(msg.reason || "cooldown_recovered").catch(() => {});
+          return false;
+        }
       });
     }
 
@@ -3611,6 +4027,8 @@
       hydrateLazyImagesSync,
       findPageImages,
       isSupportedMangaOrTextPage,
+      extractMangaSeriesContext,
+      resumePendingMangaAfterRecovery,
       computeRegionIoU,
       deduplicateAndSortRegions,
       detectSpeechBubblesLocal,

@@ -500,7 +500,9 @@
         }
       });
       if (!state.active || gen !== state.sessionGen || batchLang !== (state.targetLang || "vi")) return;
+      if (res?.fallback) state.hadFallback = true;
       const results = res?.results || {};
+      let batchFailed = 0;
       for (const item of batch) {
         state.attemptedCount++;
         const trans = (results[item.text] || "").trim();
@@ -510,13 +512,18 @@
         } else {
           state.failedCount++;
           state.failedItems.push(item);
+          batchFailed++;
         }
+      }
+      if (batchFailed > 0) {
+        scheduleAutoRetryFailed(Number(res?.retryAfterSec) || 0);
       }
     } catch {
       if (gen !== state.sessionGen) return;
       state.attemptedCount += batch.length;
       state.failedCount += batch.length;
       state.failedItems.push(...batch);
+      scheduleAutoRetryFailed(0);
     } finally {
       if (gen === state.sessionGen) {
         state.inFlight = false;
@@ -526,6 +533,52 @@
         }
       }
     }
+  }
+
+  function scheduleAutoRetryFailed(retryAfterSec = 0) {
+    if (!state.active || !state.failedItems.length) return;
+    if ((state.autoRetryCount || 0) >= 2 && retryAfterSec <= 0) return;
+    if (state.autoRetryTimer) clearTimeout(state.autoRetryTimer);
+    const delayMs = retryAfterSec > 0 ? Math.min(180000, retryAfterSec * 1000 + 800) : 2600;
+    state.autoRetryTimer = setTimeout(() => {
+      state.autoRetryTimer = null;
+      if (!state.active || state.inFlight || !state.failedItems.length) return;
+      state.autoRetryCount = (state.autoRetryCount || 0) + 1;
+      resumeAfterCooldownRecovery("auto_retry");
+    }, delayMs);
+  }
+
+  function resumeAfterCooldownRecovery(reason = "cooldown_recovered") {
+    if (!state.active) return false;
+    if (state.autoRetryTimer) {
+      clearTimeout(state.autoRetryTimer);
+      state.autoRetryTimer = null;
+    }
+    if (state.failedItems.length > 0) {
+      const retryList = state.failedItems.splice(0);
+      state.attemptedCount = Math.max(0, state.attemptedCount - retryList.length);
+      state.failedCount = 0;
+      state.queue.push(...retryList);
+      const statusSpan = state.pillEl?.querySelector?.(".vie-web-pill-status");
+      if (statusSpan) {
+        statusSpan.textContent =
+          reason === "auto_retry"
+            ? `↻ Mạng ổn định — tự động dịch lại ${retryList.length} đoạn...`
+            : `🔔 Hết cooldown — tự động dịch tiếp ${retryList.length} đoạn...`;
+      }
+      if (!state.inFlight) flushQueue();
+      return true;
+    }
+    if (state.hadFallback && reason !== "auto_retry") {
+      state.hadFallback = false;
+      const statusSpan = state.pillEl?.querySelector?.(".vie-web-pill-status");
+      if (statusSpan) {
+        statusSpan.textContent = "🔔 Hết cooldown — tự động nâng cấp bản dịch AI...";
+      }
+      retranslateActiveWebpage().catch(() => {});
+      return true;
+    }
+    return false;
   }
 
   function scheduleEnqueue(item) {
@@ -708,9 +761,15 @@
     state.attemptedCount = 0;
     state.failedCount = 0;
     state.failedItems = [];
+    state.hadFallback = false;
+    state.autoRetryCount = 0;
     state.queue = [];
     state.processedBlocks = new WeakSet();
     state.itemByEl = new WeakMap();
+    if (state.autoRetryTimer) {
+      clearTimeout(state.autoRetryTimer);
+      state.autoRetryTimer = null;
+    }
     if (state.flushTimer) {
       clearTimeout(state.flushTimer);
       state.flushTimer = null;
@@ -847,6 +906,11 @@
         sendResponse({ ok: true, active: state.active, translatedCount: state.translatedCount, totalBlocks: state.totalBlocks });
         return false;
       }
+      if (msg.type === "VIE_COOLDOWN_RECOVERED") {
+        state.autoRetryCount = 0;
+        resumeAfterCooldownRecovery("cooldown_recovered");
+        return false;
+      }
     });
   }
 
@@ -855,6 +919,7 @@
     enable,
     disable,
     retranslateActiveWebpage,
+    resumeAfterCooldownRecovery,
     isActive,
     collectTranslatableBlocks,
     extractBlockWithTokens,

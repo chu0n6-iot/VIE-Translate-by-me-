@@ -441,62 +441,71 @@
       headers["X-Title"] = "VIE-Translate Toad AI";
     }
 
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(`${base}/chat/completions`, {
-        method: "POST",
-        signal: ctrl.signal,
-        headers,
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature,
-          max_tokens: maxTokens
-        })
-      });
-      clearTimeout(timer);
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        const rawMsg = errJson?.error?.message || "";
-        let msg = rawMsg;
-        if (!msg) {
-          if (res.status === 429) msg = "Máy chủ AI tạm chạm giới hạn lượt gọi (HTTP 429)";
-          else if (res.status === 402) msg = "Gói AI hiện tại đã chạm hạn mức (HTTP 402)";
-          else if (res.status === 401 || res.status === 403) msg = `API Key không hợp lệ hoặc không có quyền truy cập (HTTP ${res.status})`;
-          else if (res.status >= 500) msg = `Máy chủ AI đang bận hoặc quá tải (HTTP ${res.status})`;
-          else msg = `Lỗi máy chủ AI (HTTP ${res.status})`;
-        } else if (!new RegExp(`\\b${res.status}\\b`).test(msg)) {
-          msg = `${msg} (HTTP ${res.status})`;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(`${base}/chat/completions`, {
+          method: "POST",
+          cache: "no-store",
+          signal: ctrl.signal,
+          headers,
+          body: JSON.stringify({
+            model,
+            messages,
+            temperature,
+            max_tokens: maxTokens
+          })
+        });
+        clearTimeout(timer);
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          const rawMsg = errJson?.error?.message || "";
+          let msg = rawMsg;
+          if (!msg) {
+            if (res.status === 429) msg = "Máy chủ AI tạm chạm giới hạn lượt gọi (HTTP 429)";
+            else if (res.status === 402) msg = "Gói AI hiện tại đã chạm hạn mức (HTTP 402)";
+            else if (res.status === 401 || res.status === 403) msg = `API Key không hợp lệ hoặc không có quyền truy cập (HTTP ${res.status})`;
+            else if (res.status >= 500) msg = `Máy chủ AI đang bận hoặc quá tải (HTTP ${res.status})`;
+            else msg = `Lỗi máy chủ AI (HTTP ${res.status})`;
+          } else if (!new RegExp(`\\b${res.status}\\b`).test(msg)) {
+            msg = `${msg} (HTTP ${res.status})`;
+          }
+          const err = new Error(msg);
+          err.status = res.status;
+          err.isQuotaExceeded =
+            res.status === 429 ||
+            res.status === 402 ||
+            /rate_limit|free_limit|quota|credit|insufficient|tokens per|requests per/i.test(msg);
+          throw err;
         }
-        const err = new Error(msg);
-        err.status = res.status;
-        err.isQuotaExceeded =
-          res.status === 429 ||
-          res.status === 402 ||
-          /rate_limit|free_limit|quota|credit|insufficient|tokens per|requests per/i.test(msg);
+        const data = await res.json();
+        return (data?.choices?.[0]?.message?.content || "").trim();
+      } catch (err) {
+        clearTimeout(timer);
+        if (err && !err.status) {
+          const em = String(err.message || "");
+          if (err.name === "AbortError" || /aborted|abort|timed?\s*out/i.test(em)) {
+            const tErr = new Error("Quá thời gian phản hồi từ máy chủ AI (Timeout)");
+            tErr.name = "AbortError";
+            tErr.isTimeout = true;
+            throw tErr;
+          }
+          if (err instanceof TypeError || /failed to fetch|networkerror|load failed|fetch failed|err_http2|err_connection|socket|network request failed/i.test(em)) {
+            if (attempt < 2) {
+              await new Promise((r) => setTimeout(r, attempt === 0 ? 350 : 900));
+              continue;
+            }
+            const nErr = new Error("Không thể kết nối tới máy chủ AI (Failed to fetch)");
+            nErr.isNetworkError = true;
+            nErr.isTransientNetwork = true;
+            throw nErr;
+          }
+        }
         throw err;
       }
-      const data = await res.json();
-      return (data?.choices?.[0]?.message?.content || "").trim();
-    } catch (err) {
-      clearTimeout(timer);
-      if (err && !err.status) {
-        const em = String(err.message || "");
-        if (err.name === "AbortError" || /aborted|abort|timed?\s*out/i.test(em)) {
-          const tErr = new Error("Quá thời gian phản hồi từ máy chủ AI (Timeout)");
-          tErr.name = "AbortError";
-          tErr.isTimeout = true;
-          throw tErr;
-        }
-        if (/failed to fetch|networkerror|load failed|fetch failed|network request failed/i.test(em)) {
-          const nErr = new Error("Không thể kết nối tới máy chủ AI (Failed to fetch)");
-          nErr.isNetworkError = true;
-          throw nErr;
-        }
-      }
-      throw err;
     }
+    throw new Error("Không thể kết nối tới máy chủ AI (Failed to fetch)");
   }
 
   async function translateWithOpenAIAuto({
@@ -718,7 +727,7 @@
     return /vision|[-_.]vl\b|gemma-[34]|gpt-4o|gpt-4\.1|gpt-4\.5|gpt-[56]|gemini|claude-[34]|pixtral|llava|minicpm|llama-4|llama-3\.2-(11b|90b)|grok-4/i.test(m);
   }
 
-  async function scanMangaPageWithOpenAI({ imageBase64, mimeType = "image/jpeg", baseUrl, apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "" }) {
+  async function scanMangaPageWithOpenAI({ imageBase64, mimeType = "image/jpeg", baseUrl, apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", seriesTitle = "", chapterLabel = "", pageTitle = "" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const resolved = resolveKeyAndBase(apiKey, baseUrl);
     const base = resolved.baseUrl;
@@ -742,20 +751,20 @@
       throw new Error("Endpoint hiện tại chưa có Vision model cho OCR truyện.");
     }
 
-    const glossaryHint = Array.isArray(glossary) && glossary.length
-      ? `\nGlossary: ${glossary.filter((g) => g && g.enabled !== false && g.src && g.target).slice(0, 15).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
-      : "";
-    const prevHint = Array.isArray(previousLines) && previousLines.length
-      ? `\nPrevious lines: ${previousLines.slice(-4).join(" | ")}`
-      : "";
-    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
-    const seriesPronounHint = String(seriesPronouns || "").trim()
-      ? `\nSeries pronoun lock (MUST enforce consistently): ${String(seriesPronouns).trim()}`
-      : "";
-    const prompt = `Analyze this manga/comic/webtoon page and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
-Return ONLY valid JSON:
-{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
-Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. Style: ${translationStyle}, pronoun: ${effectivePronoun}.${seriesPronounHint}${prevHint}${glossaryHint}`;
+    const prompt = root.VieStorage?.buildMangaOcrPrompt
+      ? root.VieStorage.buildMangaOcrPrompt({
+          targetLang,
+          seriesTitle,
+          chapterLabel,
+          pageTitle,
+          previousLines,
+          glossary,
+          translationStyle,
+          pronounStyle,
+          seriesPronouns,
+          compact: false
+        })
+      : `Analyze this manga/comic/webtoon page and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX. Return ONLY valid JSON: {"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}`;
 
     let lastErr = null;
     for (const m of visionCandidates.slice(0, 3)) {
@@ -776,8 +785,8 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. S
             }
           ],
           temperature: 0.1,
-          maxTokens: 2800,
-          timeoutMs: 25000
+          maxTokens: 3200,
+          timeoutMs: 28000
         });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
@@ -789,7 +798,7 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly fitting each bubble. S
       } catch (err) {
         lastErr = err;
         if (err?.status === 401 || err?.status === 403) break;
-        markModelCooldown(cacheId, m, err?.status === 429 || err?.status === 402 ? 600000 : 120000);
+        markModelCooldown(cacheId, m, err?.status === 429 || err?.status === 402 ? 600000 : err?.isNetworkError ? 15000 : 120000);
       }
     }
     throw lastErr || new Error("OpenAI-Compatible Vision OCR failed.");

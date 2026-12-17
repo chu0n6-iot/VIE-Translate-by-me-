@@ -231,49 +231,73 @@
       endpoints = [developerEp, vertexEp];
     }
 
+    const isTransientNetErr = (e) => {
+      if (!e || e.status) return false;
+      const m = String(e.message || "");
+      return e instanceof TypeError || /failed to fetch|networkerror|load failed|fetch failed|err_http2|err_connection|socket|network request failed/i.test(m);
+    };
+
     let lastError = null;
     let quotaError = null;
     let billingError = null;
     for (const ep of endpoints) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-      try {
-        const res = await fetch(ep.url, {
-          method: "POST",
-          signal: ctrl.signal,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...body,
-            safetySettings: GEMINI_SAFETY_SETTINGS
-          })
-        });
-        clearTimeout(timer);
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          const errMsg = errData?.error?.message || `Gemini HTTP ${res.status}`;
-          const err = new Error(errMsg);
-          err.status = res.status;
-          err.isQuotaExceeded = res.status === 429 || /quota|resource_exhausted|rate_limit|exceeded your current quota/i.test(errMsg);
-          err.isBillingRequired = /requires billing|billing to be enabled|BILLING_DISABLED/i.test(errMsg);
-          throw err;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const res = await fetch(ep.url, {
+            method: "POST",
+            cache: "no-store",
+            signal: ctrl.signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...body,
+              safetySettings: GEMINI_SAFETY_SETTINGS
+            })
+          });
+          clearTimeout(timer);
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const errMsg = errData?.error?.message || `Gemini HTTP ${res.status}`;
+            const err = new Error(errMsg);
+            err.status = res.status;
+            err.isQuotaExceeded = res.status === 429 || /quota|resource_exhausted|rate_limit|exceeded your current quota/i.test(errMsg);
+            err.isBillingRequired = /requires billing|billing to be enabled|BILLING_DISABLED/i.test(errMsg);
+            throw err;
+          }
+          workingEndpointByKey.set(cleanKey, ep.type);
+          const data = await res.json();
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const nonThoughtText = parts
+            .filter((p) => !p?.thought && typeof p?.text === "string")
+            .map((p) => p.text)
+            .join("");
+          const text =
+            nonThoughtText ||
+            (!parts[0]?.thought && typeof parts[0]?.text === "string" ? parts[0].text : "") ||
+            "";
+          return text.trim();
+        } catch (err) {
+          clearTimeout(timer);
+          if (isTransientNetErr(err)) {
+            if (attempt < 2) {
+              await new Promise((r) => setTimeout(r, attempt === 0 ? 350 : 900));
+              continue;
+            }
+            const nErr = new Error("Mạng tạm gián đoạn khi kết nối Gemini (Failed to fetch)");
+            nErr.isNetworkError = true;
+            nErr.isTransientNetwork = true;
+            lastError = nErr;
+            break;
+          }
+          if (err && !err.status && (err.name === "AbortError" || /aborted|timed?\s*out/i.test(String(err.message || "")))) {
+            err.isTimeout = true;
+          }
+          if (err?.isQuotaExceeded && !quotaError) quotaError = err;
+          if (err?.isBillingRequired && !billingError) billingError = err;
+          lastError = err;
+          break;
         }
-        workingEndpointByKey.set(cleanKey, ep.type);
-        const data = await res.json();
-        const parts = data?.candidates?.[0]?.content?.parts || [];
-        const nonThoughtText = parts
-          .filter((p) => !p?.thought && typeof p?.text === "string")
-          .map((p) => p.text)
-          .join("");
-        const text =
-          nonThoughtText ||
-          (!parts[0]?.thought && typeof parts[0]?.text === "string" ? parts[0].text : "") ||
-          "";
-        return text.trim();
-      } catch (err) {
-        clearTimeout(timer);
-        if (err?.isQuotaExceeded && !quotaError) quotaError = err;
-        if (err?.isBillingRequired && !billingError) billingError = err;
-        lastError = err;
       }
     }
     throw quotaError || billingError || lastError || new Error("Gemini API call failed.");
@@ -871,44 +895,22 @@
     return ordered;
   }
 
-  async function translateMangaRegions({ imageBase64, mimeType = "image/jpeg", regions = [], previousLines = [], apiKey, preferredModel = "auto", targetLang = "vi", translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", glossary = [] }) {
+  async function translateMangaRegions({ imageBase64, mimeType = "image/jpeg", regions = [], previousLines = [], apiKey, preferredModel = "auto", targetLang = "vi", translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", glossary = [], seriesTitle = "", chapterLabel = "", pageTitle = "" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
-    const regionInput = regions.map((r, i) => ({
-      index: i,
-      type: r.type || r.kind || "dialogue",
-      text: r.text || "",
-      draftTranslation: r.translation || ""
-    }));
-    const glossaryText = glossary
-      .filter((g) => g && g.enabled !== false && g.src && g.target)
-      .slice(0, 30)
-      .map((g) => `"${g.src}" -> "${g.target}"`)
-      .join("\n");
-    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
-    const seriesPronounRule = String(seriesPronouns || "").trim()
-      ? `\n- BẮT BUỘC giữ cố định xưng hô của bộ truyện này: "${String(seriesPronouns).trim()}"`
-      : "";
-    const prompt = `Bạn là biên tập viên truyện tranh (Manga/Manhwa/Comic) chuyên nghiệp.
-Nhiệm vụ: dịch và hiệu đính các lời thoại từ ảnh trang truyện sang ngôn ngữ "${targetLang}".
-
-QUY TẮC CHẤT LƯỢNG CAO:
-- Quan sát trực tiếp nét mặt, giới tính, tuổi tác, tư thế và bối cảnh nhân vật trong từng khung tranh.
-- Phục hồi text OCR bị thiếu nét, dính ký tự, furigana hoặc đọc nhầm chữ dọc (tategaki).
-- Dịch tự nhiên, giàu cảm xúc, đúng văn phong truyện tranh Việt Nam, TUYỆT ĐỐI không dịch word-by-word cứng nhắc.
-- Xưng hô nhất quán theo quan hệ nhân vật (tao-mày, tớ-cậu, anh-em, tôi-cô/anh, ta-ngươi, huynh-đệ...); giữ hậu tố văn hóa (senpai, sensei, san, kun, chan, oppa, hyung) nếu hợp ngữ cảnh.${seriesPronounRule}
-- Lời thoại phải NGẮN GỌN, SÚC TÍCH để vừa khít trong bong bóng thoại.
-- Với SFX (hiệu ứng âm thanh): dịch thành từ tượng thanh/tượng hình tiếng Việt ngắn gọn giàu biểu cảm (VD: RẦM!, VÙ!, XOẸT!, THÌNH THỊCH..., CƯỜI KHÚC KHÍCH).
-- Ngữ cảnh 3-5 thoại liền trước để nối mạch truyện & giữ xưng hô:
-${previousLines.length ? previousLines.slice(-5).map((x, i) => `${i + 1}. ${x}`).join("\n") : "(Chưa có)"}
-- Thuật ngữ bắt buộc (Glossary):
-${glossaryText || "(Không có)"}
-- Phong cách dịch: ${translationStyle} | Kiểu xưng hô: ${effectivePronoun}
-
-OCR/regions đầu vào:
-${JSON.stringify(regionInput)}
-
-Trả về DUY NHẤT JSON hợp lệ (không markdown):
-{"regions":[{"index":0,"text":"bản dịch tự nhiên ngắn gọn","type":"dialogue|thought|sfx|narration","font":"normal|italic|bold|brush"}]}`;
+    const prompt = root.VieStorage?.buildMangaRefinePrompt
+      ? root.VieStorage.buildMangaRefinePrompt({
+          targetLang,
+          seriesTitle,
+          chapterLabel,
+          pageTitle,
+          regions,
+          previousLines,
+          glossary,
+          translationStyle,
+          pronounStyle,
+          seriesPronouns
+        })
+      : `Dịch lời thoại manga sang ${targetLang} sát nguyên tác. Trả về JSON: {"regions":[{"index":0,"text":"...","type":"dialogue","font":"normal"}]}\n${JSON.stringify(regions)}`;
     const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
     let lastErr = null;
     let billingErr = null;
@@ -922,7 +924,7 @@ Trả về DUY NHẤT JSON hợp lệ (không markdown):
           ] }],
           generationConfig: buildMangaGenerationConfig(m, 0.15, 4096)
         };
-        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 24000 });
+        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 26000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
@@ -937,36 +939,28 @@ Trả về DUY NHẤT JSON hợp lệ (không markdown):
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
         const isQuotaOrBilling = err.isQuotaExceeded || isBillingRequiredError(err) || /quota|429/i.test(err.message || "");
-        markModelCooldown(apiKey, m, isQuotaOrBilling ? 3600000 : 120000);
+        markModelCooldown(apiKey, m, isQuotaOrBilling ? 3600000 : err?.isNetworkError ? 15000 : 120000);
       }
     }
     throw billingErr || lastErr || new Error("Không thể dịch manga bằng Gemini.");
   }
 
-  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "" }) {
+  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", seriesTitle = "", chapterLabel = "", pageTitle = "" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
-    const glossaryHint = Array.isArray(glossary) && glossary.length
-      ? `\nMandatory glossary:\n${glossary.filter((g) => g && g.enabled !== false && g.src && g.target).slice(0, 20).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
-      : "";
-    const prevHint = Array.isArray(previousLines) && previousLines.length
-      ? `\nPrevious bubbles for pronoun/context continuity:\n${previousLines.slice(-4).join(" | ")}`
-      : "";
-    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
-    const seriesPronounHint = String(seriesPronouns || "").trim()
-      ? `\nSeries pronoun lock (MUST enforce consistently): ${String(seriesPronouns).trim()}`
-      : "";
-    const prompt = `You are a professional Manga / Manhwa / Webtoon / Comic OCR & Translation specialist.
-Analyze this comic page carefully and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
-Return ONLY valid JSON (no markdown, no prose):
-{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"exact recovered original text","translation":"natural concise ${targetLang} translation","confidence":0.95,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
-
-CRITICAL DETECTION & TRANSLATION RULES:
-1. Bounding boxes (x, y, w, h) MUST be exact percentages (0-100) tightly covering the interior text area inside each speech bubble or narration box (so redrawing inside this box erases all original letters cleanly without touching black panel borders).
-2. Group multi-line / multi-column text belonging to the SAME speech bubble into ONE single region — never split one bubble into separate word boxes.
-3. Sort "regions" in true comic reading order: "rtl" (right-to-left, top-to-bottom) for Japanese/Chinese manga, or "ltr" (left-to-right, top-to-bottom) for English comics & Korean/vertical webtoons.
-4. Read vertical Japanese/Chinese columns (tategaki) from right to left accurately; ignore tiny furigana, watermarks, scanlation credits, page numbers, and pure art.
-5. Set "bgTone" to "dark" for white-on-black/inverted bubbles, "light" for black-on-white bubbles, and "transparent" for floating SFX over artwork.
-6. For "translation", ALWAYS produce natural, expressive, CONCISE ${targetLang} comic dialogue matching the character's visual emotion, age, and relationship (style=${translationStyle}, pronoun=${effectivePronoun}). Keep lines short enough to fit neatly inside the bubble. Translate SFX into punchy ${targetLang} sound effects.${seriesPronounHint}${prevHint}${glossaryHint}`;
+    const prompt = root.VieStorage?.buildMangaOcrPrompt
+      ? root.VieStorage.buildMangaOcrPrompt({
+          targetLang,
+          seriesTitle,
+          chapterLabel,
+          pageTitle,
+          previousLines,
+          glossary,
+          translationStyle,
+          pronounStyle,
+          seriesPronouns,
+          compact: false
+        })
+      : `Analyze this comic page and return ONLY JSON {"language":"ja","readingOrder":"rtl","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"","translation":"","confidence":0.9,"type":"dialogue","font":"normal","kind":"bubble","bgTone":"light","shape":"oval"}]}`;
     const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
     let lastErr = null;
     let billingErr = null;
@@ -980,7 +974,7 @@ CRITICAL DETECTION & TRANSLATION RULES:
           ] }],
           generationConfig: buildMangaGenerationConfig(m, 0.08, 4096)
         };
-        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 26000 });
+        const raw = await callGeminiEndpoint({ model: m, apiKey, body, timeoutMs: 28000 });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
@@ -1005,7 +999,7 @@ CRITICAL DETECTION & TRANSLATION RULES:
           isBillingRequiredError(err) ||
           err.status === 429 ||
           /quota|resource_exhausted|429/i.test(err.message || "");
-        markModelCooldown(apiKey, m, isQuota ? 3600000 : 120000);
+        markModelCooldown(apiKey, m, isQuota ? 3600000 : err?.isNetworkError ? 15000 : 120000);
       }
     }
     throw billingErr || lastErr || new Error("Không thể OCR trang truyện lúc này.");

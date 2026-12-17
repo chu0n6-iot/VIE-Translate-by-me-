@@ -141,38 +141,60 @@
   }
 
   async function callGroqChat({ model, apiKey, messages, temperature = 0.2, maxTokens = 1024, timeoutMs = 8000 }) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        signal: ctrl.signal,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey.trim()}`
-        },
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature,
-          max_tokens: maxTokens
-        })
-      });
-      clearTimeout(timer);
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        const msg = errJson?.error?.message || `Groq HTTP ${res.status}`;
-        const err = new Error(msg);
-        err.status = res.status;
-        err.isQuotaExceeded = res.status === 429 || /rate_limit|quota|tokens per minute|requests per/i.test(msg);
+    const isTransientNetErr = (e) => {
+      if (!e || e.status) return false;
+      const m = String(e.message || "");
+      return e instanceof TypeError || /failed to fetch|networkerror|load failed|fetch failed|err_http2|err_connection|socket|network request failed/i.test(m);
+    };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          cache: "no-store",
+          signal: ctrl.signal,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey.trim()}`
+          },
+          body: JSON.stringify({
+            model,
+            messages,
+            temperature,
+            max_tokens: maxTokens
+          })
+        });
+        clearTimeout(timer);
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          const msg = errJson?.error?.message || `Groq HTTP ${res.status}`;
+          const err = new Error(msg);
+          err.status = res.status;
+          err.isQuotaExceeded = res.status === 429 || /rate_limit|quota|tokens per minute|requests per/i.test(msg);
+          throw err;
+        }
+        const data = await res.json();
+        return (data?.choices?.[0]?.message?.content || "").trim();
+      } catch (err) {
+        clearTimeout(timer);
+        if (isTransientNetErr(err)) {
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, attempt === 0 ? 350 : 900));
+            continue;
+          }
+          const nErr = new Error("Mạng tạm gián đoạn khi kết nối Groq (Failed to fetch)");
+          nErr.isNetworkError = true;
+          nErr.isTransientNetwork = true;
+          throw nErr;
+        }
+        if (err && !err.status && (err.name === "AbortError" || /aborted|timed?\s*out/i.test(String(err.message || "")))) {
+          err.isTimeout = true;
+        }
         throw err;
       }
-      const data = await res.json();
-      return (data?.choices?.[0]?.message?.content || "").trim();
-    } catch (err) {
-      clearTimeout(timer);
-      throw err;
     }
+    throw new Error("Groq API call failed.");
   }
 
   async function translateWithGroqAuto({
@@ -451,7 +473,10 @@
     glossary = [],
     translationStyle = "natural",
     pronounStyle = "auto",
-    seriesPronouns = ""
+    seriesPronouns = "",
+    seriesTitle = "",
+    chapterLabel = "",
+    pageTitle = ""
   }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const cleanKey = (apiKey || "").trim();
@@ -485,21 +510,20 @@
       if (m && !candidates.includes(m)) candidates.push(m);
     }
 
-    const glossaryHint = Array.isArray(glossary) && glossary.length
-      ? `\nGlossary: ${glossary.filter((g) => g && g.enabled !== false && g.src && g.target).slice(0, 15).map((g) => `"${g.src}"->"${g.target}"`).join(", ")}`
-      : "";
-    const prevHint = Array.isArray(previousLines) && previousLines.length
-      ? `\nPrevious lines: ${previousLines.slice(-4).join(" | ")}`
-      : "";
-    const effectivePronoun = String(seriesPronouns || "").trim() || pronounStyle || "auto";
-    const seriesPronounHint = String(seriesPronouns || "").trim()
-      ? `\nSeries pronoun lock (MUST enforce consistently): ${String(seriesPronouns).trim()}`
-      : "";
-
-    const prompt = `Analyze this manga/comic page and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX.
-Return ONLY valid JSON:
-{"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}
-Coordinates (x,y,w,h) must be percentages (0-100) tightly enclosing each bubble. Style: ${translationStyle}, pronoun: ${effectivePronoun}.${seriesPronounHint}${prevHint}${glossaryHint}`;
+    const prompt = root.VieStorage?.buildMangaOcrPrompt
+      ? root.VieStorage.buildMangaOcrPrompt({
+          targetLang,
+          seriesTitle,
+          chapterLabel,
+          pageTitle,
+          previousLines,
+          glossary,
+          translationStyle,
+          pronounStyle,
+          seriesPronouns,
+          compact: false
+        })
+      : `Analyze this manga/comic page and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX. Return ONLY valid JSON: {"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}`;
 
     let lastErr = null;
     for (const m of candidates.slice(0, 3)) {
@@ -518,8 +542,8 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly enclosing each bubble.
             }
           ],
           temperature: 0.1,
-          maxTokens: 2400,
-          timeoutMs: 22000
+          maxTokens: 2800,
+          timeoutMs: 24000
         });
         const parsed = root.VieStorage?.parseJsonSafe
           ? root.VieStorage.parseJsonSafe(raw)
@@ -532,7 +556,7 @@ Coordinates (x,y,w,h) must be percentages (0-100) tightly enclosing each bubble.
         lastErr = err;
         if (err?.status === 401 || err?.status === 403) break;
         const isQuota = err?.isQuotaExceeded || err?.status === 429 || /rate_limit|quota|429/i.test(err?.message || "");
-        markModelCooldown(cleanKey, m, isQuota ? 600000 : 120000);
+        markModelCooldown(cleanKey, m, isQuota ? 600000 : err?.isNetworkError ? 15000 : 120000);
       }
     }
     throw lastErr || new Error("Groq Vision OCR failed.");

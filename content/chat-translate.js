@@ -872,11 +872,58 @@
         state.processedText.set(item.el, item.text);
         applyTranslation(item, "", document, true);
       }
+      scheduleChatAutoRetry();
     } finally {
       state.inFlight = false;
       updateChatPill();
       if (state.active && state.queue.length) state.timer = setTimeout(() => { state.timer = null; flushQueue(); }, 100);
     }
+  }
+
+  function scheduleChatAutoRetry() {
+    if (!state.active || state.chatAutoRetryTimer || (state.chatAutoRetryCount || 0) >= 2) return;
+    state.chatAutoRetryTimer = setTimeout(() => {
+      state.chatAutoRetryTimer = null;
+      if (!state.active) return;
+      state.chatAutoRetryCount = (state.chatAutoRetryCount || 0) + 1;
+      retryFailedChatBubbles("auto_retry");
+    }, 2600);
+  }
+
+  function retryFailedChatBubbles(reason = "cooldown_recovered", doc = typeof document !== "undefined" ? document : null) {
+    if (!state.active || !doc?.querySelectorAll) return 0;
+    if (state.chatAutoRetryTimer) {
+      clearTimeout(state.chatAutoRetryTimer);
+      state.chatAutoRetryTimer = null;
+    }
+    const errCards = Array.from(doc.querySelectorAll(".vie-chat-bilingual-card.is-error"));
+    if (!errCards.length) return 0;
+    let requeued = 0;
+    for (const card of errCards) {
+      const el = card.parentElement;
+      card.remove();
+      if (!el || !el.isConnected) continue;
+      state.processedText.delete(el);
+      state.translating.add(el);
+      const latest = extractChatContent(el);
+      if (latest?.text) {
+        state.queue.push({ el, text: latest.text, tokens: latest.tokens });
+        requeued++;
+      } else {
+        state.translating.delete(el);
+      }
+    }
+    if (requeued > 0) {
+      const statusEl = state.pillEl?.querySelector?.(".vie-chat-pill-status");
+      if (statusEl) {
+        statusEl.textContent =
+          reason === "auto_retry"
+            ? `↻ Tự động dịch lại ${requeued} tin nhắn...`
+            : `🔔 Hết cooldown — tự dịch lại ${requeued} tin nhắn...`;
+      }
+      flushQueue();
+    }
+    return requeued;
   }
 
   function restoreTranslations(doc = typeof document !== "undefined" ? document : null) {
@@ -924,6 +971,7 @@
     if (state.active || typeof document === "undefined") return { ok: true, active: true };
     state.active = true;
     state.translatedCount = 0;
+    state.chatAutoRetryCount = 0;
     state.ioMap = new WeakMap();
     if (typeof IntersectionObserver !== "undefined") {
       state.io = new IntersectionObserver(
@@ -970,8 +1018,11 @@
     state.hasActiveChildFrame = false;
     state.queue = [];
     state.translatedCount = 0;
+    state.chatAutoRetryCount = 0;
     if (state.timer) clearTimeout(state.timer);
     state.timer = null;
+    if (state.chatAutoRetryTimer) clearTimeout(state.chatAutoRetryTimer);
+    state.chatAutoRetryTimer = null;
     if (state.mutationTimer) clearTimeout(state.mutationTimer);
     state.mutationTimer = null;
     if (state.retranslateTimer) clearTimeout(state.retranslateTimer);
@@ -1040,6 +1091,11 @@
         sendResponse({ ok: true, active: state.active });
         return false;
       }
+      if (msg?.type === "VIE_COOLDOWN_RECOVERED") {
+        state.chatAutoRetryCount = 0;
+        retryFailedChatBubbles("cooldown_recovered");
+        return false;
+      }
     });
   }
 
@@ -1070,6 +1126,7 @@
     setChatReplyStyle,
     setCompactMode,
     toggleCompactMode,
+    retryFailedChatBubbles,
     BUBBLE_SELECTOR,
     COMPOSER_INPUT_SELECTOR
   };
