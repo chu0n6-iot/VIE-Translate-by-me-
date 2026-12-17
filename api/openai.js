@@ -263,6 +263,70 @@
     cooldownModels.set(`${cacheKey}:${modelId}`, Date.now() + durationMs);
   }
 
+  function computeOpenAiCooldownMs(err, isZeroNoKey = false) {
+    if (!err) return isZeroNoKey ? 45000 : 120000;
+    if (err.isNetworkError || err.isTransientNetwork || err.isTimeout || err.name === "AbortError") {
+      return isZeroNoKey ? 45000 : 20000;
+    }
+    if (err.status === 404) return 3600000;
+    if (isZeroNoKey) return 45000;
+    const msg = String(err.message || "");
+    const retryMatch = msg.match(/retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds|m|min)?/i);
+    if (retryMatch) {
+      const val = Number(retryMatch[1]);
+      const unit = String(retryMatch[2] || "s").toLowerCase();
+      if (Number.isFinite(val) && val > 0) {
+        const ms = unit.startsWith("ms") ? val : unit.startsWith("m") ? val * 60000 : val * 1000;
+        return Math.max(15000, Math.min(600000, Math.ceil(ms + 2000)));
+      }
+    }
+    const isQuota = err.isQuotaExceeded || err.status === 429 || err.status === 402 || /rate_limit|free_limit|quota|429|402/i.test(msg);
+    if (isQuota) {
+      return /per\s*day|daily|credit|balance|402/i.test(msg) ? 600000 : 90000;
+    }
+    return 120000;
+  }
+
+  function getShortestModelCooldownMs(apiKey = "", baseUrl = "") {
+    const raw = String(apiKey || "").trim();
+    const resolved = raw ? resolveKeyAndBase(raw, baseUrl) : null;
+    const clean = resolved ? (resolved.apiKey || (resolved.zeroKey ? "zerokey" : raw)) : "";
+    const now = Date.now();
+    let minMs = Infinity;
+    for (const [k, until] of cooldownModels.entries()) {
+      if (!until || until <= now) {
+        cooldownModels.delete(k);
+        continue;
+      }
+      if (raw && !k.includes(`:${clean}:`) && !k.includes(`:${raw}:`)) continue;
+      const rem = until - now;
+      if (rem < minMs) minMs = rem;
+    }
+    return Number.isFinite(minMs) ? Math.max(1000, minMs) : 0;
+  }
+
+  function hasHealthyModels(apiKey, baseUrl = "", excludeModels = null) {
+    const resolved = resolveKeyAndBase(apiKey, baseUrl);
+    const base = resolved.baseUrl;
+    const effectiveKey = resolved.apiKey;
+    const cacheId = `${base}:${effectiveKey || "zerokey"}`;
+    const excludedSet = excludeModels instanceof Set
+      ? excludeModels
+      : new Set(Array.isArray(excludeModels) ? excludeModels : []);
+    const list = discoveredModelsByKey.get(cacheId) || getDefaultModelsForUrl(base);
+    return list.some((m) => m && !excludedSet.has(m) && !isModelInCooldown(cacheId, m));
+  }
+
+  function splitOpenAiCooldownKey(k) {
+    const m = String(k || "").match(/^(https?:\/\/.+?:[^:]*):(.+)$/i);
+    if (m) return { cachePart: m[1], model: m[2] };
+    const sepIdx = String(k || "").lastIndexOf(":");
+    return {
+      cachePart: sepIdx > 0 ? k.slice(0, sepIdx) : "",
+      model: sepIdx > 0 ? k.slice(sepIdx + 1) : k
+    };
+  }
+
   function getCooldownStatus(apiKey = "") {
     const raw = String(apiKey || "").trim();
     const resolved = raw ? resolveKeyAndBase(raw, "") : null;
@@ -275,9 +339,7 @@
         continue;
       }
       if (raw && !k.includes(`:${clean}:`) && !k.includes(`:${raw}:`)) continue;
-      const sepIdx = k.lastIndexOf(":");
-      const cachePart = sepIdx > 0 ? k.slice(0, sepIdx) : "";
-      const model = sepIdx > 0 ? k.slice(sepIdx + 1) : k;
+      const { cachePart, model } = splitOpenAiCooldownKey(k);
       models.push({
         key: cachePart,
         model,
@@ -582,17 +644,16 @@
     const maxTokens = isBatch ? 1536 : 320;
     const timeoutMs = isBatch ? 12000 : 7500;
 
-    const MAX_ATTEMPTS = 5;
-    let attempts = 0;
+    const MAX_SLOW_FAILURES = 2;
+    let slowFailures = 0;
     let lastErr = null;
+    let quotaErr = null;
     const exhaustedModels = [];
     const initialModel =
       (effectivePreferred && effectivePreferred !== "auto" ? effectivePreferred : stickyModel) || ordered[0] || "";
     const isZeroNoKey = Boolean(resolved.zeroKey && !effectiveKey);
     for (const m of ordered) {
       if (isModelInCooldown(cacheId, m)) continue;
-      if (attempts >= MAX_ATTEMPTS) break;
-      attempts++;
 
       const sysMsg = m.toLowerCase().includes("qwen3") ? `${systemPrompt} /no_think` : systemPrompt;
       const messages = [
@@ -607,8 +668,12 @@
           throw new Error("Máy chủ AI trả về kết quả rỗng hoặc từ chối dịch.");
         }
         lastWorkingModelByKey.set(cacheId, m);
+        const initialCooledOrExcluded =
+          Boolean(initialModel && initialModel !== m && (isModelInCooldown(cacheId, initialModel) || excludedSet.has(initialModel)));
         const switchedFromModel =
-          (exhaustedModels.length > 0 || (effectivePreferred && effectivePreferred !== "auto" && m !== effectivePreferred)) &&
+          (exhaustedModels.length > 0 ||
+            initialCooledOrExcluded ||
+            (effectivePreferred && effectivePreferred !== "auto" && m !== effectivePreferred)) &&
           initialModel &&
           initialModel !== m
             ? initialModel
@@ -628,12 +693,9 @@
         }
         const isQuota =
           err?.isQuotaExceeded || err?.status === 429 || err?.status === 402 || /rate_limit|free_limit|quota|429|402/i.test(err?.message || "");
-        const isTransientOrServer =
-          isQuota ||
-          (err?.status >= 500) ||
-          err?.isTimeout ||
-          err?.isNetworkError ||
-          err?.name === "AbortError";
+        const isSlowNet = Boolean(err?.isTimeout || err?.isNetworkError || err?.isTransientNetwork || err?.name === "AbortError");
+        const isTransientOrServer = isQuota || (err?.status >= 500) || isSlowNet;
+        if (isQuota && !quotaErr) quotaErr = err;
         if (isQuota || err?.status === 503) {
           if (!exhaustedModels.includes(m)) exhaustedModels.push(m);
         }
@@ -641,17 +703,30 @@
           markModelCooldown(cacheId, m, 45000);
           break;
         }
-        markModelCooldown(cacheId, m, isQuota ? (isZeroNoKey ? 45000 : 600000) : 120000);
+        markModelCooldown(cacheId, m, computeOpenAiCooldownMs(err, isZeroNoKey));
+        if (isSlowNet) {
+          slowFailures++;
+          if (slowFailures >= MAX_SLOW_FAILURES) break;
+        }
       }
     }
 
-    if (lastErr) {
-      if (exhaustedModels.length) lastErr.exhaustedModels = exhaustedModels;
-      throw lastErr;
+    const anyHealthyLeft = ordered.some((m) => !isModelInCooldown(cacheId, m));
+    if (quotaErr || lastErr) {
+      const outErr = quotaErr || lastErr;
+      if (exhaustedModels.length) outErr.exhaustedModels = exhaustedModels;
+      if (!anyHealthyLeft && outErr?.status !== 401 && outErr?.status !== 403) {
+        outErr.allModelsCoolingDown = true;
+        outErr.shortestCooldownMs = getShortestModelCooldownMs(apiKey, base);
+      } else if (anyHealthyLeft && !isZeroNoKey && outErr?.status !== 401 && outErr?.status !== 403 && outErr?.status !== 402) {
+        outErr.hasHealthyModelsRemaining = true;
+      }
+      throw outErr;
     }
     const cd = new Error("Các model AI hiện tại đang tạm nghỉ hồi nhịp (429 cooldown).");
     cd.isQuotaExceeded = true;
     cd.allModelsCoolingDown = true;
+    cd.shortestCooldownMs = getShortestModelCooldownMs(apiKey, base);
     if (exhaustedModels.length) cd.exhaustedModels = exhaustedModels;
     throw cd;
   }
@@ -669,7 +744,8 @@
 
     const isZeroNoKey = Boolean(resolved.zeroKey && !effectiveKey);
     let lastErr = null;
-    for (const m of ordered.slice(0, 3)) {
+    let slowFailures = 0;
+    for (const m of ordered) {
       if (isModelInCooldown(cacheId, m)) continue;
       try {
         const sys = m.toLowerCase().includes("qwen3")
@@ -699,17 +775,17 @@
         if (err?.status === 401 || err?.status === 403) break;
         const isQuota =
           err?.isQuotaExceeded || err?.status === 429 || err?.status === 402 || /rate_limit|free_limit|quota|429|402/i.test(err?.message || "");
-        const isTransientOrServer =
-          isQuota ||
-          (err?.status >= 500) ||
-          err?.isTimeout ||
-          err?.isNetworkError ||
-          err?.name === "AbortError";
+        const isSlowNet = Boolean(err?.isTimeout || err?.isNetworkError || err?.isTransientNetwork || err?.name === "AbortError");
+        const isTransientOrServer = isQuota || (err?.status >= 500) || isSlowNet;
         if (isZeroNoKey && isTransientOrServer) {
           markModelCooldown(cacheId, m, 45000);
           break;
         }
-        markModelCooldown(cacheId, m, isQuota ? (isZeroNoKey ? 45000 : 600000) : 60000);
+        markModelCooldown(cacheId, m, computeOpenAiCooldownMs(err, isZeroNoKey));
+        if (isSlowNet) {
+          slowFailures++;
+          if (slowFailures >= 2) break;
+        }
       }
     }
     throw lastErr || new Error("Yêu cầu JSON từ máy chủ AI thất bại.");
@@ -727,24 +803,27 @@
     return /vision|[-_.]vl\b|gemma-[34]|gpt-4o|gpt-4\.1|gpt-4\.5|gpt-[56]|gemini|claude-[34]|pixtral|llava|minicpm|llama-4|llama-3\.2-(11b|90b)|grok-4/i.test(m);
   }
 
-  async function scanMangaPageWithOpenAI({ imageBase64, mimeType = "image/jpeg", baseUrl, apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", seriesTitle = "", chapterLabel = "", pageTitle = "" }) {
+  async function scanMangaPageWithOpenAI({ imageBase64, mimeType = "image/jpeg", baseUrl, apiKey, preferredModel = "auto", excludeModels = null, targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", seriesTitle = "", chapterLabel = "", pageTitle = "" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const resolved = resolveKeyAndBase(apiKey, baseUrl);
     const base = resolved.baseUrl;
     const effectiveKey = resolved.apiKey;
     const cacheId = `${base}:${effectiveKey || "zerokey"}`;
+    const excludedSet = excludeModels instanceof Set
+      ? excludeModels
+      : new Set(Array.isArray(excludeModels) ? excludeModels : []);
     const discovered = await discoverModels(base, effectiveKey);
     const effectivePreferred = cleanBase(baseUrl) !== base ? "auto" : preferredModel;
     const visionCandidates = [];
-    if (effectivePreferred && effectivePreferred !== "auto" && isVisionModel(effectivePreferred)) {
+    if (effectivePreferred && effectivePreferred !== "auto" && isVisionModel(effectivePreferred) && !excludedSet.has(effectivePreferred)) {
       visionCandidates.push(effectivePreferred);
     }
     for (const m of discovered) {
-      if (isVisionModel(m) && !visionCandidates.includes(m)) visionCandidates.push(m);
+      if (isVisionModel(m) && !visionCandidates.includes(m) && !excludedSet.has(m)) visionCandidates.push(m);
     }
     if (base.toLowerCase().includes("openrouter.ai")) {
       for (const fallbackM of ["google/gemma-4-31b-it:free", "nvidia/nemotron-3.5-super-vl:free", "google/gemma-3-27b-it:free", "qwen/qwen2.5-vl-72b-instruct:free"]) {
-        if (!visionCandidates.includes(fallbackM)) visionCandidates.push(fallbackM);
+        if (!visionCandidates.includes(fallbackM) && !excludedSet.has(fallbackM)) visionCandidates.push(fallbackM);
       }
     }
     if (!visionCandidates.length) {
@@ -767,7 +846,11 @@
       : `Analyze this manga/comic/webtoon page and detect EVERY readable speech bubble, thought bubble, narration box, and prominent SFX. Return ONLY valid JSON: {"language":"ja|ko|zh-CN|zh-TW|en|es|other","readingOrder":"rtl|ltr","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"recovered original text","translation":"concise natural ${targetLang} translation","confidence":0.9,"type":"dialogue|thought|sfx|narration","font":"normal|italic|brush","kind":"bubble|caption|sfx","bgTone":"light|dark|transparent","shape":"oval|rect|cloud|spiky|open"}]}`;
 
     let lastErr = null;
-    for (const m of visionCandidates.slice(0, 3)) {
+    let quotaErr = null;
+    let slowFailures = 0;
+    const exhaustedModels = [];
+    const initialModel = (effectivePreferred && effectivePreferred !== "auto" ? effectivePreferred : visionCandidates[0]) || "";
+    for (const m of visionCandidates) {
       if (isModelInCooldown(cacheId, m)) continue;
       try {
         const finalPrompt = m.toLowerCase().includes("qwen3") ? `${prompt} /no_think` : prompt;
@@ -792,16 +875,38 @@
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(String(raw).replace(/```json|```/g, "").trim());
         if (parsed && Array.isArray(parsed.regions)) {
-          return { ok: true, ...parsed, modelUsed: m };
+          const switchedFromModel =
+            initialModel && initialModel !== m && (exhaustedModels.length > 0 || isModelInCooldown(cacheId, initialModel))
+              ? initialModel
+              : "";
+          return { ok: true, ...parsed, modelUsed: m, switchedFromModel, exhaustedModels };
         }
         throw new Error("Invalid Vision JSON from OpenAI-Compatible API");
       } catch (err) {
         lastErr = err;
         if (err?.status === 401 || err?.status === 403) break;
-        markModelCooldown(cacheId, m, err?.status === 429 || err?.status === 402 ? 600000 : err?.isNetworkError ? 15000 : 120000);
+        const isQuota = err?.isQuotaExceeded || err?.status === 429 || err?.status === 402 || /rate_limit|quota|429|402/i.test(err?.message || "");
+        if (isQuota && !quotaErr) quotaErr = err;
+        if (isQuota || err?.status === 503) {
+          if (!exhaustedModels.includes(m)) exhaustedModels.push(m);
+        }
+        markModelCooldown(cacheId, m, computeOpenAiCooldownMs(err, false));
+        if (err?.isNetworkError || err?.isTransientNetwork || err?.isTimeout || err?.name === "AbortError") {
+          slowFailures++;
+          if (slowFailures >= 2) break;
+        }
       }
     }
-    throw lastErr || new Error("OpenAI-Compatible Vision OCR failed.");
+    const anyHealthyLeft = visionCandidates.some((m) => !isModelInCooldown(cacheId, m));
+    const outErr = quotaErr || lastErr || new Error("OpenAI-Compatible Vision OCR failed.");
+    if (exhaustedModels.length) outErr.exhaustedModels = exhaustedModels;
+    if (!anyHealthyLeft && outErr?.status !== 401 && outErr?.status !== 403) {
+      outErr.allModelsCoolingDown = !hasHealthyModels(apiKey, base, excludedSet);
+      outErr.shortestCooldownMs = getShortestModelCooldownMs(apiKey, base);
+    } else if (anyHealthyLeft && outErr?.status !== 401 && outErr?.status !== 403 && outErr?.status !== 402) {
+      outErr.hasHealthyModelsRemaining = true;
+    }
+    throw outErr;
   }
 
   async function explainSceneWithOpenAI({ sentence, vi, focusWord, baseUrl, apiKey, preferredModel = "auto", targetLang = "vi" }) {
@@ -820,6 +925,8 @@
     isVisionModel,
     getCooldownStatus,
     resetCooldowns,
+    hasHealthyModels,
+    getShortestModelCooldownMs,
     discoverModels,
     callChat,
     translateWithOpenAIAuto,

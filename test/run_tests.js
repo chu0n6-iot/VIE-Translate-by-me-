@@ -9444,7 +9444,266 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 82 (Zero Hardcoded Secrets & Per-User Private API Key Guard) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 82 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 83. Test Exhaustive Per-Key Model Rotation (>5 models), Free AI Failover & No Repeated/Sticky Google Neural 5-Mirror ---
+console.log("8️⃣3️⃣ Kiểm tra xoay hết mọi model khỏe trên cùng 1 Key (>5 model), Free Cloud AI dự phòng & diệt lỗi dính/lặp Google Neural 5-Mirror...");
+await (async () => {
+  // 83A: Single Gemini key with 7 models — top 5 fail (404/429), model #6 (gemma-4-31b-it) succeeds for BOTH text and manga OCR without locking key into Pool (0/1)
+  const singleGemKey83 = mockKey("gemini", "SingleKeyExhaustive83");
+  const store83 = {
+    enabled: true,
+    provider: "gemini",
+    apiKey: singleGemKey83,
+    geminiApiKey: singleGemKey83,
+    backupKeys: "",
+    model: "gemini-4-hydrogen",
+    detectedModel: "gemini-4-hydrogen",
+    targetLang: "vi",
+    fallbackToFree: true
+  };
+  let onMsg83 = null;
+  let storageChangeCb83 = null;
+  let allGemini429 = false;
+  let pollinationsOk = false;
+  const gtxReplies = [];
+
+  const ctx83 = createSandbox({
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.includes("generativelanguage.googleapis.com") && u.includes("/models?")) {
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: {
+            models: [
+              { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-3.1-flash-lite-preview", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemma-4-31b-it", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemma-3-27b-it", supportedGenerationMethods: ["generateContent"] }
+            ]
+          }
+        });
+      }
+      if (u.includes("generativelanguage.googleapis.com")) {
+        if (allGemini429) {
+          return makeMockResponse({
+            ok: false,
+            status: 429,
+            jsonData: { error: { message: "Quota exceeded. Please retry in 32s." } }
+          });
+        }
+        if (u.includes("gemini-4-hydrogen")) {
+          return makeMockResponse({ ok: false, status: 404, jsonData: { error: { message: "Model gemini-4-hydrogen not found" } } });
+        }
+        if (u.includes("gemma-4-31b-it")) {
+          if (u.includes(":generateContent")) {
+            return makeMockResponse({
+              ok: true,
+              status: 200,
+              jsonData: {
+                candidates: [{
+                  content: {
+                    parts: [{
+                      text: ctx83._nextMangaMode83
+                        ? JSON.stringify({
+                            language: "ja",
+                            readingOrder: "rtl",
+                            regions: [{ x: 10, y: 10, w: 30, h: 15, text: "ルフィ！", translation: "Luffy!", type: "dialogue" }]
+                          })
+                        : "Chuyển sang Gemma 4 thành công!"
+                    }]
+                  }
+                }]
+              }
+            });
+          }
+        }
+        return makeMockResponse({
+          ok: false,
+          status: 429,
+          jsonData: { error: { message: "Rate limit exceeded for model" } }
+        });
+      }
+      if (u.includes("text.pollinations.ai/models")) {
+        return makeMockResponse({ ok: true, status: 200, jsonData: [{ name: "openai-fast" }] });
+      }
+      if (u.includes("text.pollinations.ai/openai/chat/completions")) {
+        if (pollinationsOk) {
+          return makeMockResponse({
+            ok: true,
+            status: 200,
+            jsonData: { choices: [{ message: { content: "Free Cloud AI đã đỡ đạn cực mượt!" } }] }
+          });
+        }
+        return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "free_limit" } } });
+      }
+      if (u.includes("translate.googleapis.com") || u.includes("clients5.google.com") || u.includes("translate.google")) {
+        gtxReplies.push(u);
+        return makeMockResponse({
+          ok: true,
+          status: 200,
+          jsonData: [[["Bản dịch Google dự phòng", "Fallback line"]], null, "en"]
+        });
+      }
+      return makeMockResponse({ ok: false, status: 500, textData: "unexpected" });
+    },
+    chrome: {
+      runtime: {
+        id: "t83",
+        onMessage: { addListener: (fn) => { onMsg83 = fn; } },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        sendMessage: () => {}
+      },
+      contextMenus: { create: () => {}, removeAll: (cb) => cb && cb(), onClicked: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      storage: {
+        local: {
+          get: (d, cb) => cb && cb(typeof d === "object" && !Array.isArray(d) ? { ...d, ...store83 } : { ...store83 }),
+          set: (o, cb) => { Object.assign(store83, o); cb && cb(); },
+          remove: (ks, cb) => { (Array.isArray(ks) ? ks : [ks]).forEach((k) => delete store83[k]); cb && cb(); }
+        },
+        session: { get: (_d, cb) => cb && cb({}), set: (_o, cb) => cb && cb() },
+        onChanged: { addListener: (fn) => { storageChangeCb83 = fn; } }
+      },
+      tabs: { query: (_q, cb) => cb && cb([]), sendMessage: () => {} },
+      alarms: { create: () => {}, clear: () => {}, onAlarm: { addListener: () => {} } }
+    }
+  });
+  ctx83.importScripts = () => {};
+  ctx83._nextMangaMode83 = false;
+  loadModule(ctx83, "utils/storage.js");
+  loadModule(ctx83, "api/gtx.js");
+  loadModule(ctx83, "api/gemini.js");
+  loadModule(ctx83, "api/groq.js");
+  loadModule(ctx83, "api/openai.js");
+  loadModule(ctx83, "api/ollama.js");
+  loadModule(ctx83, "background/background.js");
+  await new Promise((r) => setTimeout(r, 25));
+
+  // Verify smart RPM cooldown parser in VieGemini
+  assert.strictEqual(
+    ctx83.VieGemini.computeGeminiCooldownMs({ status: 429, isQuotaExceeded: true, message: "Quota exceeded. Please retry in 32s." }),
+    34000,
+    "computeGeminiCooldownMs phải đọc chính xác retry in 32s -> 34s thay vì khóa 1 giờ!"
+  );
+  assert.strictEqual(
+    ctx83.VieGemini.computeGeminiCooldownMs({ status: 429, isQuotaExceeded: true, message: "Resource exhausted (RPM)" }),
+    90000,
+    "Lỗi 429 RPM tạm thời chỉ nên cooldown 90s thay vì 1 giờ!"
+  );
+  assert.strictEqual(
+    ctx83.VieGemini.computeGeminiCooldownMs({ status: 429, isQuotaExceeded: true, message: "GenerateRequestsPerDayPerProjectPerModel exceeded" }),
+    1800000,
+    "Lỗi 429 hết lượt ngày (RPD) nên cooldown 30 phút!"
+  );
+
+  // 83A-1: Text translation rotates past models #1-#5 straight to #6 (gemma-4-31b-it) and keeps key healthy!
+  const tr83a = await ctx83.handleTranslate("Rotate past 5 models smoothly!", "Test Video", 83, false);
+  assert.strictEqual(tr83a.provider, "gemini", "Không được rơi sang GTX khi model #6 trên cùng key vẫn khỏe!");
+  assert.strictEqual(tr83a.modelUsed, "gemma-4-31b-it", "Phải xoay vượt qua 5 model lỗi để dùng gemma-4-31b-it!");
+  assert.strictEqual(tr83a.vi, "Chuyển sang Gemma 4 thành công!");
+  assert.strictEqual(store83.model, "gemma-4-31b-it", "Model ghim đã cạn phải tự động cập nhật sang gemma-4-31b-it!");
+
+  const stats83a = await new Promise((resolve) => onMsg83({ type: "GET_ENGINE_STATS" }, {}, resolve));
+  assert.strictEqual(stats83a.cooldownKeysCount, 0, "Key còn model khỏe KHÔNG được bị khóa vào Pool (0/1)!");
+  assert.strictEqual(stats83a.poolHealth[0]?.healthy, true, "Key duy nhất trong Pool phải vẫn healthy=true!");
+
+  // 83A-2: Manga OCR (scanMangaPage) ALSO rotates past top 5 cooled/429 models straight to model #6!
+  ctx83._nextMangaMode83 = true;
+  const manga83a = await new Promise((resolve) =>
+    onMsg83({ type: "SCAN_MANGA_PAGE", imageBase64: "AAAA", mimeType: "image/jpeg" }, {}, resolve)
+  );
+  ctx83._nextMangaMode83 = false;
+  assert.strictEqual(manga83a.ok, true, "SCAN_MANGA_PAGE phải vượt qua 5 model đang cooldown để gọi model #6!");
+  assert.strictEqual(manga83a.modelUsed, "gemma-4-31b-it", "SCAN_MANGA_PAGE phải dùng được gemma-4-31b-it!");
+
+  // 83B: When ALL models on the single key genuinely return 429, automatically switch to Free Cloud AI 0-Key BEFORE GTX!
+  allGemini429 = true;
+  pollinationsOk = true;
+  const tr83b = await ctx83.handleTranslate("All Gemini models exhausted now!", "Test Video", 83, false);
+  assert.strictEqual(tr83b.provider, "free_ai", "Khi mọi model của key hết lượt, phải tự chuyển sang Free Cloud AI 0-Key trước khi rơi về Google Neural 5-Mirror!");
+  assert.strictEqual(tr83b.vi, "Free Cloud AI đã đỡ đạn cực mượt!");
+  assert.ok(tr83b.modelSwitched && tr83b.modelSwitched.provider === "free_ai", "Phải ghi nhận lần chuyển đầu tiên sang Free Cloud AI!");
+
+  // Consecutive cue on Free Cloud AI must NOT spam modelSwitched again
+  const tr83b2 = await ctx83.handleTranslate("Second line while Gemini cools down", "Test Video", 83, false);
+  assert.strictEqual(tr83b2.provider, "free_ai");
+  assert.strictEqual(tr83b2.modelSwitched, undefined, "Đang chạy sẵn Free Cloud AI không được báo chuyển model lặp lại!");
+
+  // 83C: When Free Cloud AI is ALSO down, fallback to Google Neural 5-Mirror fires switch ONCE (no repeated loop!)
+  pollinationsOk = false;
+  const statsBeforeGtx83 = await new Promise((resolve) => onMsg83({ type: "GET_ENGINE_STATS" }, {}, resolve));
+  const switchesBeforeGtx = statsBeforeGtx83.stats.modelSwitches;
+
+  const tr83c1 = await ctx83.handleTranslate("Both Gemini and Free AI cooling 1", "Test Video", 83, false);
+  assert.strictEqual(tr83c1.provider, "gtx");
+  assert.ok(tr83c1.modelSwitched && tr83c1.modelSwitched.provider === "gtx", "Lần đầu rơi về Google Neural 5-Mirror phải ghi nhận 1 lần!");
+
+  const tr83c2 = await ctx83.handleTranslate("Both Gemini and Free AI cooling 2", "Test Video", 83, false);
+  const tr83c3 = await ctx83.handleTranslate("Both Gemini and Free AI cooling 3", "Test Video", 83, false);
+  assert.strictEqual(tr83c2.provider, "gtx");
+  assert.strictEqual(tr83c2.modelSwitched, undefined, "Lượt thứ 2 ở GTX KHÔNG được lặp lại chuyển model Google Neural 5-Mirror!");
+  assert.strictEqual(tr83c3.modelSwitched, undefined, "Lượt thứ 3 ở GTX KHÔNG được lặp lại chuyển model Google Neural 5-Mirror!");
+  const statsAfterGtx83 = await new Promise((resolve) => onMsg83({ type: "GET_ENGINE_STATS" }, {}, resolve));
+  assert.strictEqual(statsAfterGtx83.stats.modelSwitches, switchesBeforeGtx + 1, "modelSwitches chỉ được tăng đúng 1 lần khi rơi về GTX, không lặp liên tục!");
+  assert.ok(statsAfterGtx83.earliestCooldownSec > 0, "GET_ENGINE_STATS phải trả về earliestCooldownSec > 0 để Popup đếm ngược tự hồi AI!");
+
+  // 83D: RESET_COOLDOWNS, provider change, and fastPreviewOnly must NOT stick on Google Neural 5-Mirror!
+  const reset83 = await new Promise((resolve) => onMsg83({ type: "RESET_COOLDOWNS" }, {}, resolve));
+  assert.strictEqual(reset83.ok, true);
+  const statsAfterReset83 = await new Promise((resolve) => onMsg83({ type: "GET_ENGINE_STATS" }, {}, resolve));
+  assert.strictEqual(statsAfterReset83.stats.lastProvider, "gemini", "Sau Reset Cooldown, lastProvider phải tự hồi về gemini, không dính Google Neural 5-Mirror!");
+
+  // fastPreviewOnly must NEVER clobber lastProvider back to gtx
+  const prev83 = await ctx83.handleTranslate("Fast preview subtitle line", "Test Video", 83, true);
+  assert.strictEqual(prev83.provider, "gtx");
+  const statsAfterPrev83 = await new Promise((resolve) => onMsg83({ type: "GET_ENGINE_STATS" }, {}, resolve));
+  assert.strictEqual(statsAfterPrev83.stats.lastProvider, "gemini", "fastPreviewOnly KHÔNG được ghi đè engineStats.lastProvider thành gtx!");
+
+  // Changing provider via storage onChanged immediately clears stale gtx
+  ctx83.healStaleFallbackProvider(null, { forceProvider: "gtx" });
+  assert.strictEqual((await new Promise((r) => onMsg83({ type: "GET_ENGINE_STATS" }, {}, r))).stats.lastProvider, "gemini", "GET_ENGINE_STATS phải tự chữa lastProvider='gtx' khi key đang khỏe!");
+  if (storageChangeCb83) {
+    store83.provider = "groq";
+    storageChangeCb83({ provider: { oldValue: "gtx", newValue: "groq" } }, "local");
+    const statsAfterProvChange83 = await new Promise((r) => onMsg83({ type: "GET_ENGINE_STATS" }, {}, r));
+    assert.strictEqual(statsAfterProvChange83.stats.lastProvider, "groq", "Đổi provider trong Popup phải cập nhật ngay engineStats.lastProvider!");
+  }
+
+  // OpenAI :free model cooldown parsing must preserve full model name (not truncated to 'free')
+  const orTestKey83 = mockKey("openrouter", "testcolonfree83");
+  const ctxOai83 = createSandbox({
+    fetch: async (url) => {
+      if (String(url).includes("/models")) {
+        return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "google/gemma-4-31b-it:free" }] } });
+      }
+      return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "Rate limit" } } });
+    }
+  });
+  loadModule(ctxOai83, "utils/storage.js");
+  loadModule(ctxOai83, "api/openai.js");
+  await ctxOai83.VieOpenAI.translateWithOpenAIAuto({
+    text: "Hi",
+    baseUrl: "https://openrouter.ai/api/v1",
+    apiKey: orTestKey83,
+    preferredModel: "google/gemma-4-31b-it:free"
+  }).catch(() => {});
+  const oaiCd83 = ctxOai83.VieOpenAI.getCooldownStatus(orTestKey83);
+  assert.strictEqual(oaiCd83.models[0]?.model, "google/gemma-4-31b-it:free", "OpenAI getCooldownStatus phải giữ nguyên tên model chứa ':free'!");
+
+  // Verify popup.js & content.js guards
+  const popupSrc83 = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
+  const contentSrc83 = fs.readFileSync(path.join(ROOT_DIR, "content/content.js"), "utf8");
+  assert.ok(popupSrc83.includes("isStaleGtx") && popupSrc83.includes("Tự hồi AI sau") && popupSrc83.includes("scheduleEngineHealthAutoRefresh"), "popup.js phải chống dính Google Neural 5-Mirror và tự đếm ngược hồi AI!");
+  assert.ok(contentSrc83.includes("lastGtxSwitchToastAt") && contentSrc83.includes("lastFreeAiSwitchToastAt"), "content.js phải chống lặp thông báo chuyển sang Google Neural 5-Mirror!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 83 (Xoay hết model khỏe >5 model, Free AI dự phòng & diệt lỗi dính/lặp Google Neural 5-Mirror) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 83 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 process.exit(0);
 
 })();

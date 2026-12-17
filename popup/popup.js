@@ -1022,19 +1022,46 @@ document.addEventListener("DOMContentLoaded", async () => {
     poolHealthList.innerHTML = rowsHtml + exhaustedNote;
   }
 
+  let engineHealthAutoTimer = null;
+  function scheduleEngineHealthAutoRefresh(active) {
+    if (engineHealthAutoTimer) {
+      clearTimeout(engineHealthAutoTimer);
+      engineHealthAutoTimer = null;
+    }
+    if (!active) return;
+    engineHealthAutoTimer = setTimeout(() => {
+      engineHealthAutoTimer = null;
+      refreshEngineHealth();
+    }, 5000);
+  }
+  window.addEventListener("unload", () => scheduleEngineHealthAutoRefresh(false));
+
   function refreshEngineHealth() {
     if (!engineHealthText) return;
     chrome.runtime.sendMessage({ type: "GET_ENGINE_STATS" }, (res) => {
       if (chrome.runtime.lastError || !res?.ok) return;
       const st = res.stats || {};
       const selectedProv = providerSelect?.value || "gemini";
-      const rawProv = st.totalTranslated > 0 && st.lastProvider ? st.lastProvider : selectedProv;
+      const poolItems = Array.isArray(res.poolHealth) ? res.poolHealth : [];
+      const hasHealthyKey = poolItems.some((x) => x && x.healthy);
+      const allKeysCooling = poolItems.length > 0 && poolItems.every((x) => !x.healthy);
+      const isStaleGtx =
+        st.lastProvider === "gtx" &&
+        selectedProv !== "gtx" &&
+        (hasHealthyKey || selectedProv === "ollama" || (selectedProv === "free_ai" && !allKeysCooling));
+      const rawProv =
+        !isStaleGtx && st.totalTranslated > 0 && st.lastProvider ? st.lastProvider : selectedProv;
       const friendlyName = FRIENDLY_PROVIDER_NAMES[rawProv] || rawProv;
       const lastInfo =
         st.lastModel && rawProv === st.lastProvider && rawProv !== "gtx"
           ? `${friendlyName} (${st.lastModel})`
           : friendlyName;
-      engineHealthText.textContent = `⚡ ${lastInfo} • Đã dịch: ${st.totalTranslated || 0} • Cache: ${res.cacheSize || 0}`;
+      const earliestSec = Number(res.earliestCooldownSec) || 0;
+      const recoveryHint =
+        allKeysCooling && selectedProv !== "gtx" && earliestSec > 0
+          ? ` (Tự hồi AI sau ${formatCooldownTimer(earliestSec)})`
+          : "";
+      engineHealthText.textContent = `⚡ ${lastInfo}${recoveryHint} • Đã dịch: ${st.totalTranslated || 0} • Cache: ${res.cacheSize || 0}`;
       const hasAnyCooldown = (Number(res.cooldownKeysCount) || 0) > 0 || (Number(res.cooldownModelsCount) || 0) > 0;
       if (resetCooldownBtn) {
         resetCooldownBtn.style.display = hasAnyCooldown ? "inline-flex" : "none";
@@ -1045,6 +1072,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         togglePoolHealthBtn.textContent = total > 0 ? (down > 0 ? `🔑 Pool (${total - down}/${total})` : `🔑 Pool (${total})`) : "🔑 Pool";
       }
       renderPoolHealthMatrix(res.poolHealth || [], null, res.exhaustedModelPools || []);
+      scheduleEngineHealthAutoRefresh(hasAnyCooldown);
     });
   }
   refreshEngineHealth();
@@ -2102,6 +2130,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     triggerToadHop();
     triggerMicroToast(`🤖 Model: ${m}`);
     showStatus(`✓ Đã chọn model [${m}]. Nếu model lỗi, Cóc tự chuyển sang model khác!`, "ok");
+    refreshEngineHealth();
   });
 
   function applyImportedKeyList(rawText, requirePrimaryChange = false) {

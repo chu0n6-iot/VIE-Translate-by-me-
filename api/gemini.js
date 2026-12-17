@@ -50,6 +50,69 @@
     cooldownGeminiModels.set(`${apiKey}:${modelId}`, Date.now() + durationMs);
   }
 
+  function isUnavailableModelError(err) {
+    if (!err) return false;
+    if (err.status === 404) return true;
+    const msg = String(err.message || "");
+    return err.status === 400 && /not found|is not supported for generateContent|does not exist|model.*not available/i.test(msg);
+  }
+
+  function computeGeminiCooldownMs(err) {
+    if (!err) return 120000;
+    if (err.isNetworkError || err.isTransientNetwork || err.isTimeout || err.name === "AbortError") {
+      return 20000;
+    }
+    if (isUnavailableModelError(err)) return 3600000;
+    if (isBillingRequiredError(err)) return 3600000;
+    const msg = String(err.message || "");
+    const retryMatch = msg.match(/retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds|m|min|minutes)?/i);
+    if (retryMatch) {
+      const val = Number(retryMatch[1]);
+      const unit = String(retryMatch[2] || "s").toLowerCase();
+      if (Number.isFinite(val) && val > 0) {
+        const ms = unit.startsWith("ms") ? val : unit.startsWith("m") ? val * 60000 : val * 1000;
+        return Math.max(15000, Math.min(600000, Math.ceil(ms + 2000)));
+      }
+    }
+    const isQuota =
+      err.isQuotaExceeded ||
+      err.status === 429 ||
+      /quota|resource_exhausted|rate_limit|429/i.test(msg);
+    if (isQuota) {
+      const isDailyOrZero =
+        /per\s*day|daily|GenerateRequestsPerDay|limit:\s*0|free_tier_requests.*day|exceeded your current quota.*billing/i.test(msg);
+      return isDailyOrZero ? 1800000 : 90000;
+    }
+    return 120000;
+  }
+
+  function getShortestModelCooldownMs(apiKey = "") {
+    const clean = String(apiKey || "").trim();
+    const prefix = clean ? `${clean}:` : "";
+    const now = Date.now();
+    let minMs = Infinity;
+    for (const [k, until] of cooldownGeminiModels.entries()) {
+      if (!until || until <= now) {
+        cooldownGeminiModels.delete(k);
+        continue;
+      }
+      if (prefix && !k.startsWith(prefix)) continue;
+      const rem = until - now;
+      if (rem < minMs) minMs = rem;
+    }
+    return Number.isFinite(minMs) ? Math.max(1000, minMs) : 0;
+  }
+
+  function hasHealthyModels(apiKey, excludeModels = null) {
+    const clean = String(apiKey || "").trim();
+    if (!clean) return false;
+    const excludedSet = excludeModels instanceof Set
+      ? excludeModels
+      : new Set(Array.isArray(excludeModels) ? excludeModels : []);
+    const list = discoveredGeminiModelsByKey.get(clean) || FALLBACK_GEMINI_MODELS;
+    return list.some((m) => m && !excludedSet.has(m) && !isModelInCooldown(clean, m));
+  }
+
   function getCooldownStatus(apiKey = "") {
     const clean = String(apiKey || "").trim();
     const prefix = clean ? `${clean}:` : "";
@@ -376,17 +439,16 @@
       root.VieStorage?.parseBatchTranslations ||
       ((raw) => raw.split("\n").map((l) => l.replace(/^\d+[\.\)]\s*/, "").trim()).filter(Boolean));
 
-    const MAX_ATTEMPTS = 5;
-    let attempts = 0;
+    const MAX_SLOW_FAILURES = 2;
+    let slowFailures = 0;
     let lastErr = null;
+    let quotaErr = null;
     let billingErr = null;
     const exhaustedModels = [];
     const initialModel =
       (preferredModel && preferredModel !== "auto" ? preferredModel : stickyModel) || ordered[0] || "";
     for (const m of ordered) {
       if (isModelInCooldown(apiKey, m)) continue;
-      if (attempts >= MAX_ATTEMPTS) break;
-      attempts++;
 
       const isGemma = m.toLowerCase().startsWith("gemma");
       const modelGenConfig = { ...generationConfig };
@@ -419,8 +481,12 @@
           throw new Error("Gemini returned empty or refused output.");
         }
         lastWorkingModelByKey.set(apiKey, m);
+        const initialCooledOrExcluded =
+          Boolean(initialModel && initialModel !== m && (isModelInCooldown(apiKey, initialModel) || excludedSet.has(initialModel)));
         const switchedFromModel =
-          (exhaustedModels.length > 0 || (preferredModel && preferredModel !== "auto" && m !== preferredModel)) &&
+          (exhaustedModels.length > 0 ||
+            initialCooledOrExcluded ||
+            (preferredModel && preferredModel !== "auto" && m !== preferredModel)) &&
           initialModel &&
           initialModel !== m
             ? initialModel
@@ -444,20 +510,33 @@
           isBillingRequiredError(err) ||
           err.status === 429 ||
           /quota|resource_exhausted|429/i.test(err.message || "");
-        if (isQuotaOrBilling || err.status === 503) {
+        if (isQuotaOrBilling && !quotaErr) quotaErr = err;
+        if ((isQuotaOrBilling || err.status === 503) && !isUnavailableModelError(err)) {
           if (!exhaustedModels.includes(m)) exhaustedModels.push(m);
         }
-        markModelCooldown(apiKey, m, isQuotaOrBilling ? 3600000 : 120000);
+        markModelCooldown(apiKey, m, computeGeminiCooldownMs(err));
+        if (err?.isNetworkError || err?.isTransientNetwork || err?.isTimeout || err?.name === "AbortError") {
+          slowFailures++;
+          if (slowFailures >= MAX_SLOW_FAILURES) break;
+        }
       }
     }
-    if (billingErr || lastErr) {
-      const outErr = billingErr || lastErr;
+    const anyHealthyLeft = ordered.some((m) => !isModelInCooldown(apiKey, m));
+    if (billingErr || quotaErr || lastErr) {
+      const outErr = billingErr || quotaErr || lastErr;
       if (exhaustedModels.length) outErr.exhaustedModels = exhaustedModels;
+      if (!anyHealthyLeft && !isInvalidKeyError(outErr)) {
+        outErr.allModelsCoolingDown = true;
+        outErr.shortestCooldownMs = getShortestModelCooldownMs(apiKey);
+      } else if (anyHealthyLeft && !isInvalidKeyError(outErr) && !isBillingRequiredError(outErr)) {
+        outErr.hasHealthyModelsRemaining = true;
+      }
       throw outErr;
     }
     const cd = new Error("All Gemini models are cooling down (quota).");
     cd.isQuotaExceeded = true;
     cd.allModelsCoolingDown = true;
+    cd.shortestCooldownMs = getShortestModelCooldownMs(apiKey);
     if (exhaustedModels.length) cd.exhaustedModels = exhaustedModels;
     throw cd;
   }
@@ -558,12 +637,7 @@
         lastErr = err;
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
-        const isQuota =
-          err?.isQuotaExceeded ||
-          isBillingRequiredError(err) ||
-          err?.status === 429 ||
-          /quota|resource_exhausted|429/i.test(err?.message || "");
-        markModelCooldown(geminiKey, m, isQuota ? 3600000 : 120000);
+        markModelCooldown(geminiKey, m, computeGeminiCooldownMs(err));
       }
     }
     const surfErr = billingErr || lastErr;
@@ -648,12 +722,7 @@
         }
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
-        const isQuotaOrBilling =
-          err?.isQuotaExceeded ||
-          isBillingRequiredError(err) ||
-          err?.status === 429 ||
-          /quota|resource_exhausted|429/i.test(err?.message || "");
-        markModelCooldown(geminiKey, m, isQuotaOrBilling ? 3600000 : 120000);
+        markModelCooldown(geminiKey, m, computeGeminiCooldownMs(err));
       }
     }
     if (billingErr || lastErr) throw billingErr || lastErr;
@@ -710,8 +779,9 @@
           : out;
       } catch (err) {
         if (isInvalidKeyError(err)) break;
-        if (err && (err.isQuotaExceeded || isBillingRequiredError(err))) markModelCooldown(apiKey, m, 3600000);
-        else if (!/bad json|JSON/i.test(String(err && err.message))) markModelCooldown(apiKey, m, 60000);
+        if (!/bad json|JSON/i.test(String(err && err.message))) {
+          markModelCooldown(apiKey, m, computeGeminiCooldownMs(err));
+        }
       }
     }
     throw new Error("Không thể tra từ lúc này.");
@@ -760,8 +830,7 @@
         return { ok: true, ...parsed, provider: "gemini", modelUsed: m };
       } catch (err) {
         if (isInvalidKeyError(err)) break;
-        if (err && (err.isQuotaExceeded || isBillingRequiredError(err))) markModelCooldown(apiKey, m, 3600000);
-        else markModelCooldown(apiKey, m, 120000);
+        markModelCooldown(apiKey, m, computeGeminiCooldownMs(err));
       }
     }
     throw new Error("Không thể phân tích ngữ cảnh lúc này.");
@@ -895,7 +964,7 @@
     return ordered;
   }
 
-  async function translateMangaRegions({ imageBase64, mimeType = "image/jpeg", regions = [], previousLines = [], apiKey, preferredModel = "auto", targetLang = "vi", translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", glossary = [], seriesTitle = "", chapterLabel = "", pageTitle = "" }) {
+  async function translateMangaRegions({ imageBase64, mimeType = "image/jpeg", regions = [], previousLines = [], apiKey, preferredModel = "auto", excludeModels = null, targetLang = "vi", translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", glossary = [], seriesTitle = "", chapterLabel = "", pageTitle = "" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const prompt = root.VieStorage?.buildMangaRefinePrompt
       ? root.VieStorage.buildMangaRefinePrompt({
@@ -911,10 +980,18 @@
           seriesPronouns
         })
       : `Dịch lời thoại manga sang ${targetLang} sát nguyên tác. Trả về JSON: {"regions":[{"index":0,"text":"...","type":"dialogue","font":"normal"}]}\n${JSON.stringify(regions)}`;
-    const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
+    const excludedSet = excludeModels instanceof Set
+      ? excludeModels
+      : new Set(Array.isArray(excludeModels) ? excludeModels : []);
+    const allCandidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
+    const candidates = allCandidates.filter((m) => !excludedSet.has(m));
     let lastErr = null;
+    let quotaErr = null;
     let billingErr = null;
-    for (const m of candidates.slice(0, 5)) {
+    let slowFailures = 0;
+    const exhaustedModels = [];
+    const initialModel = (preferredModel && preferredModel !== "auto" ? preferredModel : allCandidates[0]) || "";
+    for (const m of candidates) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
         const body = {
@@ -930,7 +1007,11 @@
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
         if (!parsed || !Array.isArray(parsed.regions)) throw new Error("Manga translation JSON invalid.");
         lastWorkingModelByKey.set(apiKey, m);
-        return { ok: true, regions: parsed.regions, modelUsed: m };
+        const switchedFromModel =
+          initialModel && initialModel !== m && (exhaustedModels.length > 0 || isModelInCooldown(apiKey, initialModel) || excludedSet.has(initialModel))
+            ? initialModel
+            : "";
+        return { ok: true, regions: parsed.regions, modelUsed: m, switchedFromModel, exhaustedModels };
       } catch (err) {
         lastErr = err;
         if (lastWorkingModelByKey.get(apiKey) === m) {
@@ -938,14 +1019,35 @@
         }
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
         if (isInvalidKeyError(err)) break;
-        const isQuotaOrBilling = err.isQuotaExceeded || isBillingRequiredError(err) || /quota|429/i.test(err.message || "");
-        markModelCooldown(apiKey, m, isQuotaOrBilling ? 3600000 : err?.isNetworkError ? 15000 : 120000);
+        const isQuotaOrBilling =
+          err.isQuotaExceeded ||
+          isBillingRequiredError(err) ||
+          err.status === 429 ||
+          /quota|resource_exhausted|429/i.test(err.message || "");
+        if (isQuotaOrBilling && !quotaErr) quotaErr = err;
+        if ((isQuotaOrBilling || err.status === 503) && !isUnavailableModelError(err)) {
+          if (!exhaustedModels.includes(m)) exhaustedModels.push(m);
+        }
+        markModelCooldown(apiKey, m, computeGeminiCooldownMs(err));
+        if (err?.isNetworkError || err?.isTransientNetwork || err?.isTimeout || err?.name === "AbortError") {
+          slowFailures++;
+          if (slowFailures >= 2) break;
+        }
       }
     }
-    throw billingErr || lastErr || new Error("Không thể dịch manga bằng Gemini.");
+    const anyHealthyLeft = candidates.some((m) => !isModelInCooldown(apiKey, m));
+    const outErr = billingErr || quotaErr || lastErr || new Error("Không thể dịch manga bằng Gemini.");
+    if (exhaustedModels.length) outErr.exhaustedModels = exhaustedModels;
+    if (!anyHealthyLeft && !isInvalidKeyError(outErr)) {
+      outErr.allModelsCoolingDown = true;
+      outErr.shortestCooldownMs = getShortestModelCooldownMs(apiKey);
+    } else if (anyHealthyLeft && !isInvalidKeyError(outErr) && !isBillingRequiredError(outErr)) {
+      outErr.hasHealthyModelsRemaining = true;
+    }
+    throw outErr;
   }
 
-  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, preferredModel = "auto", targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", seriesTitle = "", chapterLabel = "", pageTitle = "" }) {
+  async function scanMangaPage({ imageBase64, mimeType = "image/jpeg", apiKey, preferredModel = "auto", excludeModels = null, targetLang = "vi", previousLines = [], glossary = [], translationStyle = "natural", pronounStyle = "auto", seriesPronouns = "", seriesTitle = "", chapterLabel = "", pageTitle = "" }) {
     if (!imageBase64) throw new Error("Không có dữ liệu ảnh truyện.");
     const prompt = root.VieStorage?.buildMangaOcrPrompt
       ? root.VieStorage.buildMangaOcrPrompt({
@@ -961,10 +1063,18 @@
           compact: false
         })
       : `Analyze this comic page and return ONLY JSON {"language":"ja","readingOrder":"rtl","regions":[{"x":0,"y":0,"w":100,"h":100,"text":"","translation":"","confidence":0.9,"type":"dialogue","font":"normal","kind":"bubble","bgTone":"light","shape":"oval"}]}`;
-    const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
+    const excludedSet = excludeModels instanceof Set
+      ? excludeModels
+      : new Set(Array.isArray(excludeModels) ? excludeModels : []);
+    const allCandidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey, preferredModel);
+    const candidates = allCandidates.filter((m) => !excludedSet.has(m));
     let lastErr = null;
+    let quotaErr = null;
     let billingErr = null;
-    for (const m of candidates.slice(0, 5)) {
+    let slowFailures = 0;
+    const exhaustedModels = [];
+    const initialModel = (preferredModel && preferredModel !== "auto" ? preferredModel : allCandidates[0]) || "";
+    for (const m of candidates) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
         const body = {
@@ -980,12 +1090,18 @@
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
         if (!parsed || !Array.isArray(parsed.regions)) throw new Error("OCR JSON không hợp lệ.");
         lastWorkingModelByKey.set(apiKey, m);
+        const switchedFromModel =
+          initialModel && initialModel !== m && (exhaustedModels.length > 0 || isModelInCooldown(apiKey, initialModel) || excludedSet.has(initialModel))
+            ? initialModel
+            : "";
         return {
           ok: true,
           ...parsed,
           readingOrder: parsed.readingOrder === "rtl" ? "rtl" : parsed.readingOrder === "ltr" ? "ltr" : (/^(ja|zh)/i.test(parsed.language || "") ? "rtl" : "ltr"),
           regions: sanitizeMangaRegions(parsed.regions),
-          modelUsed: m
+          modelUsed: m,
+          switchedFromModel,
+          exhaustedModels
         };
       } catch (err) {
         lastErr = err;
@@ -999,10 +1115,27 @@
           isBillingRequiredError(err) ||
           err.status === 429 ||
           /quota|resource_exhausted|429/i.test(err.message || "");
-        markModelCooldown(apiKey, m, isQuota ? 3600000 : err?.isNetworkError ? 15000 : 120000);
+        if (isQuota && !quotaErr) quotaErr = err;
+        if ((isQuota || err.status === 503) && !isUnavailableModelError(err)) {
+          if (!exhaustedModels.includes(m)) exhaustedModels.push(m);
+        }
+        markModelCooldown(apiKey, m, computeGeminiCooldownMs(err));
+        if (err?.isNetworkError || err?.isTransientNetwork || err?.isTimeout || err?.name === "AbortError") {
+          slowFailures++;
+          if (slowFailures >= 2) break;
+        }
       }
     }
-    throw billingErr || lastErr || new Error("Không thể OCR trang truyện lúc này.");
+    const anyHealthyLeft = candidates.some((m) => !isModelInCooldown(apiKey, m));
+    const outErr = billingErr || quotaErr || lastErr || new Error("Không thể OCR trang truyện lúc này.");
+    if (exhaustedModels.length) outErr.exhaustedModels = exhaustedModels;
+    if (!anyHealthyLeft && !isInvalidKeyError(outErr)) {
+      outErr.allModelsCoolingDown = true;
+      outErr.shortestCooldownMs = getShortestModelCooldownMs(apiKey);
+    } else if (anyHealthyLeft && !isInvalidKeyError(outErr) && !isBillingRequiredError(outErr)) {
+      outErr.hasHealthyModelsRemaining = true;
+    }
+    throw outErr;
   }
 
   async function scanAndTranslateVisualText({ imageBase64, mimeType = "image/jpeg", apiKey, videoTitle = "", targetLang = "vi" }) {
@@ -1025,9 +1158,12 @@ Trả về JSON duy nhất (không bọc code block markdown):
   "nuance": "giải thích ngắn gọn ý nghĩa bối cảnh của đoạn chữ này đối với tình tiết câu chuyện"
 }`;
 
-    const candidates = await discoverGeminiModels(apiKey);
+    const candidates = orderGeminiCandidates(await discoverGeminiModels(apiKey), apiKey);
     let lastErr = null;
+    let quotaErr = null;
     let billingErr = null;
+    let slowFailures = 0;
+    const exhaustedModels = [];
     for (const m of candidates) {
       if (isModelInCooldown(apiKey, m)) continue;
       try {
@@ -1053,7 +1189,8 @@ Trả về JSON duy nhất (không bọc code block markdown):
           ? root.VieStorage.parseJsonSafe(raw)
           : JSON.parse(raw.replace(/```json|```/g, "").trim());
         if (!parsed) throw new Error("Visual OCR JSON invalid.");
-        return { ok: true, ...parsed, modelUsed: m };
+        lastWorkingModelByKey.set(apiKey, m);
+        return { ok: true, ...parsed, modelUsed: m, exhaustedModels };
       } catch (err) {
         lastErr = err;
         if (isBillingRequiredError(err) && !billingErr) billingErr = err;
@@ -1063,16 +1200,36 @@ Trả về JSON duy nhất (không bọc code block markdown):
           isBillingRequiredError(err) ||
           err.status === 429 ||
           /quota|resource_exhausted|429/i.test(err.message || "");
-        markModelCooldown(apiKey, m, isQuota ? 3600000 : 120000);
+        if (isQuota && !quotaErr) quotaErr = err;
+        if ((isQuota || err.status === 503) && !isUnavailableModelError(err)) {
+          if (!exhaustedModels.includes(m)) exhaustedModels.push(m);
+        }
+        markModelCooldown(apiKey, m, computeGeminiCooldownMs(err));
+        if (err?.isNetworkError || err?.isTransientNetwork || err?.isTimeout || err?.name === "AbortError") {
+          slowFailures++;
+          if (slowFailures >= 2) break;
+        }
       }
     }
-    throw billingErr || lastErr || new Error("Không thể quét chữ trên màn hình lúc này.");
+    const anyHealthyLeft = candidates.some((m) => !isModelInCooldown(apiKey, m));
+    const outErr = billingErr || quotaErr || lastErr || new Error("Không thể quét chữ trên màn hình lúc này.");
+    if (exhaustedModels.length) outErr.exhaustedModels = exhaustedModels;
+    if (!anyHealthyLeft && !isInvalidKeyError(outErr)) {
+      outErr.allModelsCoolingDown = true;
+      outErr.shortestCooldownMs = getShortestModelCooldownMs(apiKey);
+    } else if (anyHealthyLeft && !isInvalidKeyError(outErr) && !isBillingRequiredError(outErr)) {
+      outErr.hasHealthyModelsRemaining = true;
+    }
+    throw outErr;
   }
 
   root.VieGemini = {
     FALLBACK_GEMINI_MODELS,
     getCooldownStatus,
     resetCooldowns,
+    hasHealthyModels,
+    getShortestModelCooldownMs,
+    computeGeminiCooldownMs,
     discoverGeminiModels,
     callGeminiEndpoint,
     translateWithGeminiAuto,

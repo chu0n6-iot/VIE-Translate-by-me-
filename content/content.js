@@ -546,13 +546,26 @@
 
   let lastModelSwitchToastKey = "";
   let lastModelSwitchToastAt = 0;
+  let lastGtxSwitchToastAt = 0;
+  let lastFreeAiSwitchToastAt = 0;
   function showModelSwitchToast(video, switchInfo) {
     if (!switchInfo || (!switchInfo.to && !switchInfo.provider)) return;
     const now = Date.now();
-    const dedupeKey = `${switchInfo.from || ""}->${switchInfo.to || switchInfo.provider || ""}`;
-    if (dedupeKey === lastModelSwitchToastKey && now - lastModelSwitchToastAt < 45000) return;
-    lastModelSwitchToastKey = dedupeKey;
-    lastModelSwitchToastAt = now;
+    if (switchInfo.provider === "gtx") {
+      if (now - lastGtxSwitchToastAt < 5 * 60 * 1000) return;
+      lastGtxSwitchToastAt = now;
+      hadQuotaFallback = true;
+      lastQuotaToastAt = now;
+    } else if (switchInfo.provider === "free_ai") {
+      if (now - lastFreeAiSwitchToastAt < 3 * 60 * 1000) return;
+      lastFreeAiSwitchToastAt = now;
+      hadQuotaFallback = true;
+    } else {
+      const dedupeKey = `${switchInfo.from || ""}->${switchInfo.to || switchInfo.provider || ""}`;
+      if (dedupeKey === lastModelSwitchToastKey && now - lastModelSwitchToastAt < 45000) return;
+      lastModelSwitchToastKey = dedupeKey;
+      lastModelSwitchToastAt = now;
+    }
 
     const { host, fixed } = resolveToastHost(video);
     if (!host) return;
@@ -565,7 +578,9 @@
     const fromLabel = switchInfo.from ? `${switchInfo.from} ` : "";
     const toLabel = switchInfo.to || switchInfo.provider || "AI dự phòng";
     const text = switchInfo.provider === "gtx"
-      ? `⚡ Pool AI tạm hết lượt — Đã tự chuyển sang ${toLabel} để giữ phụ đề liên tục!`
+      ? `⚡ Pool AI tạm hết lượt — Đã tự chuyển sang ${toLabel} và sẽ tự quay lại AI khi hồi phục!`
+      : switchInfo.provider === "free_ai"
+      ? `⚡ Key AI tạm chạm giới hạn — Tự chuyển sang Free Cloud AI (${toLabel}) giữ phụ đề mượt!`
       : `⚡ Pool ${fromLabel}đã hết lượt ➔ Tự chuyển sang ${toLabel}`;
     const span = document.createElement("span");
     span.textContent = text;
@@ -606,6 +621,8 @@
   }
 
   function handleVideoCooldownRecovered() {
+    lastGtxSwitchToastAt = 0;
+    lastFreeAiSwitchToastAt = 0;
     let evicted = 0;
     for (const [k, entry] of Array.from(localCache.entries())) {
       if (entry && entry.isFallback) {
@@ -852,7 +869,12 @@
           }
           if (!chrome.runtime.lastError && res?.vi) {
             const isFallback = Boolean(res.quotaExhausted || (res.provider === "gtx" && settings.provider !== "gtx"));
-            if (isFallback) hadQuotaFallback = true;
+            if (isFallback) {
+              hadQuotaFallback = true;
+            } else if (res.provider && res.provider !== "gtx") {
+              lastGtxSwitchToastAt = 0;
+              if (res.provider !== "free_ai") lastFreeAiSwitchToastAt = 0;
+            }
             setLocalCache(ck, { vi: res.vi, sub2: res.sub2 || "", isFallback });
             if (currentSeq < (state.lastRenderedSeq || 0) || currentSeq < (state.lastFinalRenderedSeq || 0)) return;
             state.lastRenderedSeq = currentSeq;
