@@ -1,4 +1,4 @@
-# VIE-Translate — Windows One-Click Installer / Updater (No Git Required)
+# VIE-Translate - Windows One-Click Installer / Updater (No Git Required)
 # Downloads the latest clean package from GitHub Releases (with main.zip fallback)
 # and extracts to %USERPROFILE%\VIE-Translate-by-me- so your Extension ID & settings stay intact on update.
 

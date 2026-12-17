@@ -9016,7 +9016,116 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 79 (ClipboardWrite, Auto-Update Input UI & Multi-Layer Copy Fallback) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 79 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 80. Test Windows PowerShell 5.1 Encoding, Parser Safety & Daemon Guards ---
+console.log("8️⃣0️⃣ Kiểm tra script Windows (.ps1/.bat) thuần ASCII, không vỡ chuỗi trên PowerShell 5.1 và tránh stub WindowsApps...");
+await (async () => {
+  const winScripts = [
+    "tools/auto_update_windows.ps1",
+    "tools/install_windows.ps1",
+    "tools/build_zip.ps1",
+    "tools/enable_auto_update.bat",
+    "tools/disable_auto_update.bat",
+    "tools/install.bat"
+  ];
+  for (const rel of winScripts) {
+    const buf = fs.readFileSync(path.join(ROOT_DIR, rel));
+    const nonAsciiIdx = buf.findIndex((b) => b >= 0x80);
+    assert.strictEqual(
+      nonAsciiIdx,
+      -1,
+      `${rel} chứa byte non-ASCII tại offset ${nonAsciiIdx} — dễ bị PowerShell 5.1 đọc sai Windows-1252 (vd ✓ -> âœ“) gây ParserError!`
+    );
+  }
+
+  function verifyPs1Balanced(rel) {
+    const src = fs.readFileSync(path.join(ROOT_DIR, rel), "ascii");
+    let i = 0;
+    const n = src.length;
+    const stack = [];
+    let inSq = false;
+    let inDq = false;
+    let inHereDq = false;
+    let inHereSq = false;
+    while (i < n) {
+      const ch = src[i];
+      const nxt = i + 1 < n ? src[i + 1] : "";
+      if (inHereDq) {
+        if (ch === "\n" && src.slice(i + 1, i + 3) === '"@') {
+          inHereDq = false;
+          i += 3;
+          continue;
+        }
+        i++;
+        continue;
+      }
+      if (inHereSq) {
+        if (ch === "\n" && src.slice(i + 1, i + 3) === "'@") {
+          inHereSq = false;
+          i += 3;
+          continue;
+        }
+        i++;
+        continue;
+      }
+      if (inSq) {
+        if (ch === "'") {
+          if (nxt === "'") { i += 2; continue; }
+          inSq = false;
+        }
+        i++;
+        continue;
+      }
+      if (inDq) {
+        if (ch === "`" && i + 1 < n) { i += 2; continue; }
+        if (ch === '"') {
+          if (nxt === '"') { i += 2; continue; }
+          inDq = false;
+        }
+        i++;
+        continue;
+      }
+      if (ch === "#") {
+        while (i < n && src[i] !== "\n") i++;
+        continue;
+      }
+      if (ch === "@" && nxt === '"' && (src[i + 2] === "\n" || src[i + 2] === "\r")) {
+        inHereDq = true;
+        i += 2;
+        continue;
+      }
+      if (ch === "@" && nxt === "'" && (src[i + 2] === "\n" || src[i + 2] === "\r")) {
+        inHereSq = true;
+        i += 2;
+        continue;
+      }
+      if (ch === "'") { inSq = true; i++; continue; }
+      if (ch === '"') { inDq = true; i++; continue; }
+      if (ch === "{" || ch === "(" || ch === "[") {
+        stack.push(ch);
+      } else if (ch === "}" || ch === ")" || ch === "]") {
+        const expected = { "{": "}", "(": ")", "[": "]" }[stack.pop()];
+        assert.strictEqual(ch, expected, `${rel} bị lệch cặp ngoặc (kỳ vọng ${expected}, gặp ${ch})!`);
+      }
+      i++;
+    }
+    assert.ok(!inSq && !inDq && !inHereDq && !inHereSq, `${rel} có chuỗi chưa đóng!`);
+    assert.strictEqual(stack.length, 0, `${rel} còn ngoặc chưa đóng: ${stack.join("")}`);
+  }
+
+  verifyPs1Balanced("tools/auto_update_windows.ps1");
+  verifyPs1Balanced("tools/install_windows.ps1");
+  verifyPs1Balanced("tools/build_zip.ps1");
+
+  const ps1Src80 = fs.readFileSync(path.join(ROOT_DIR, "tools/auto_update_windows.ps1"), "utf8");
+  assert.ok(!/\$matches\s*=/.test(ps1Src80), "auto_update_windows.ps1 không được ghi đè biến hệ thống $matches!");
+  assert.ok(ps1Src80.includes("*\\WindowsApps\\*"), "auto_update_windows.ps1 phải bỏ qua stub python.exe của Windows 11 Microsoft Store!");
+  assert.ok(ps1Src80.includes("Out-String).Trim()"), "auto_update_windows.ps1 phải chống lỗi null .Trim() khi chạy git rev-parse!");
+  assert.ok(ps1Src80.includes("http://127.0.0.1:$Port/health"), "auto_update_windows.ps1 phải xác nhận /health sau khi bật dịch vụ nền!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 80 (Windows PS 5.1 Pure-ASCII, Balanced Parser & WindowsApps Guard) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 80 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 process.exit(0);
 
 })();

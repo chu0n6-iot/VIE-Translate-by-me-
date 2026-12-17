@@ -1,4 +1,4 @@
-# VIE-Translate — Windows Zero-Admin GitHub Auto-Updater & Background Bridge
+# VIE-Translate - Windows Zero-Admin GitHub Auto-Updater & Background Bridge
 # Usage:
 #   1) One-liner setup in PowerShell:
 #      irm https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/auto_update_windows.ps1 | iex
@@ -34,7 +34,7 @@ if ($Uninstall) {
   if (Test-Path $StartupVbs) {
     Remove-Item -Path $StartupVbs -Force -ErrorAction SilentlyContinue
   }
-  Write-Host "[✓] Da tat va go bo VIE-Translate Auto-Update chay ngam." -ForegroundColor Green
+  Write-Host "[OK] Da tat va go bo VIE-Translate Auto-Update chay ngam." -ForegroundColor Green
   exit 0
 }
 
@@ -66,8 +66,8 @@ function Find-ExtensionDirectory {
       try {
         $raw = Get-Content -Path $pf.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
         if (-not $raw -or ($raw -notmatch "VIE-Translate")) { continue }
-        $matches = [regex]::Matches($raw, '"path"\s*:\s*"([^"]+)"')
-        foreach ($m in $matches) {
+        $pathMatches = [regex]::Matches($raw, '"path"\s*:\s*"([^"]+)"')
+        foreach ($m in $pathMatches) {
           $candidate = $m.Groups[1].Value -replace '\\\\', '\'
           $mf = Join-Path $candidate "manifest.json"
           if (Test-Path $mf) {
@@ -104,7 +104,8 @@ function Sync-ExtensionFolder {
   $oldSha = ""
   $shaFile = Join-Path $Dir ".vie_synced_sha"
   if (Test-Path $shaFile) {
-    $oldSha = (Get-Content -Path $shaFile -Raw -ErrorAction SilentlyContinue).Trim()
+    $rawSha = Get-Content -Path $shaFile -Raw -ErrorAction SilentlyContinue
+    if ($rawSha) { $oldSha = ([string]$rawSha).Trim() }
   }
 
   if ((Test-Path $gitDir) -and $gitExe) {
@@ -112,13 +113,14 @@ function Sync-ExtensionFolder {
       if ((Test-Path (Join-Path $gitDir "rebase-merge")) -or (Test-Path (Join-Path $gitDir "rebase-apply"))) {
         & git -C $Dir rebase --abort 2>$null | Out-Null
       }
-      $oldSha = (& git -C $Dir rev-parse HEAD 2>$null).Trim()
+      $oldSha = ((& git -C $Dir rev-parse HEAD 2>$null) | Out-String).Trim()
       & git -C $Dir fetch origin $Branch 2>$null | Out-Null
       if ($LASTEXITCODE -ne 0) {
         return @{ ok = $false; mode = "git"; error = "Git fetch failed" }
       }
-      $targetSha = (& git -C $Dir rev-parse "origin/$Branch" 2>$null).Trim()
+      $targetSha = ((& git -C $Dir rev-parse "origin/$Branch" 2>$null) | Out-String).Trim()
       if ($oldSha -and $targetSha -and ($oldSha -eq $targetSha)) {
+        Set-Content -Path $shaFile -Value $targetSha -Encoding UTF8 -NoNewline -ErrorAction SilentlyContinue
         return @{ ok = $true; updated = $false; mode = "git"; oldSha = $oldSha; newSha = $targetSha }
       }
       & git -C $Dir merge --ff-only "origin/$Branch" 2>$null | Out-Null
@@ -129,7 +131,7 @@ function Sync-ExtensionFolder {
           return @{ ok = $false; updated = $false; mode = "git"; conflict = $true; oldSha = $oldSha; newSha = $oldSha; error = "Git pull/rebase conflict; rebase aborted cleanly" }
         }
       }
-      $newSha = (& git -C $Dir rev-parse HEAD 2>$null).Trim()
+      $newSha = ((& git -C $Dir rev-parse HEAD 2>$null) | Out-String).Trim()
       if ($newSha) {
         Set-Content -Path $shaFile -Value $newSha -Encoding UTF8 -NoNewline -ErrorAction SilentlyContinue
         return @{ ok = $true; updated = ($newSha -ne $oldSha); mode = "git"; oldSha = $oldSha; newSha = $newSha }
@@ -183,14 +185,21 @@ function Sync-ExtensionFolder {
 $ExtDir = Find-ExtensionDirectory -HintDir $TargetDir
 
 if ($Daemon) {
-  # If Python 3 is installed, delegate directly to tools\auto_updater.py
+  # If a real Python 3 (not the Windows 11 Microsoft Store stub in WindowsApps) is installed, delegate to tools\auto_updater.py
   $pyScript = Join-Path $ExtDir "tools\auto_updater.py"
-  $pyw = Get-Command pythonw -ErrorAction SilentlyContinue
-  $py = Get-Command python -ErrorAction SilentlyContinue
-  if ((Test-Path $pyScript) -and ($pyw -or $py)) {
-    $exe = if ($pyw) { $pyw.Source } else { $py.Source }
-    & $exe $pyScript --dir $ExtDir --port $Port
-    exit 0
+  if (Test-Path $pyScript) {
+    $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($pyCmd -and $pyCmd.Source -and ($pyCmd.Source -notlike "*\WindowsApps\*")) {
+      $pyValid = $false
+      try {
+        & $pyCmd.Source -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { $pyValid = $true }
+      } catch {}
+      if ($pyValid) {
+        & $pyCmd.Source $pyScript --dir $ExtDir --port $Port
+        if ($LASTEXITCODE -eq 0) { exit 0 }
+      }
+    }
   }
 
   # Pure PowerShell fallback daemon (zero Python/Git needed, zero admin needed via loopback TcpListener!)
@@ -263,7 +272,8 @@ if ($Daemon) {
             $respObj = @{ ok = $false; error = "Missing X-VIE-Updater header or extension Origin" }
           } else {
             $shaFile = Join-Path $ExtDir ".vie_synced_sha"
-            $curSha = if (Test-Path $shaFile) { (Get-Content $shaFile -Raw -ErrorAction SilentlyContinue).Trim() } else { "" }
+            $rawCurSha = if (Test-Path $shaFile) { Get-Content -Path $shaFile -Raw -ErrorAction SilentlyContinue } else { "" }
+            $curSha = if ($rawCurSha) { ([string]$rawCurSha).Trim() } else { "" }
             $respObj = @{ ok = $true; service = "vie-translate-ps-updater"; repoDir = $ExtDir; localSha = $curSha }
           }
         } elseif ($method -eq "POST" -and $path.StartsWith("/pull-update")) {
@@ -328,9 +338,24 @@ Set-Content -Path $StartupVbs -Value $vbsContent -Encoding Unicode
 Write-Host "[3/3] Dang khoi dong dich vu Auto-Sync tren 127.0.0.1:$Port..." -ForegroundColor Cyan
 Stop-ExistingBridge
 Start-Process -FilePath "wscript.exe" -ArgumentList "`"$StartupVbs`"" -WindowStyle Hidden
-Start-Sleep -Seconds 1
+$bridgeReady = $false
+for ($i = 0; $i -lt 6; $i++) {
+  Start-Sleep -Milliseconds 500
+  try {
+    $probe = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/health" -Headers @{ "X-VIE-Updater" = "1" } -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+    if ($probe.StatusCode -eq 200) {
+      $bridgeReady = $true
+      break
+    }
+  } catch {}
+}
 
 Write-Host ""
+if ($bridgeReady) {
+  Write-Host "[OK] Dich vu Auto-Sync da san sang tai http://127.0.0.1:$Port" -ForegroundColor Green
+} else {
+  Write-Host "[i] Dich vu Auto-Sync dang khoi dong ngam (kiem tra lai tren popup sau vai giay)." -ForegroundColor Yellow
+}
 Write-Host "[HOAN TAT] Tu nay moi khi co push moi tren GitHub:" -ForegroundColor Green
 Write-Host "  -> May tu dong keo code moi ve thu muc tien ich" -ForegroundColor White
 Write-Host "  -> Tien ich tu dong Reload & tiem nong vao moi tab dang xem (khong can F5!)" -ForegroundColor White
