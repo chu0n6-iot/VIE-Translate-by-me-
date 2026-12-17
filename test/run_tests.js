@@ -5,6 +5,26 @@
 
 const assert = require("assert");
 
+// Construct synthetic test API keys at runtime so static secret scanners
+// (GitHub Secret Scanning, Gitleaks, TruffleHog) never mistake test fixtures for real secrets.
+const MOCK_KEY_PREFIX = {
+  gemini: ["AI", "za"].join(""),
+  vertex: ["AQ", "."].join(""),
+  groq: ["gsk", "_"].join(""),
+  openrouter: ["sk-or", "-v1-"].join(""),
+  openrouterShort: ["sk", "-or-"].join(""),
+  github: ["ghp", "_"].join(""),
+  cerebras: ["csk", "-"].join(""),
+  huggingface: ["hf", "_"].join(""),
+  nvidia: ["nvapi", "-"].join(""),
+  openai: ["sk", "-"].join("")
+};
+function mockKey(kind, suffix) {
+  const prefix = MOCK_KEY_PREFIX[kind];
+  if (!prefix) throw new Error(`Unknown mockKey kind: ${kind}`);
+  return `${prefix}${suffix}`;
+}
+
 console.log("🧪 Đang chạy bộ kiểm tra toàn diện cho VIE-Translate...\n");
 (async function runAllTests() {
 
@@ -245,9 +265,9 @@ function detectProviderFromKey(key) {
   return "";
 }
 
-assert.strictEqual(detectProviderFromKey("AIzaSyB_1234567890abcdef"), "gemini", "Key AIza... phải nhận là Gemini!");
-assert.strictEqual(detectProviderFromKey("AQ.customVertexKey123"), "gemini", "Key AQ... phải nhận là Gemini!");
-assert.strictEqual(detectProviderFromKey("gsk_9876543210zyxwvuts"), "groq", "Key gsk_... phải nhận là Groq!");
+assert.strictEqual(detectProviderFromKey(mockKey("gemini", "MockSample01")), "gemini", "Key AIza... phải nhận là Gemini!");
+assert.strictEqual(detectProviderFromKey(mockKey("vertex", "MockVertex01")), "gemini", "Key AQ... phải nhận là Gemini!");
+assert.strictEqual(detectProviderFromKey(mockKey("groq", "MockSample01")), "groq", "Key gsk_... phải nhận là Groq!");
 assert.strictEqual(detectProviderFromKey("sk-unknown"), "", "Key không rõ định dạng không được nhận nhầm!");
 
 function buildKeyPool(settings, rawKey) {
@@ -1522,10 +1542,11 @@ await (async () => {
 console.log("2️⃣7️⃣ Kiểm tra background.js v1.0.0 (Multi-provider Lookup/Explain, Telemetry, Cooldown & Page Batch)...");
 await (async () => {
   let msgHandler = null;
+  const groqMock27 = mockKey("groq", "MockOnly27");
   let storedSettings = {
     provider: "groq",
-    apiKey: "gsk_MockGroqOnly1234567890",
-    groqApiKey: "gsk_MockGroqOnly1234567890",
+    apiKey: groqMock27,
+    groqApiKey: groqMock27,
     targetLang: "vi",
     customGlossary: [{ src: "Toad", target: "Cóc", enabled: true }]
   };
@@ -2029,11 +2050,12 @@ await (async () => {
   assert.ok(aiFailRes.error, "Khi fallbackToFree=false và AI lỗi không được âm thầm rơi về GTX!");
 
   // 33D: Key pool rotation from Gemini -> Groq updates engineStats.lastProvider to "groq"
+  const failGem33 = mockKey("gemini", "MockFail33");
   await updateSettings({
     provider: "gemini",
-    apiKey: "AIzaFailingKey1234567890",
-    geminiApiKey: "AIzaFailingKey1234567890",
-    groqApiKey: "gsk_BackupGroqKey1234567890",
+    apiKey: failGem33,
+    geminiApiKey: failGem33,
+    groqApiKey: mockKey("groq", "MockBackup33"),
     targetLang: "vi",
     fallbackToFree: true
   });
@@ -2698,7 +2720,7 @@ await (async () => {
   const stored41 = {
     provider: "openai",
     openaiBaseUrl: "https://openrouter.ai/api/v1",
-    openaiApiKey: "sk-or-v1-test12345678901234567890",
+    openaiApiKey: mockKey("openrouter", "mock-vision-41"),
     targetLang: "vi"
   };
   let msgHandler41 = null;
@@ -3071,7 +3093,7 @@ await (async () => {
   const sendBgBackup = makeBgHarness({
     provider: "gemini",
     apiKey: "AQ.AlwaysBilling",
-    backupKeys: "AIzaGoodBackupKeyForTest",
+    backupKeys: mockKey("gemini", "MockBackup47"),
     targetLang: "vi",
     model: "auto"
   });
@@ -3764,14 +3786,20 @@ await (async () => {
 // --- 53. Test Automatic Backend Key Rotation, Active-Key Promotion, Persisted Cooldowns & Cross-Provider Failover ---
 console.log("5️⃣3️⃣ Kiểm tra backend tự động đổi key khi hết lượt/lỗi 429/401/402, tự lưu key mới & giữ cooldown sau khi restart...");
 await (async () => {
+  const gemExhausted53 = mockKey("gemini", "MockExhausted53");
+  const gemHealthy53 = mockKey("gemini", "MockHealthy53");
+  const orExhausted53 = mockKey("openrouter", "mock-exhausted-53");
+  const orHealthy53 = mockKey("openrouter", "mock-healthy-53");
+  const groqExhausted53 = mockKey("groq", "MockExhausted53");
+  const groqHealthy53 = mockKey("groq", "MockHealthy53");
   const storageState = {
     provider: "gemini",
-    apiKey: "AIzaExhaustedPrimaryKey001",
-    geminiApiKey: "AIzaExhaustedPrimaryKey001",
+    apiKey: gemExhausted53,
+    geminiApiKey: gemExhausted53,
     groqApiKey: "",
-    openaiApiKey: "sk-or-v1-exhausted-openrouter-001",
+    openaiApiKey: orExhausted53,
     openaiBaseUrl: "https://openrouter.ai/api/v1",
-    backupKeys: "AIzaHealthyBackupKey002\ngsk_HealthyBackupGroq003\nsk-or-v1-healthy-openrouter-004",
+    backupKeys: `${gemHealthy53}\n${groqHealthy53}\n${orHealthy53}`,
     targetLang: "vi",
     fallbackToFree: false,
     translationCache: [],
@@ -3787,11 +3815,11 @@ await (async () => {
       return makeMockResponse({ ok: true, status: 200, jsonData: { models: [{ name: "models/gemini-2.5-flash-lite" }] } });
     }
     // Exhausted primary Gemini key -> 429
-    if (url.includes("AIzaExhaustedPrimaryKey001")) {
+    if (url.includes(gemExhausted53)) {
       return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "Quota exceeded (429)" } } });
     }
     // Healthy backup Gemini key -> 200 OK
-    if (url.includes("AIzaHealthyBackupKey002")) {
+    if (url.includes(gemHealthy53)) {
       return makeMockResponse({
         ok: true,
         status: 200,
@@ -3803,11 +3831,11 @@ await (async () => {
       return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "meta-llama/llama-3.3-70b-instruct:free" }] } });
     }
     // Exhausted OpenRouter key -> 402 Insufficient Balance
-    if (url.includes("openrouter.ai") && auth.includes("sk-or-v1-exhausted-openrouter-001")) {
+    if (url.includes("openrouter.ai") && auth.includes(orExhausted53)) {
       return makeMockResponse({ ok: false, status: 402, jsonData: { error: { message: "Insufficient Balance / credit limit" } } });
     }
     // Healthy backup OpenRouter key -> 200 OK
-    if (url.includes("openrouter.ai") && auth.includes("sk-or-v1-healthy-openrouter-004")) {
+    if (url.includes("openrouter.ai") && auth.includes(orHealthy53)) {
       return makeMockResponse({
         ok: true,
         status: 200,
@@ -3816,17 +3844,17 @@ await (async () => {
     }
     // Groq Whisper transcription: primary fails 429, backup succeeds
     if (url.includes("api.groq.com/openai/v1/audio/transcriptions")) {
-      if (auth.includes("gsk_ExhaustedWhisper001")) {
+      if (auth.includes(groqExhausted53)) {
         return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "rate_limit_exceeded" } } });
       }
-      if (auth.includes("gsk_HealthyBackupGroq003")) {
+      if (auth.includes(groqHealthy53)) {
         return makeMockResponse({ ok: true, status: 200, jsonData: { text: "Hello audio backup!" } });
       }
     }
     if (url.includes("api.groq.com/openai/v1/models")) {
       return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "llama-3.3-70b-versatile" }] } });
     }
-    if (url.includes("api.groq.com/openai/v1/chat/completions") && auth.includes("gsk_HealthyBackupGroq003")) {
+    if (url.includes("api.groq.com/openai/v1/chat/completions") && auth.includes(groqHealthy53)) {
       return makeMockResponse({
         ok: true,
         status: 200,
@@ -3886,44 +3914,44 @@ await (async () => {
   const resGem = await send53({ type: "TRANSLATE", text: "Auto rotate gemini key" });
   assert.strictEqual(resGem.vi, "Xin chào từ Key Gemini dự phòng!", "Phải tự động đổi sang key Gemini dự phòng ngay trong cùng 1 request!");
   assert.ok(!resGem.quotaExhausted, "Khi đổi sang key dự phòng thành công KHÔNG được báo quotaExhausted bắt người dùng đổi tay!");
-  assert.strictEqual(storageState.apiKey, "AIzaHealthyBackupKey002", "Backend phải tự lưu key mới vào apiKey chính!");
-  assert.strictEqual(storageState.geminiApiKey, "AIzaHealthyBackupKey002", "Backend phải tự lưu key mới vào geminiApiKey!");
-  assert.ok(storageState.backupKeys.includes("AIzaExhaustedPrimaryKey001"), "Key cũ hết lượt phải được đẩy xuống cuối backupKeys (không xóa mất) để hôm sau hồi phục!");
+  assert.strictEqual(storageState.apiKey, gemHealthy53, "Backend phải tự lưu key mới vào apiKey chính!");
+  assert.strictEqual(storageState.geminiApiKey, gemHealthy53, "Backend phải tự lưu key mới vào geminiApiKey!");
+  assert.ok(storageState.backupKeys.includes(gemExhausted53), "Key cũ hết lượt phải được đẩy xuống cuối backupKeys (không xóa mất) để hôm sau hồi phục!");
 
   // 53B: OpenRouter/OpenAI key hits 402 Insufficient Balance -> backend automatically rotates via withKeyPool to backup OpenRouter key!
   await ctx53.VieStorage.setSettings({
     provider: "openai",
-    apiKey: "sk-or-v1-exhausted-openrouter-001",
-    openaiApiKey: "sk-or-v1-exhausted-openrouter-001",
-    backupKeys: "sk-or-v1-healthy-openrouter-004"
+    apiKey: orExhausted53,
+    openaiApiKey: orExhausted53,
+    backupKeys: orHealthy53
   });
   const resOr = await send53({ type: "TRANSLATE", text: "Auto rotate openrouter key" });
   assert.strictEqual(resOr.vi, "Xin chào từ OpenRouter dự phòng!", "OpenAI/OpenRouter hết tiền (402) phải tự động xoay sang key OpenRouter dự phòng!");
-  assert.strictEqual(storageState.openaiApiKey, "sk-or-v1-healthy-openrouter-004", "Phải tự động nâng cấp key OpenRouter mới làm key chính!");
+  assert.strictEqual(storageState.openaiApiKey, orHealthy53, "Phải tự động nâng cấp key OpenRouter mới làm key chính!");
 
   // 53C: TRANSCRIBE_AUDIO rotates from exhausted Groq key -> healthy backup Groq key automatically!
   await ctx53.VieStorage.setSettings({
     provider: "groq",
-    apiKey: "gsk_ExhaustedWhisper001",
-    groqApiKey: "gsk_ExhaustedWhisper001",
+    apiKey: groqExhausted53,
+    groqApiKey: groqExhausted53,
     geminiApiKey: "",
     openaiApiKey: "",
-    backupKeys: "gsk_HealthyBackupGroq003"
+    backupKeys: groqHealthy53
   });
   const resAudio = await send53({ type: "TRANSCRIBE_AUDIO", audioBase64: "AAAA", mimeType: "audio/webm", videoTitle: "Test" });
   assert.strictEqual(resAudio.orig, "Hello audio backup!", "TRANSCRIBE_AUDIO phải tự xoay sang key Groq dự phòng khi key đầu 429!");
-  assert.strictEqual(storageState.groqApiKey, "gsk_HealthyBackupGroq003", "TRANSCRIBE_AUDIO phải tự lưu key Groq khỏe làm key chính!");
+  assert.strictEqual(storageState.groqApiKey, groqHealthy53, "TRANSCRIBE_AUDIO phải tự lưu key Groq khỏe làm key chính!");
 
   const stats53 = await send53({ type: "GET_ENGINE_STATS" });
   assert.ok(stats53.stats.keyRotations >= 3, `engineStats.keyRotations phải ghi nhận số lần tự đổi key (thực tế: ${stats53.stats.keyRotations})!`);
 
   // 53D: Persisted cooldowns survive MV3 Service Worker restart -> resolveProviderConfig skips cooled-down key immediately!
   await new Promise((r) => setTimeout(r, 450));
-  assert.ok(storageState.vieKeyCooldowns["AIzaExhaustedPrimaryKey001"] > Date.now(), "Cooldown của key hết lượt phải được lưu vào chrome.storage.local!");
+  assert.ok(storageState.vieKeyCooldowns[gemExhausted53] > Date.now(), "Cooldown của key hết lượt phải được lưu vào chrome.storage.local!");
   storageState.provider = "gemini";
-  storageState.apiKey = "AIzaExhaustedPrimaryKey001";
-  storageState.geminiApiKey = "AIzaExhaustedPrimaryKey001";
-  storageState.backupKeys = "AIzaHealthyBackupKey002";
+  storageState.apiKey = gemExhausted53;
+  storageState.geminiApiKey = gemExhausted53;
+  storageState.backupKeys = gemHealthy53;
   const ctx53Restarted = createSandbox({
     fetch: mockFetch53,
     chrome: makeChrome53(),
@@ -3931,7 +3959,7 @@ await (async () => {
   });
   loadModule(ctx53Restarted, "background/background.js");
   const resolvedAfterRestart = ctx53Restarted.resolveProviderConfig(storageState);
-  assert.strictEqual(resolvedAfterRestart.rawKey, "AIzaHealthyBackupKey002", "Sau khi MV3 Service Worker khởi động lại phải tự bỏ qua key đang cooldown và chọn ngay key khỏe!");
+  assert.strictEqual(resolvedAfterRestart.rawKey, gemHealthy53, "Sau khi MV3 Service Worker khởi động lại phải tự bỏ qua key đang cooldown và chọn ngay key khỏe!");
 
   console.log("   ✅ Đã kiểm tra backend tự động đổi key (429/401/402/403), tự lưu key mới & giữ cooldown sau restart chuẩn 100%!\n");
 })();
@@ -4344,7 +4372,7 @@ await (async function test56_mangarwAndOcrDiagnostics() {
     chrome: {
       storage: {
         local: {
-          get: (keys, cb) => cb({ ...(typeof keys === "object" && keys ? keys : {}), provider: "gemini", apiKey: "AIzaFakeKey1234567890" }),
+          get: (keys, cb) => cb({ ...(typeof keys === "object" && keys ? keys : {}), provider: "gemini", apiKey: mockKey("gemini", "MockKey56") }),
           set: (_v, cb) => cb && cb()
         },
         onChanged: { addListener: () => {} }
@@ -4968,19 +4996,19 @@ await (async () => {
   assert.ok(presetKeys.length >= 15, `VieOpenAI.PRESETS phải có từ 15 nhà cung cấp trở lên (thực tế: ${presetKeys.length})!`);
   assert.strictEqual(ctxOai58.VieOpenAI.PRESETS.pollinations.zeroKey, true);
 
-  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase("csk-12345", "").baseUrl, "https://api.cerebras.ai/v1");
-  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase("ghp_abcdef123456", "").baseUrl, "https://models.inference.ai.azure.com");
-  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase("nvapi-xyz", "").baseUrl, "https://integrate.api.nvidia.com/v1");
-  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase("hf_token123", "").baseUrl, "https://router.huggingface.co/v1");
+  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase(mockKey("cerebras", "12345"), "").baseUrl, "https://api.cerebras.ai/v1");
+  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase(mockKey("github", "abcdef123456"), "").baseUrl, "https://models.inference.ai.azure.com");
+  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase(mockKey("nvidia", "xyz"), "").baseUrl, "https://integrate.api.nvidia.com/v1");
+  assert.strictEqual(ctxOai58.VieOpenAI.resolveKeyAndBase(mockKey("huggingface", "token123"), "").baseUrl, "https://router.huggingface.co/v1");
   const mistralResolved = ctxOai58.VieOpenAI.resolveKeyAndBase("mistral:mySecretKey", "");
   assert.strictEqual(mistralResolved.baseUrl, "https://api.mistral.ai/v1");
   assert.strictEqual(mistralResolved.apiKey, "mySecretKey");
   const cohereResolved = ctxOai58.VieOpenAI.resolveKeyAndBase("cohere:ayaKey99", "");
   assert.strictEqual(cohereResolved.baseUrl, "https://api.cohere.com/compatibility/v1");
   assert.strictEqual(cohereResolved.apiKey, "ayaKey99");
-  const pipeResolved = ctxOai58.VieOpenAI.resolveKeyAndBase("https://my-proxy.example.com/v1|sk-custom", "");
+  const pipeResolved = ctxOai58.VieOpenAI.resolveKeyAndBase(`https://my-proxy.example.com/v1|${mockKey("openai", "custom")}`, "");
   assert.strictEqual(pipeResolved.baseUrl, "https://my-proxy.example.com/v1");
-  assert.strictEqual(pipeResolved.apiKey, "sk-custom");
+  assert.strictEqual(pipeResolved.apiKey, mockKey("openai", "custom"));
 
   const pollOut = await ctxOai58.VieOpenAI.translateWithOpenAIAuto({
     text: "Welcome from zero key!",
@@ -4992,6 +5020,9 @@ await (async () => {
   assert.strictEqual(lastPollinationsAuth, "", "Gọi Pollinations 0-Key không được gửi header Authorization rỗng!");
 
   // 58C: background.js free_ai 0-Key Multi-Tier failover + Cross-Vendor backupKeys Super-Pool (Gemini -> Cerebras -> GitHub Models)
+  const gemExhausted58 = mockKey("gemini", "MockExhausted58");
+  const cskExhausted58 = mockKey("cerebras", "MockExhausted58");
+  const ghpHealthy58 = mockKey("github", "MockGithubModels58");
   let pollQuotaHit = false;
   let pollCallCount = 0;
   const state58 = {
@@ -5028,18 +5059,18 @@ await (async () => {
       if (url.includes("translate.googleapis.com")) {
         return makeMockResponse({ ok: true, status: 200, jsonData: [[["Dịch mượt qua 5 Cổng Google!", "src"]]] });
       }
-      if (url.includes("generativelanguage.googleapis.com") && url.includes("AIzaExhausted58")) {
+      if (url.includes("generativelanguage.googleapis.com") && url.includes(gemExhausted58)) {
         return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "Quota exceeded" } } });
       }
       if (url.includes("api.cerebras.ai")) {
         if (url.endsWith("/models")) return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "llama-3.3-70b" }] } });
-        if (auth.includes("csk-ExhaustedCerebras58")) {
+        if (auth.includes(cskExhausted58)) {
           return makeMockResponse({ ok: false, status: 429, jsonData: { error: { message: "Rate limit" } } });
         }
       }
       if (url.includes("models.inference.ai.azure.com")) {
         if (url.endsWith("/models")) return makeMockResponse({ ok: true, status: 200, jsonData: { data: [{ id: "gpt-4.1-mini" }] } });
-        if (auth.includes("ghp_HealthyGithubModelsKey1234567890")) {
+        if (auth.includes(ghpHealthy58)) {
           return makeMockResponse({
             ok: true,
             status: 200,
@@ -5087,10 +5118,10 @@ await (async () => {
 
   await ctxBg58.VieStorage.setSettings({
     provider: "gemini",
-    apiKey: "AIzaExhausted58",
-    geminiApiKey: "AIzaExhausted58",
+    apiKey: gemExhausted58,
+    geminiApiKey: gemExhausted58,
     openaiBaseUrl: "https://openrouter.ai/api/v1",
-    backupKeys: "csk-ExhaustedCerebras58\nghp_HealthyGithubModelsKey1234567890\nmistral:StandbyMistralKey",
+    backupKeys: `${cskExhausted58}\n${ghpHealthy58}\nmistral:StandbyMistralKey`,
     fallbackToFree: false
   });
   const superPoolRes = await send58({ type: "TRANSLATE", text: "Multi-vendor super pool test" });
@@ -7085,9 +7116,9 @@ await (async () => {
 // --- 71. Test Cooldown Reset Fix (Key + Model + ModelPool + Storage) & Pool Health Standby vs Cooldown ---
 console.log("7️⃣1️⃣ Kiểm tra sửa lỗi Reset Cooldown (Key/Model/Pool/Storage) & ma trận Pool Health (Active/Standby/Cooldown)...");
 await (async () => {
-  const key1 = "AIzaResetKeyActive00001";
-  const key2 = "AIzaResetKeyStandby0002";
-  const key3 = "AIzaResetKeyCooling0003";
+  const key1 = mockKey("gemini", "ResetKeyActive00001");
+  const key2 = mockKey("gemini", "ResetKeyStandby0002");
+  const key3 = mockKey("gemini", "ResetKeyCooling0003");
   const futureUntil = Date.now() + 180000;
   const storage71 = {
     enabled: true,
@@ -8016,12 +8047,13 @@ await (async () => {
 console.log("7️⃣6️⃣ Kiểm tra tự động hóa toàn diện (SCAN_SCREEN_TEXT đa nhà cung cấp, Ollama->Cloud, không cần chỉnh tay)...");
 await (async () => {
   // 76A: SCAN_SCREEN_TEXT failover Gemini (429) -> OpenRouter Vision -> promoted key
+  const quotaVisualKey76 = mockKey("gemini", "MockQuotaVisual76");
   const store76 = {
     enabled: true,
     provider: "gemini",
-    apiKey: "AIzaQuotaVisualKey01234567890123456789012",
-    geminiApiKey: "AIzaQuotaVisualKey01234567890123456789012",
-    backupKeys: "sk-or-v1-visualbackupkey12345678901234567890",
+    apiKey: quotaVisualKey76,
+    geminiApiKey: quotaVisualKey76,
+    backupKeys: mockKey("openrouter", "mock-visual-backup-76"),
     targetLang: "vi",
     fallbackToFree: true
   };
@@ -8097,7 +8129,7 @@ await (async () => {
     provider: "openai",
     openaiApiKey: "",
     openaiBaseUrl: "https://text.pollinations.ai/openai",
-    apiKey: "AIzaStaleGeminiKey0123456789012345678901"
+    apiKey: mockKey("gemini", "MockStale76")
   });
   assert.strictEqual(zeroOpenAiCfg.provider, "free_ai", "Chế độ 0-key OpenAI không được bị ghi đè bởi Gemini key cũ trong apiKey!");
   assert.strictEqual(zeroOpenAiCfg.rawKey, "pollinations_free", "Phải trả đúng rawKey 'pollinations_free' cho 0-key Pollinations!");
@@ -9162,7 +9194,7 @@ await (async () => {
 
   const gemOut81 = await ctxNet81.VieGemini.callGeminiEndpoint({
     model: "gemini-2.5-flash",
-    apiKey: "AIzaTestNet81Key01234567890123456789012",
+    apiKey: mockKey("gemini", "MockNet81"),
     body: { contents: [{ role: "user", parts: [{ text: "hi" }] }] },
     timeoutMs: 5000
   });
@@ -9171,7 +9203,7 @@ await (async () => {
 
   const groqOut81 = await ctxNet81.VieGroq.callGroqChat({
     model: "llama-3.3-70b-versatile",
-    apiKey: "gsk_TestNet81Key0123456789012345678901234",
+    apiKey: mockKey("groq", "MockNet81"),
     messages: [{ role: "user", content: "hi" }],
     timeoutMs: 5000
   });
@@ -9180,7 +9212,7 @@ await (async () => {
   const oaiOut81 = await ctxNet81.VieOpenAI.callChat({
     baseUrl: "https://openrouter.ai/api/v1",
     model: "google/gemma-3-27b-it:free",
-    apiKey: "sk-or-v1-test81key012345678901234567890123",
+    apiKey: mockKey("openrouter", "mock-net-81"),
     messages: [{ role: "user", content: "hi" }],
     timeoutMs: 5000
   });
@@ -9244,10 +9276,11 @@ await (async () => {
   const runtimeBroadcasts81 = [];
   const alarmsCreated81 = [];
   let onMsg81 = null;
+  const cooldownKey81 = mockKey("gemini", "MockCooldown81");
   const store81 = {
     provider: "gemini",
-    apiKey: "AIzaCooldown81Key0123456789012345678901",
-    geminiApiKey: "AIzaCooldown81Key0123456789012345678901"
+    apiKey: cooldownKey81,
+    geminiApiKey: cooldownKey81
   };
   const ctxBg81 = createSandbox({
     fetch: async (url) => {
@@ -9322,7 +9355,7 @@ await (async () => {
   assert.strictEqual(imgBlocked81.isImageBlocked, true);
 
   // Test automatic cooldown expiry broadcast & RESET_COOLDOWNS broadcast to all tabs
-  ctxBg81.markKeyCooldown("AIzaCooldown81Key0123456789012345678901", { status: 429, isQuotaExceeded: true, message: "429" });
+  ctxBg81.markKeyCooldown(cooldownKey81, { status: 429, isQuotaExceeded: true, message: "429" });
   assert.ok(alarmsCreated81.some((a) => a.name === "vie_cooldown_recovery"), "Khi có cooldown phải tự đặt alarm vie_cooldown_recovery!");
 
   const resetRes81 = await new Promise((resolve) => onMsg81({ type: "RESET_COOLDOWNS" }, {}, resolve));
@@ -9340,7 +9373,78 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 81 (Resilient Fetch, Global Auto Cooldown Recovery & Canon Manga Accuracy) chuẩn 100%!\n");
 })();
 
-console.log("🎉 TOÀN BỘ 81 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+// --- 82. Test Secret-Leak Guard & Per-User Private API Key Invariant ---
+console.log("8️⃣2️⃣ Kiểm tra bảo mật chống lộ API Key (Zero Hardcoded Secrets & mỗi người dùng tự dùng Key riêng)...");
+await (async () => {
+  // 82A: Production DEFAULT_SETTINGS must NEVER bundle any shared/hardcoded API key
+  const ctxSec82 = createSandbox({});
+  loadModule(ctxSec82, "utils/storage.js");
+  const defaults82 = ctxSec82.VieStorage.DEFAULT_SETTINGS;
+  for (const field of ["apiKey", "geminiApiKey", "groqApiKey", "openaiApiKey", "backupKeys", "verifiedKey"]) {
+    assert.strictEqual(
+      defaults82[field],
+      "",
+      `DEFAULT_SETTINGS.${field} BẮT BUỘC phải rỗng ("") để mỗi người dùng tự nhập API key riêng!`
+    );
+  }
+
+  // 82B: Runtime mockKey() helper produces proper provider prefixes without static secret literals in source
+  assert.ok(mockKey("gemini", "Sample").startsWith("AI" + "za"));
+  assert.ok(mockKey("groq", "Sample").startsWith("gsk" + "_"));
+  assert.ok(mockKey("openrouter", "sample").startsWith("sk-or" + "-v1-"));
+  assert.ok(mockKey("github", "Sample").startsWith("ghp" + "_"));
+
+  // 82C: Scan all source, test, tool, and doc files to ensure zero real or scanner-triggering API keys exist
+  const secretDetectors = [
+    { name: "Google API Key", re: new RegExp(MOCK_KEY_PREFIX.gemini + "[0-9A-Za-z_-]{20,}", "g") },
+    { name: "Groq API Key", re: new RegExp(MOCK_KEY_PREFIX.groq + "[0-9A-Za-z_-]{18,}", "g") },
+    { name: "OpenRouter/OpenAI Key", re: new RegExp("(?:" + MOCK_KEY_PREFIX.openrouter + "|" + MOCK_KEY_PREFIX.openai + "proj-)[0-9A-Za-z_-]{18,}", "g") },
+    { name: "GitHub Token", re: new RegExp("(?:" + MOCK_KEY_PREFIX.github + "|gho_|ghu_|ghs_|ghr_|github_pat_)[0-9A-Za-z_]{18,}", "g") },
+    { name: "NVIDIA NIM Key", re: new RegExp(MOCK_KEY_PREFIX.nvidia + "[0-9A-Za-z_-]{18,}", "g") },
+    { name: "HuggingFace Token", re: new RegExp(MOCK_KEY_PREFIX.huggingface + "[0-9A-Za-z]{18,}", "g") },
+    { name: "Cerebras Key", re: new RegExp(MOCK_KEY_PREFIX.cerebras + "[0-9A-Za-z_-]{18,}", "g") },
+    { name: "xAI Key", re: new RegExp("xai" + "-[0-9A-Za-z_-]{18,}", "g") },
+    { name: "Together Key", re: new RegExp("tgp_v1" + "_[0-9A-Za-z_-]{18,}", "g") }
+  ];
+
+  const scanTargets = [
+    "api", "background", "content", "popup", "utils", "tools", "test",
+    "manifest.json", "README.md", "CHANGELOG.md", "AI_CONTEXT.md"
+  ];
+  const findings = [];
+  const walkAndScan = (relPath) => {
+    const absPath = path.join(ROOT_DIR, relPath);
+    if (!fs.existsSync(absPath)) return;
+    const st = fs.statSync(absPath);
+    if (st.isDirectory()) {
+      for (const entry of fs.readdirSync(absPath)) {
+        walkAndScan(path.join(relPath, entry));
+      }
+      return;
+    }
+    const content = fs.readFileSync(absPath, "utf8");
+    const lines = content.split(/\r?\n/);
+    for (let idx = 0; idx < lines.length; idx++) {
+      for (const det of secretDetectors) {
+        det.re.lastIndex = 0;
+        let m;
+        while ((m = det.re.exec(lines[idx])) !== null) {
+          findings.push(`${relPath}:${idx + 1} [${det.name}]`);
+        }
+      }
+    }
+  };
+  for (const target of scanTargets) walkAndScan(target);
+  assert.deepStrictEqual(
+    findings,
+    [],
+    `Phát hiện chuỗi giống API Key cứng trong mã nguồn (hãy xóa ngay hoặc dùng mockKey() trong test): ${findings.join(", ")}`
+  );
+
+  console.log("   ✅ Đã kiểm tra xong Test 82 (Zero Hardcoded Secrets & Per-User Private API Key Guard) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 82 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 process.exit(0);
 
 })();
