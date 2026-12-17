@@ -11,6 +11,7 @@
   "permissions": [
     "storage",
     "clipboardRead",
+    "clipboardWrite",
     "contextMenus",
     "activeTab",
     "scripting",

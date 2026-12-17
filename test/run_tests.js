@@ -8925,8 +8925,98 @@ await (async () => {
   console.log("   ✅ Đã kiểm tra xong Test 78 (Round 3 API, Backend & Popup) chuẩn 100%!\n");
 })();
 
+// --- 79. Test Clipboard Copy Reliability & Fallback ---
+console.log("7️⃣9️⃣ Kiểm tra quyền clipboardWrite, ô lệnh PowerShell và fallback copy đa tầng...");
+await (async () => {
+  const vm79 = require("vm");
+  const manifest79 = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "manifest.json"), "utf8"));
+  assert.ok(Array.isArray(manifest79.permissions), "manifest.json phải có mảng permissions!");
+  assert.ok(manifest79.permissions.includes("clipboardRead"), "manifest.json phải giữ clipboardRead!");
+  assert.ok(manifest79.permissions.includes("clipboardWrite"), "manifest.json phải có clipboardWrite!");
 
-console.log("🎉 TOÀN BỘ 78 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
+  const popupHtml79 = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.html"), "utf8");
+  assert.ok(popupHtml79.includes('id="autoUpdateCmdInput"') && popupHtml79.includes("readonly"), "popup.html phải có ô #autoUpdateCmdInput readonly để người dùng chọn/copy trực tiếp!");
+  assert.ok(popupHtml79.includes("tools/auto_update_windows.ps1 | iex"), "#autoUpdateCmdInput phải chứa sẵn lệnh PowerShell auto-update!");
+
+  const popupJsSrc79 = fs.readFileSync(path.join(ROOT_DIR, "popup/popup.js"), "utf8");
+  const ollamaJsSrc79 = fs.readFileSync(path.join(ROOT_DIR, "popup/ollama.js"), "utf8");
+  const domJsSrc79 = fs.readFileSync(path.join(ROOT_DIR, "content/dom.js"), "utf8");
+
+  assert.ok(popupJsSrc79.includes("copyTextToClipboard(AUTO_UPDATE_POWERSHELL_CMD, autoUpdateCmdInput)"), "copyAutoUpdateSetupCommand phải gọi copyTextToClipboard kèm autoUpdateCmdInput!");
+  assert.ok(popupJsSrc79.includes('copyTextToClipboard("git pull origin main")'), "copyGitPullBtn phải dùng copyTextToClipboard!");
+  assert.ok(popupJsSrc79.includes("autoUpdateCmdInput?.addEventListener(\"click\""), "Clicking #autoUpdateCmdInput phải kích hoạt copy!");
+  assert.ok(ollamaJsSrc79.includes('execCommand("copy")') && ollamaJsSrc79.includes("navigator.clipboard"), "ollama.js phải có fallback execCommand('copy')!");
+  assert.ok(domJsSrc79.includes("async function copyTextSafely") && domJsSrc79.includes('execCommand("copy")') && !domJsSrc79.includes("await navigator.clipboard.writeText(payload)") && !domJsSrc79.includes("await navigator.clipboard.writeText(transText)"), "content/dom.js phải dùng copyTextSafely cho mọi nút copy!");
+
+  const fnMatch79 = popupJsSrc79.match(/async function copyTextToClipboard\([\s\S]*?\n  \}\n/);
+  assert.ok(fnMatch79, "Phải trích xuất được copyTextToClipboard trong popup/popup.js!");
+
+  async function runCopyScenario({ execOk, writeTextRejects }) {
+    let copiedViaExec = "";
+    let execCalled = false;
+    const fakeTextarea = {
+      value: "",
+      style: { cssText: "" },
+      setAttribute: () => {},
+      focus: () => {},
+      select: () => {},
+      setSelectionRange: () => {},
+      remove: () => {}
+    };
+    const fakeInput = {
+      selected: false,
+      focused: false,
+      focus: () => { fakeInput.focused = true; },
+      select: () => { fakeInput.selected = true; },
+      setSelectionRange: () => {}
+    };
+    const sandbox = {
+      Boolean,
+      String,
+      document: {
+        body: { appendChild: () => {} },
+        createElement: (tag) => (tag === "textarea" ? fakeTextarea : {}),
+        execCommand: (cmd) => {
+          if (cmd !== "copy") return false;
+          execCalled = true;
+          if (!execOk) return false;
+          copiedViaExec = fakeTextarea.value;
+          return true;
+        }
+      },
+      navigator: {
+        clipboard: {
+          writeText: async (txt) => {
+            if (writeTextRejects) throw new Error("NotAllowedError");
+            return txt;
+          }
+        }
+      }
+    };
+    vm79.runInNewContext(`${fnMatch79[0]}; this.__copyFn = copyTextToClipboard;`, sandbox);
+    const ok = await sandbox.__copyFn("powershell test cmd", fakeInput);
+    return { ok, copiedViaExec, execCalled, fakeInput };
+  }
+
+  // Case A: Clipboard API bị chặn nhưng execCommand hoạt động
+  const caseA = await runCopyScenario({ execOk: true, writeTextRejects: true });
+  assert.strictEqual(caseA.ok, true, "Khi navigator.clipboard bị reject nhưng execCommand thành công phải trả true!");
+  assert.strictEqual(caseA.copiedViaExec, "powershell test cmd", "Phải copy đúng nội dung lệnh qua textarea execCommand!");
+  assert.strictEqual(caseA.fakeInput.selected, true, "Phải giữ #autoUpdateCmdInput được bôi đen!");
+
+  // Case B: execCommand false nhưng Clipboard API thành công
+  const caseB = await runCopyScenario({ execOk: false, writeTextRejects: false });
+  assert.strictEqual(caseB.ok, true, "Khi execCommand trả false nhưng Clipboard API thành công phải trả true!");
+
+  // Case C: Cả 2 lớp copy đều thất bại -> trả false để UI hướng dẫn Ctrl+C
+  const caseC = await runCopyScenario({ execOk: false, writeTextRejects: true });
+  assert.strictEqual(caseC.ok, false, "Khi cả 2 lớp đều thất bại phải trả false thay vì báo ảo đã copy!");
+  assert.strictEqual(caseC.fakeInput.selected, true, "Khi copy thất bại vẫn phải bôi đen input để người dùng nhấn Ctrl+C!");
+
+  console.log("   ✅ Đã kiểm tra xong Test 79 (ClipboardWrite, Auto-Update Input UI & Multi-Layer Copy Fallback) chuẩn 100%!\n");
+})();
+
+console.log("🎉 TOÀN BỘ 79 BÀI KIỂM TRA ĐỀU HOÀN TOÀN CHÍNH XÁC VÀ ĐẠT 100%!");
 process.exit(0);
 
 })();

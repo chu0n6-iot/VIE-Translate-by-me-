@@ -87,6 +87,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const reloadExtBtn = document.getElementById("reloadExtBtn");
   const setupAutoBridgeBtn = document.getElementById("setupAutoBridgeBtn");
   const bridgeSetupGuideBox = document.getElementById("bridgeSetupGuideBox");
+  const autoUpdateCmdInput = document.getElementById("autoUpdateCmdInput");
   const copyAutoUpdateCmdBtn = document.getElementById("copyAutoUpdateCmdBtn");
   const forceHotReloadBtn = document.getElementById("forceHotReloadBtn");
   const connectedKeyBar = document.getElementById("connectedKeyBar");
@@ -1353,29 +1354,91 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
+  let copyAutoUpdateBtnTimer = null;
+
+  async function copyTextToClipboard(text, preferredInputEl = null) {
+    const str = String(text ?? "");
+    let copied = false;
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+      document.body.appendChild(ta);
+      ta.focus({ preventScroll: true });
+      ta.select();
+      ta.setSelectionRange(0, str.length);
+      copied = Boolean(document.execCommand && document.execCommand("copy"));
+      ta.remove();
+    } catch {}
+    if (!copied && preferredInputEl) {
+      try {
+        preferredInputEl.focus({ preventScroll: true });
+        preferredInputEl.select();
+        preferredInputEl.setSelectionRange?.(0, str.length);
+        copied = Boolean(document.execCommand && document.execCommand("copy"));
+      } catch {}
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(str);
+        copied = true;
+      } catch {}
+    }
+    if (preferredInputEl) {
+      try {
+        preferredInputEl.focus({ preventScroll: true });
+        preferredInputEl.select();
+        preferredInputEl.setSelectionRange?.(0, str.length);
+      } catch {}
+    }
+    return copied;
+  }
+
   function toggleBridgeSetupGuide(forceShow = false) {
     if (!bridgeSetupGuideBox) return;
     const willShow = forceShow || bridgeSetupGuideBox.style.display === "none";
     bridgeSetupGuideBox.style.display = willShow ? "block" : "none";
     if (willShow) {
-      triggerToadHop();
       try {
         bridgeSetupGuideBox.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
       } catch {}
+      copyAutoUpdateSetupCommand();
     }
   }
 
   async function copyAutoUpdateSetupCommand() {
-    try {
-      await navigator.clipboard.writeText(AUTO_UPDATE_POWERSHELL_CMD);
-    } catch {}
     if (bridgeSetupGuideBox) bridgeSetupGuideBox.style.display = "block";
+    if (autoUpdateCmdInput && autoUpdateCmdInput.value !== AUTO_UPDATE_POWERSHELL_CMD) {
+      autoUpdateCmdInput.value = AUTO_UPDATE_POWERSHELL_CMD;
+    }
+    const copied = await copyTextToClipboard(AUTO_UPDATE_POWERSHELL_CMD, autoUpdateCmdInput);
     triggerToadHop();
-    triggerMicroToast("📋 Đã copy lệnh bật Auto-Update!");
-    showStatus(
-      "✓ Đã copy lệnh! Mở PowerShell (Win + X ➔ Terminal), dán (Ctrl+V) và nhấn Enter 1 lần duy nhất — từ nay mọi push mới trên GitHub sẽ tự tải & tự nạp lại 100%!",
-      "ok"
-    );
+    if (copied) {
+      if (copyAutoUpdateCmdBtn) {
+        if (!copyAutoUpdateCmdBtn.dataset.defaultLabel) {
+          copyAutoUpdateCmdBtn.dataset.defaultLabel = copyAutoUpdateCmdBtn.textContent.trim();
+        }
+        copyAutoUpdateCmdBtn.textContent = "✓ Đã copy lệnh vào máy tính!";
+        if (copyAutoUpdateBtnTimer) clearTimeout(copyAutoUpdateBtnTimer);
+        copyAutoUpdateBtnTimer = setTimeout(() => {
+          copyAutoUpdateCmdBtn.textContent =
+            copyAutoUpdateCmdBtn.dataset.defaultLabel ||
+            "📋 Copy lệnh bật Auto-Update vĩnh viễn (Windows)";
+        }, 1800);
+      }
+      triggerMicroToast("📋 Đã copy lệnh bật Auto-Update!");
+      showStatus(
+        "✓ Đã copy lệnh! Mở PowerShell (Win + X ➔ Terminal), dán (Ctrl+V) và nhấn Enter 1 lần duy nhất — từ nay mọi push mới trên GitHub sẽ tự tải & tự nạp lại 100%!",
+        "ok"
+      );
+    } else {
+      triggerMicroToast("⚠️ Hãy nhấn Ctrl + C để copy lệnh đang bôi đen!");
+      showStatus(
+        "⚠️ Trình duyệt chặn tự ghi clipboard — lệnh đã được bôi đen ở ô bên trên, bạn chỉ cần nhấn Ctrl + C để copy rồi dán vào PowerShell (Win + X ➔ Terminal)!",
+        "err"
+      );
+    }
   }
 
   autoBridgeStatusPill?.addEventListener("click", (e) => {
@@ -1393,6 +1456,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   copyAutoUpdateCmdBtn?.addEventListener("click", copyAutoUpdateSetupCommand);
+  autoUpdateCmdInput?.addEventListener("click", () => {
+    autoUpdateCmdInput.select();
+    copyAutoUpdateSetupCommand();
+  });
 
   forceHotReloadBtn?.addEventListener("click", () => {
     triggerMicroToast("🔄 Đang nạp nóng vào mọi tab...");
@@ -1486,10 +1553,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if (copyGitPullBtn) {
     copyGitPullBtn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText("git pull origin main");
-      } catch {}
-      triggerMicroToast("📋 Đã copy: git pull origin main");
+      const copied = await copyTextToClipboard("git pull origin main");
+      triggerMicroToast(
+        copied ? "📋 Đã copy: git pull origin main" : "⚠️ Không copy được: hãy gõ git pull origin main"
+      );
     });
   }
 

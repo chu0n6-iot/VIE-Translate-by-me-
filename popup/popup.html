@@ -58,6 +58,7 @@
       <button type="button" id="closeBridgeGuideBtn" class="update-dismiss-btn" title="Đóng hướng dẫn">✕</button>
     </div>
     <div>Trình duyệt chặn ghi đè file trực tiếp lên ổ cứng. Hãy mở file <code>tools\enable_auto_update.bat</code> trong thư mục tiện ích <b>HOẶC</b> bấm nút dưới để copy lệnh chạy trong <b>PowerShell (Win + X ➔ Terminal)</b>:</div>
+    <input id="autoUpdateCmdInput" type="text" readonly aria-label="Lệnh PowerShell bật Auto-Update" title="Bấm để copy lệnh (hoặc nhấn Ctrl+C)" value="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;irm https://raw.githubusercontent.com/chu0n6-iot/VIE-Translate-by-me-/main/tools/auto_update_windows.ps1 | iex&quot;" style="width:100%;box-sizing:border-box;margin-top:6px;padding:5px 7px;border-radius:6px;border:1px solid rgba(56,189,248,0.45);background:rgba(15,23,42,0.95);color:#bae6fd;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;outline:none;cursor:pointer;">
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
       <button type="button" id="copyAutoUpdateCmdBtn" class="update-btn update-btn-primary" style="font-size:11px;">📋 Copy lệnh bật Auto-Update vĩnh viễn (Windows)</button>
       <button type="button" id="forceHotReloadBtn" class="update-btn" style="font-size:11px;" title="Nếu bạn vừa tự git pull xong, bấm vào đây để nạp nóng ngay vào các tab!">🔄 Đã pull xong ➔ Nạp nóng ngay</button>

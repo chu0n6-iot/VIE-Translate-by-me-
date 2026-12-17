@@ -337,11 +337,30 @@
             statusEl.querySelectorAll(".ollama-cors-copy-btn").forEach((btn) => {
               btn.addEventListener("click", async () => {
                 const idx = Number(btn.getAttribute("data-cors-idx")) || 0;
+                const textToCopy = String(cmds[idx] || "");
+                let copied = false;
                 try {
-                  await navigator.clipboard.writeText(cmds[idx] || "");
+                  const ta = document.createElement("textarea");
+                  ta.value = textToCopy;
+                  ta.setAttribute("readonly", "");
+                  ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+                  document.body.appendChild(ta);
+                  ta.focus({ preventScroll: true });
+                  ta.select();
+                  ta.setSelectionRange(0, ta.value.length);
+                  copied = Boolean(document.execCommand && document.execCommand("copy"));
+                  ta.remove();
+                } catch {}
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                  try {
+                    await navigator.clipboard.writeText(textToCopy);
+                    copied = true;
+                  } catch {}
+                }
+                if (copied) {
                   btn.textContent = "✓ Đã copy";
                   setTimeout(() => { btn.textContent = "📋 Copy"; }, 1200);
-                } catch {}
+                }
               });
             });
           }

@@ -14,6 +14,30 @@
       .replace(/"/g, "&quot;");
   }
 
+  async function copyTextSafely(text) {
+    const str = String(text ?? "");
+    let copied = false;
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+      (document.body || document.documentElement)?.appendChild(ta);
+      ta.focus({ preventScroll: true });
+      ta.select();
+      ta.setSelectionRange(0, str.length);
+      copied = Boolean(document.execCommand && document.execCommand("copy"));
+      ta.remove();
+    } catch {}
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(str);
+        copied = true;
+      } catch {}
+    }
+    return copied;
+  }
+
   function getPosClass(posText) {
     const p = (posText || "").toLowerCase().trim();
     if (/proverb|tục ngữ|quán ngữ|phrasal|cụm động từ|idiom|thành ngữ|slang|lóng|cụm từ|phrase/.test(p)) return "vie-pos-idiom";
@@ -1944,13 +1968,12 @@
       const vi = (viEl.textContent || "").trim();
       const payload = [orig, vi].filter(Boolean).join("\n");
       if (!payload) return;
-      try {
-        await navigator.clipboard.writeText(payload);
+      if (await copyTextSafely(payload)) {
         playUiSound("pop");
         const prev = copyBtn.textContent;
         copyBtn.textContent = "✓ Đã copy";
         setTimeout(() => { copyBtn.textContent = prev; }, 1200);
-      } catch {}
+      }
     });
 
     learnBar.querySelector(".vie-learn-srt-btn")?.addEventListener("click", (e) => {
@@ -3167,11 +3190,10 @@
     const copyBtn = el.querySelector(".vie-quick-copy");
     copyBtn?.addEventListener("click", async (e) => {
       e.stopPropagation();
-      try {
-        await navigator.clipboard.writeText(transText);
+      if (await copyTextSafely(transText)) {
         copyBtn.textContent = "✓";
         setTimeout(() => { copyBtn.textContent = "📋"; }, 1100);
-      } catch {}
+      }
     });
 
     const dictBtn = el.querySelector(".vie-quick-dict-btn");
