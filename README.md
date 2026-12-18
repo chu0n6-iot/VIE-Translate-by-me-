@@ -5,13 +5,13 @@
 </p>
 
 <p align="center">
-  <b>Manifest V3</b> • <b>v2.0.0</b> • <b>64/64 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
+  <b>Manifest V3</b> • <b>v2.2.0</b> • <b>83/83 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
 </p>
 
 https://github.com/user-attachments/assets/c2c910e1-9efd-45b8-9319-3f838ca2774d
 
 <p align="center">
-  <sub>🎬 <b>Video giới thiệu (30s — có nhạc nền):</b> Công dụng thực tế, kiến trúc Extension, ứng dụng GitHub &amp; tác giả • <a href="assets/promo.mp4">Mở / Tải trực tiếp <code>assets/promo.mp4</code></a></sub>
+  <sub>🎬 <b>Video giới thiệu (53s HD 30fps — có nhạc nền Lo-Fi):</b> Demo trực quan Phụ đề Video, Từ điển, Manga Canon OCR, Live Chat &amp; Web, Super-Pool 0.1s, Flashcard SRS, Kiến trúc &amp; Cài đặt • <a href="assets/promo.mp4">Mở / Tải trực tiếp <code>assets/promo.mp4</code></a></sub>
 </p>
 
 Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch phụ đề video song ngữ ngay trên trình phát, dịch trang web &amp; khung chat trực tiếp, dịch truyện tranh (OCR), tra từ điển ngữ cảnh 29 ngôn ngữ và ôn tập Flashcard SRS — hỗ trợ **Free Cloud AI 0-Key (Pollinations + 5 Cổng Google + On-Device AI)**, **6 Local AI Server**, và **15+ Cloud AI miễn phí tự động xoay vòng**.
@@ -149,7 +149,7 @@ VIE-Translate-by-me-/
 │   └── storage.js           # Settings, nhận diện Key 15+ hãng, 29 ngôn ngữ đích, Persona & Cache key
 ├── tools/                   # Script cài đặt nhanh, Auto-Update Bridge & Whisper local server
 └── test/
-    ├── run_tests.js         # Bộ kiểm tra tự động toàn diện (64/64 tests)
+    ├── run_tests.js         # Bộ kiểm tra tự động toàn diện (83/83 tests)
     └── test_bench.html      # Trang test tương tác trực quan
 ```
 
@@ -165,7 +165,7 @@ VIE-Translate-by-me-/
 
 ## 🧪 Kiểm tra Hệ thống
 
-Chạy toàn bộ **64 bài test tự động** (kiểm tra logic dịch thuật, xoay tua key đa hãng, Free Cloud AI 0-Key &amp; 5-Mirror Failover, phụ đề YouTube/HTML5/Messenger, Manga OCR, YouTube Live Chat, Visual OCR, Auto-Sync tiêm nóng không cần F5 và cú pháp tất cả file JS + `manifest.json`):
+Chạy toàn bộ **83 bài test tự động** (kiểm tra logic dịch thuật, xoay tua key đa hãng, Free Cloud AI 0-Key &amp; 5-Mirror Failover, phụ đề YouTube/HTML5/Messenger, Manga OCR, YouTube Live Chat, Visual OCR, Auto-Sync tiêm nóng không cần F5, chống lộ API Key và cú pháp tất cả file JS + `manifest.json`):
 
 ```bash
 node test/run_tests.js
