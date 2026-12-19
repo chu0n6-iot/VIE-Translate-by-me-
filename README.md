@@ -8,10 +8,14 @@
   <b>Manifest V3</b> • <b>v2.2.0</b> • <b>83/83 Tests Passing</b> • <b>MIT License</b> • <b>100% Miễn phí &amp; Mã nguồn mở</b>
 </p>
 
-https://github.com/user-attachments/assets/c2c910e1-9efd-45b8-9319-3f838ca2774d
+<p align="center">
+  <a href="assets/promo.mp4" title="Xem / Tải bản video HD 720p 30fps có nhạc nền Lo-Fi">
+    <img src="assets/promo.gif" alt="VIE-Translate — Demo giới thiệu (53s: Phụ đề Video NASA ISS, Từ điển, Manga Pepper&Carrot Canon OCR, Live Chat & Web, Super-Pool, Flashcard SRS)" width="860">
+  </a>
+</p>
 
 <p align="center">
-  <sub>🎬 <b>Video giới thiệu (53s HD 30fps — có nhạc nền Lo-Fi):</b> Demo trực quan Phụ đề Video, Từ điển, Manga Canon OCR, Live Chat &amp; Web, Super-Pool 0.1s, Flashcard SRS, Kiến trúc &amp; Cài đặt • <a href="assets/promo.mp4">Mở / Tải trực tiếp <code>assets/promo.mp4</code></a></sub>
+  <sub>🎬 <b>Bản xem nhanh tự chạy (53s — 100% ảnh thực tế NASA &amp; Pepper&amp;Carrot):</b> Phụ đề Video, Từ điển, Manga Canon OCR, Live Chat &amp; Web, Super-Pool 0.1s, Flashcard SRS, Kiến trúc &amp; Cài đặt<br>🔊 <a href="assets/promo.mp4"><b>Xem / Tải bản Video HD 720p 30fps có nhạc nền Lo-Fi (<code>assets/promo.mp4</code>)</b></a></sub>
 </p>
 
 Tiện ích mở rộng trình duyệt **All-in-One AI Translator**: dịch phụ đề video song ngữ ngay trên trình phát, dịch trang web &amp; khung chat trực tiếp, dịch truyện tranh (OCR), tra từ điển ngữ cảnh 29 ngôn ngữ và ôn tập Flashcard SRS — hỗ trợ **Free Cloud AI 0-Key (Pollinations + 5 Cổng Google + On-Device AI)**, **6 Local AI Server**, và **15+ Cloud AI miễn phí tự động xoay vòng**.
@@ -152,14 +156,6 @@ VIE-Translate-by-me-/
     ├── run_tests.js         # Bộ kiểm tra tự động toàn diện (83/83 tests)
     └── test_bench.html      # Trang test tương tác trực quan
 ```
-
----
-
-## 🎞️ Xem nhanh (GIF)
-
-<p align="center">
-  <img src="assets/promo.gif" alt="Demo nhanh VIE-Translate" width="720">
-</p>
 
 ---
 
